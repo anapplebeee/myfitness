@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
 import { store } from '../store/appStore';
+import { displayToKg, useLoadUnit } from '../composables/useLoadUnit';
 import { EXERCISES, exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
 import { businessDate, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
@@ -19,6 +20,8 @@ import { takeIntent } from '../composables/useNavigation';
 const props = defineProps<{ greetingName?: string }>();
 void props;
 const { push } = useToast();
+// 补录的重量输入跟随全局单位偏好，存库时统一换算成 kg
+const { unit } = useLoadUnit();
 const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 void emit;
 /*
@@ -327,7 +330,7 @@ function submitBackfill(): void {
     selfReported: backfillSelfReported.value,
     setsPerExercise: num(backfillSets.value),
     reps: num(backfillReps.value),
-    loadKg: backfillLoad.value.trim() ? num(backfillLoad.value) : undefined,
+    loadKg: backfillLoad.value.trim() ? displayToKg(num(backfillLoad.value), unit.value) : undefined,
   });
   if (error) {
     push(error, 'error');
@@ -346,7 +349,50 @@ function groupLabel(id: string): string {
 }
 
 function sessionDuration(startedAt: string): string {
-  return formatDuration((Date.now() - new Date(startedAt).getTime()) / 1000);
+  return formatDuration((nowTick.value - new Date(startedAt).getTime()) / 1000);
+}
+
+/*
+ * 「有一场未结束」旁的计时，原来只在重新渲染时算一次：
+ * 用户练了 40 分钟回到列表，徽标还写着开练时的 00:00，
+ * 看上去像计时没生效/这场已经卡住。
+ * 这里用 1s tick 驱动重算，页面被 KeepAlive 挂起时停止，避免后台空转。
+ */
+const nowTick = ref(Date.now());
+let clockTick: number | null = null;
+
+function startClock(): void {
+  if (clockTick !== null) return;
+  nowTick.value = Date.now();
+  clockTick = window.setInterval(() => {
+    nowTick.value = Date.now();
+  }, 1000);
+}
+
+function stopClock(): void {
+  if (clockTick === null) return;
+  window.clearInterval(clockTick);
+  clockTick = null;
+}
+
+onMounted(startClock);
+onActivated(startClock);
+onDeactivated(stopClock);
+onBeforeUnmount(stopClock);
+
+/*
+ * 历史默认只铺 20 条。
+ *
+ * 原来直接 `history.slice(0, 20)`，第 21 场之后既看不到、也没有任何提示，
+ * 用户会以为旧记录丢了（这是最伤信任的一类"看不见的数据丢失"）。
+ * 现在保留首屏长度，但有明确的"继续加载 + 还剩多少场"。
+ */
+const historyLimit = ref(20);
+const visibleHistory = computed(() => history.value.slice(0, historyLimit.value));
+const hiddenHistoryCount = computed(() => Math.max(0, history.value.length - visibleHistory.value.length));
+
+function loadMoreHistory(): void {
+  historyLimit.value += 20;
 }
 </script>
 
@@ -548,7 +594,7 @@ function sessionDuration(startedAt: string): string {
 
         <div class="card history__list">
           <button
-            v-for="s in history.slice(0, 20)"
+            v-for="s in visibleHistory"
             :key="s.id"
             class="list__row history__row history__btn"
             @click="openSession(s.id)"
@@ -570,6 +616,10 @@ function sessionDuration(startedAt: string): string {
             </svg>
           </button>
           <p v-if="!history.length" class="empty">还没有完成的训练，开始第一场吧。</p>
+          <!-- 第 21 场及更早的记录：明确给出入口和剩余数量，而不是静默截断 -->
+          <button v-if="hiddenHistoryCount" class="btn btn--ghost btn--sm history__more" @click="loadMoreHistory">
+            继续加载更早的 {{ hiddenHistoryCount }} 场
+          </button>
         </div>
 
         
@@ -625,12 +675,12 @@ function sessionDuration(startedAt: string): string {
           </div>
 
           <div class="field">
-            <label class="tiny">日期（不能是未来）</label>
-            <input v-model="backfillDate" class="input" type="date" :max="businessDate()" />
+            <label class="tiny" for="backfill-date">日期（不能是未来）</label>
+            <input id="backfill-date" v-model="backfillDate" class="input" type="date" :max="businessDate()" />
           </div>
           <div class="field" style="margin-top: 12px">
-            <label class="tiny">名称</label>
-            <input v-model="backfillTitle" class="input" />
+            <label class="tiny" for="backfill-title">名称</label>
+            <input id="backfill-title" v-model="backfillTitle" class="input" />
           </div>
 
           <label class="credit__row" style="margin-top: 14px">
@@ -646,16 +696,16 @@ function sessionDuration(startedAt: string): string {
             <!-- 组数/次数/重量：填了才生成真实完成的组，否则记录会被统计过滤掉 -->
             <div class="row gap-8" style="margin-top: 4px">
               <div class="field" style="flex: 1">
-                <label class="tiny">每个动作几组</label>
-                <input v-model="backfillSets" class="input" inputmode="numeric" placeholder="3" />
+                <label class="tiny" for="backfill-sets">每个动作几组</label>
+                <input id="backfill-sets" v-model="backfillSets" class="input" inputmode="numeric" placeholder="3" />
               </div>
               <div class="field" style="flex: 1">
-                <label class="tiny">每组次数</label>
-                <input v-model="backfillReps" class="input" inputmode="numeric" placeholder="8" />
+                <label class="tiny" for="backfill-reps">每组次数</label>
+                <input id="backfill-reps" v-model="backfillReps" class="input" inputmode="numeric" placeholder="8" />
               </div>
               <div class="field" style="flex: 1">
-                <label class="tiny">重量 kg</label>
-                <input v-model="backfillLoad" class="input" inputmode="decimal" placeholder="选填" />
+                <label class="tiny" for="backfill-load">重量 {{ unit }}</label>
+                <input id="backfill-load" v-model="backfillLoad" class="input" inputmode="decimal" placeholder="选填" />
               </div>
             </div>
             <p class="tiny" style="margin-top: 6px">
@@ -663,8 +713,8 @@ function sessionDuration(startedAt: string): string {
             </p>
 
             <div class="divider" />
-            <p class="tiny">选择动作（{{ backfillPicked.length }} 个已选）</p>
-            <input v-model="backfillSearch" class="input" type="search" placeholder="搜索动作" style="margin-bottom: 8px" />
+            <label class="tiny" for="backfill-search">选择动作（{{ backfillPicked.length }} 个已选）</label>
+            <input id="backfill-search" v-model="backfillSearch" class="input" type="search" placeholder="搜索动作" style="margin-bottom: 8px" />
             <div class="pick-grid pick-grid--scroll">
               <button
                 v-for="ex in backfillExercises"
@@ -918,6 +968,12 @@ function sessionDuration(startedAt: string): string {
 
 .history__list {
   padding: 6px 16px;
+}
+
+.history__more {
+  width: 100%;
+  margin: 8px 0 10px;
+  justify-content: center;
 }
 
 .history__row {

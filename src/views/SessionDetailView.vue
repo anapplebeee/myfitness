@@ -18,13 +18,21 @@ import { useToast } from '../composables/useToast';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 import { buildShareCardData } from '../domain/share-card';
 import { shareCard } from '../lib/share-card-canvas';
+import { displayToKg, kgToDisplay, useLoadUnit } from '../composables/useLoadUnit';
 import type { SetRecord } from '../domain/types';
 
 const props = defineProps<{ sessionId: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const { push } = useToast();
-const unit = ref<'kg' | 'lb'>('kg');
+/*
+ * 单位跟随全局偏好。
+ *
+ * 原来这里写死 kg：训练页切成 lb 记完整场，进详情看到的却是另一套数字，
+ * 复盘时得自己心算换算；改成与服务端一致的 kg 存储 + 展示层换算后，
+ * 详情页、容量、PR、编辑框读到的都是同一个单位。
+ */
+const { unit } = useLoadUnit();
 const dateSheet = ref(false);
 const nextDate = ref('');
 const editSetId = ref<string | null>(null);
@@ -149,7 +157,8 @@ function saveDate(): void {
 function startEdit(exerciseId: string, set: SetRecord): void {
   editExId.value = exerciseId;
   editSetId.value = set.id;
-  editLoad.value = set.loadGrams !== null ? String(set.loadGrams / 1000) : '';
+  // 输入框显示当前单位，存回时再换回 kg，避免 lb 用户看到 kg 数字
+  editLoad.value = set.loadGrams !== null ? String(Math.round(kgToDisplay(set.loadGrams, unit.value) * 10) / 10) : '';
   editReps.value = set.reps !== null ? String(set.reps) : '';
 }
 
@@ -158,7 +167,7 @@ function saveEdit(): void {
   const load = Number.parseFloat(editLoad.value.replace(',', '.'));
   const reps = Number.parseInt(editReps.value, 10);
   const patch: Partial<SetRecord> = {};
-  if (Number.isFinite(load)) patch.loadGrams = Math.round(load * 1000);
+  if (Number.isFinite(load)) patch.loadGrams = Math.round(displayToKg(load, unit.value) * 1000);
   if (Number.isFinite(reps)) patch.reps = reps;
   const error = store.editSet(props.sessionId, editExId.value, editSetId.value, patch);
   if (error) {
@@ -388,7 +397,7 @@ function lastHint(exerciseId: string): string {
           </div>
           <div class="grid-2">
             <div class="field">
-              <label class="tiny">重量（kg）</label>
+              <label class="tiny">重量（{{ unit }}）</label>
               <input v-model="editLoad" class="input input--lg" inputmode="decimal" />
             </div>
             <div class="field">

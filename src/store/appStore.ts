@@ -655,6 +655,28 @@ export const store = {
     schedulePersist();
   },
 
+  /**
+   * 撤销一组已完成的记录，回到"未记录"。
+   *
+   * 训练中的误触是高频事件（手套、汗、单手），而原来没有任何回溯入口：
+   * 用户只能带着错数练完再进历史逐组修正，或直接放弃整场。
+   * 数值保留，撤销后仍是原来的重量/次数，改一个就能重新勾。
+   */
+  undoSet(sessionId: string, exerciseId: string, setId: string): string | null {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return '找不到这场训练';
+    if (s.status !== 'active' && s.status !== 'paused') return '训练已结束，请到历史里修改';
+    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
+    const set = ex?.sets.find((x) => x.id === setId);
+    if (!set) return '找不到这一组';
+    if (set.status !== 'completed') return null;
+    set.status = 'planned';
+    set.completedAt = null;
+    set.rpe = null;
+    schedulePersist();
+    return null;
+  },
+
   addSet(sessionId: string, exerciseId: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
     const ex = s?.exercises.find((x) => x.exerciseId === exerciseId);

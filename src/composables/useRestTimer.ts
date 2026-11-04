@@ -4,6 +4,15 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 export function useRestTimer() {
   const endsAt = ref<number | null>(null);
   const now = ref(Date.now());
+  /*
+   * 计时自然走完的标记。
+   *
+   * 原来结束时只是把 endsAt 置空，界面上的休息条随之消失——
+   * 用户在健身房放下手机，再抬头时既看不到"还剩几秒"，
+   * 也得不到"该开始下一组了"的任何提示，等于休息节奏断了。
+   * 这个标记让训练页保留一条"休息结束"提示，直到用户收起它。
+   */
+  const finished = ref(false);
   let tick: number | null = null;
 
   function ensureTick(): void {
@@ -12,6 +21,7 @@ export function useRestTimer() {
       now.value = Date.now();
       if (endsAt.value !== null && now.value >= endsAt.value) {
         endsAt.value = null;
+        finished.value = true;
         stopTick();
       }
     }, 500);
@@ -27,6 +37,7 @@ export function useRestTimer() {
   function start(seconds: number): void {
     endsAt.value = Date.now() + seconds * 1000;
     now.value = Date.now();
+    finished.value = false;
     ensureTick();
   }
 
@@ -41,6 +52,7 @@ export function useRestTimer() {
     if (!Number.isFinite(endsAtMs) || endsAtMs <= Date.now()) return;
     endsAt.value = endsAtMs;
     now.value = Date.now();
+    finished.value = false;
     ensureTick();
   }
 
@@ -51,6 +63,7 @@ export function useRestTimer() {
 
   function stop(): void {
     endsAt.value = null;
+    finished.value = false;
     stopTick();
   }
 
@@ -68,5 +81,5 @@ export function useRestTimer() {
 
   onBeforeUnmount(stopTick);
 
-  return { remaining, running, start, stop, add, restore, endsAtMs };
+  return { remaining, running, finished, start, stop, add, restore, endsAtMs };
 }

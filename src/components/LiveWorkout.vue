@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName, EXERCISES, MUSCLES } from '../content/exercises';
 import { formatLoad, formatRest, formatDuration, formatVolume, shortDate } from '../domain/units';
@@ -8,7 +8,8 @@ import { completedWorkingSets, lastExerciseSets, plannedSetCount } from '../doma
 import { completionSummary, shouldDefaultCredit } from '../domain/completion';
 import { suggestNextLoad } from '../domain/next-load';
 import { useRestTimer } from '../composables/useRestTimer';
-import { armRestNotification, disarmRestNotification } from '../composables/useRestNotification';
+import { armRestNotification, disarmRestNotification, ensureRestNotifyPermission } from '../composables/useRestNotification';
+import { useLoadUnit } from '../composables/useLoadUnit';
 import { useToast } from '../composables/useToast';
 import ExerciseDemo from './ExerciseDemo.vue';
 import { setSummary } from '../domain/tracking';
@@ -55,7 +56,19 @@ onBeforeUnmount(() => {
 const session = computed(() => store.findSession(props.sessionId));
 const rest = useRestTimer();
 
-const unit = ref<'kg' | 'lb'>('kg');
+/*
+ * 重量单位偏好是全局单例（localStorage 持久化）。
+ * 原来这里是局部 ref 且默认 kg：用 lb 的人每开一场都要重切一次，
+ * 详情页又永远按 kg 显示，同一组数据两处对不上。
+ */
+const { unit, setUnit } = useLoadUnit();
+
+// 休息走完时震一下，并把会话里的结束时间清掉（通知由 useRestNotification 负责）
+watch(rest.finished, (done) => {
+  if (!done) return;
+  syncRestPersist();
+  navigator.vibrate?.([180, 80, 180]);
+});
 const activeExIndex = ref(0);
 const showPicker = ref(false);
 const finishing = ref(false);
@@ -245,12 +258,27 @@ function switchUnit(next: 'kg' | 'lb'): void {
     const n = Number.parseFloat(d.load.replace(',', '.'));
     if (Number.isFinite(n)) d.load = String(Math.round(n * factor * 10) / 10);
   }
-  unit.value = next;
+  setUnit(next);
 }
 function updateDraft(exId: string, setId: string, patch: Partial<DraftSet>): void {
   const key = draftKey(exId, setId);
   const current: DraftSet = drafts.value[key] ?? { load: '', reps: '', duration: '', distance: '', rpe: '' };
   drafts.value[key] = { ...current, ...patch };
+}
+
+/**
+ * 用户亲手输入过的组。
+ *
+ * 自动带出上一组的数值只应该发生在"这一组还是默认值"的时候；
+ * 用户改过就必须原样保留（例如减重做递减组）。
+ * 渲染时所有输入框都会生成草稿，所以不能靠"有没有草稿"判断，
+ * 只能记录真正的键盘/点击输入。
+ */
+const touchedDrafts = new Set<string>();
+
+function onDraftInput(exId: string, setId: string, patch: Partial<DraftSet>): void {
+  touchedDrafts.add(draftKey(exId, setId));
+  updateDraft(exId, setId, patch);
 }
 
 /** 按动作模式把草稿解析成组记录；返回 null 表示输入不完整。 */
@@ -384,12 +412,70 @@ async function complete(exId: string, set: SetRecord): Promise<void> {
     push(store.saveError.value ?? '本组尚未保存，请重试', 'error');
     return;
   }
+  // 网页/PWA 的休息通知需要一次性授权；第一次记录时顺手申请，不打断流程
+  void ensureRestNotifyPermission();
   if (ex) {
     rest.start(ex.restSeconds);
     void armRestNotification(rest.endsAtMs());
     syncRestPersist();
+    carryForward(ex, set.id);
   }
   push('已保存本组', 'success');
+}
+
+/**
+ * 把刚完成这组的数值带到后面还没记录的工作组。
+ *
+ * 健身房里同一动作通常连续几组用同一重量。计划里的目标重量只是起点，
+ * 一旦第一组实际做了别的重量（加重/减重），后面每一组都要手动改一遍，
+ * 这是"练到一半懒得记"的主要来源（Hevy / Strong 都会自动带出上一组）。
+ *
+ * 规则：
+ * - 只影响**还没记录**的工作组，已跳过/已完成的不动；
+ * - 用户已经手动改过的组不覆盖（草稿存在 = 用户碰过）；
+ * - 重量一定跟随，次数只补空位——固定 10/8/6 这类金字塔计划不会被抹平。
+ */
+function carryForward(
+  ex: NonNullable<typeof activeExercise.value>,
+  completedSetId: string,
+): void {
+  const idx = ex.sets.findIndex((s) => s.id === completedSetId);
+  if (idx < 0) return;
+  const done = ex.sets[idx]!;
+  for (const next of ex.sets.slice(idx + 1)) {
+    if (next.kind !== 'work' || next.status !== 'planned') continue;
+    if (drafts.value[draftKey(ex.exerciseId, next.id)] && touchedDrafts.has(draftKey(ex.exerciseId, next.id))) continue;
+    const patch: Partial<DraftSet> = {};
+    if (done.loadGrams !== null) {
+      const shown = unit.value === 'kg' ? done.loadGrams / 1000 : (done.loadGrams / 1000) * 2.20462;
+      patch.load = String(Math.round(shown * 10) / 10);
+    }
+    if (next.reps === null && done.reps !== null) patch.reps = String(done.reps);
+    if (next.durationSeconds === null && done.durationSeconds !== null) patch.duration = String(done.durationSeconds);
+    if (next.distanceMeters === null && done.distanceMeters !== null) patch.distance = String(done.distanceMeters);
+    if (Object.keys(patch).length) updateDraft(ex.exerciseId, next.id, patch);
+  }
+}
+
+/**
+ * 撤销一个已经记完的组。
+ *
+ * 训练中误点勾选是最常见的操作失误（手套、汗、单手），
+ * 原来没有任何撤销入口：只能带着错误数据练完，再去历史里逐组更正，
+ * 或者干脆放弃整场。这里直接回到"未记录"，数值保留、随手可重记。
+ */
+function undoSet(set: SetRecord): void {
+  const ex = activeExercise.value;
+  if (!ex) return;
+  const error = store.undoSet(props.sessionId, ex.exerciseId, set.id);
+  if (error) {
+    push(error, 'error');
+    return;
+  }
+  rest.stop();
+  syncRestPersist();
+  void disarmRestNotification();
+  push('已撤销这一组，可修改后重新记录', 'success');
 }
 
 /** 把计时结束时间写回会话，离开页面再回来能接着走。 */
@@ -634,6 +720,21 @@ const progress = computed(() => {
       </div>
     </Transition>
 
+    <!--
+      休息结束后的停留提示。
+      原来倒计时一到 0，整条休息卡直接消失：刚放下手机的人抬头看不到任何变化，
+      不知道是"还没到点"还是"已经过点了"，下一组的时间点就靠猜。
+    -->
+    <Transition name="rise">
+      <div v-if="!rest.running.value && rest.finished.value" class="rest rest--done card" role="status">
+        <div>
+          <p class="label">休息结束</p>
+          <p class="rest__done-text">可以开始下一组</p>
+        </div>
+        <button class="btn btn--ghost btn--sm" @click="rest.stop(); syncRestPersist()">知道了</button>
+      </div>
+    </Transition>
+
     <!-- exercise tabs -->
     <div class="scroll-x live__exlist">
       <button
@@ -739,6 +840,13 @@ const progress = computed(() => {
                 <option v-for="n in [6, 7, 8, 9, 10]" :key="n" :value="n">{{ n }}</option>
               </select>
             </span>
+            <!-- 误点勾选后能立刻退回未记录；数值保留，改一个再勾即可 -->
+            <button class="set__undo" :aria-label="`撤销第 ${idx + 1} 组`" @click="undoSet(set)">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 14 4 9l5-5" />
+                <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+              </svg>
+            </button>
           </template>
           <template v-else-if="set.status === 'skipped'">
             <span class="set__skip">已跳过</span>
@@ -752,7 +860,7 @@ const progress = computed(() => {
                   :aria-label="`${exerciseName(activeExercise.exerciseId)} 重量`"
                   :value="draftFor(activeExercise.exerciseId, set).load"
                   :placeholder="prevLoadPlaceholder(activeExercise.exerciseId, idx, set)"
-                  @input="updateDraft(activeExercise.exerciseId, set.id, { load: ($event.target as HTMLInputElement).value })"
+                  @input="onDraftInput(activeExercise.exerciseId, set.id, { load: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__x">×</span>
                 <input
@@ -761,7 +869,7 @@ const progress = computed(() => {
                   :aria-label="`${exerciseName(activeExercise.exerciseId)} 次数`"
                   :value="draftFor(activeExercise.exerciseId, set).reps"
                   :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, idx, activeExercise.repMin)"
-                  @input="updateDraft(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
+                  @input="onDraftInput(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
                 />
               </template>
 
@@ -772,7 +880,7 @@ const progress = computed(() => {
                   aria-label="次数"
                   :value="draftFor(activeExercise.exerciseId, set).reps"
                   :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, idx, activeExercise.repMin)"
-                  @input="updateDraft(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
+                  @input="onDraftInput(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__unit">次</span>
               </template>
@@ -784,7 +892,7 @@ const progress = computed(() => {
                   aria-label="时长（秒）"
                   :value="draftFor(activeExercise.exerciseId, set).duration"
                   placeholder="45"
-                  @input="updateDraft(activeExercise.exerciseId, set.id, { duration: ($event.target as HTMLInputElement).value })"
+                  @input="onDraftInput(activeExercise.exerciseId, set.id, { duration: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__unit">秒</span>
               </template>
@@ -796,7 +904,7 @@ const progress = computed(() => {
                   aria-label="距离（米）"
                   :value="draftFor(activeExercise.exerciseId, set).distance"
                   placeholder="2000"
-                  @input="updateDraft(activeExercise.exerciseId, set.id, { distance: ($event.target as HTMLInputElement).value })"
+                  @input="onDraftInput(activeExercise.exerciseId, set.id, { distance: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__unit">m</span>
                 <input
@@ -805,7 +913,7 @@ const progress = computed(() => {
                   aria-label="时长（秒）"
                   :value="draftFor(activeExercise.exerciseId, set).duration"
                   placeholder="720"
-                  @input="updateDraft(activeExercise.exerciseId, set.id, { duration: ($event.target as HTMLInputElement).value })"
+                  @input="onDraftInput(activeExercise.exerciseId, set.id, { duration: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__unit">秒</span>
               </template>
@@ -1073,6 +1181,18 @@ const progress = computed(() => {
   color: var(--text-inverse);
 }
 
+/* 休息结束提示：浅绿底，和"正在计时"的深色卡形成区分 */
+.rest--done {
+  border: 1px solid rgba(201, 245, 63, 0.5);
+  background: rgba(201, 245, 63, 0.16);
+}
+
+.rest__done-text {
+  font-size: 17px;
+  font-weight: 680;
+  color: var(--text);
+}
+
 .live__exlist {
   padding: 2px 0;
 }
@@ -1304,12 +1424,31 @@ const progress = computed(() => {
 }
 
 /*
- * 已完成的行没有输入框，用 grid-column 让它跨过输入区+勾选+跳过的位置，
- * 否则后续元素会挤到错误的列上。
+ * 已完成的行没有输入框：数值区占住输入区+跳过列，
+ * 最右列留给「撤销」，避免整行只剩一个没有出口的绿条。
  */
 .set--completed .set__done,
 .set--skipped .set__skip {
-  grid-column: 2 / -1;
+  grid-column: 2 / 4;
+}
+
+/* 撤销按钮：和勾选框同为 44px 触控区，手套/单手也能点中 */
+.set__undo {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.set__undo:active {
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--text);
 }
 
 .set__done {
@@ -1340,7 +1479,9 @@ const progress = computed(() => {
 
 /* RPE 选填：已完成组上用下拉，不打断记录流程 */
 .set__rpe-select {
-  height: 30px;
+  /* 30px 在健身房里很难点中（手套+汗），提到 36px 并保留视觉密度 */
+  height: 36px;
+  min-width: 44px;
   padding: 0 4px;
   border-radius: 8px;
   border: 1px solid var(--line-strong);
