@@ -6,6 +6,7 @@ import { exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
 import { suggestProgression } from '../domain/amend';
 import { formatLoad, formatVolume, shortDate } from '../domain/units';
 import { trendGeometry } from '../domain/trend';
+import { useLoadUnit } from '../composables/useLoadUnit';
 import AiCoachPanel from '../components/AiCoachPanel.vue';
 import WeeklyReportCard from '../components/WeeklyReportCard.vue';
 import MuscleBalanceCard from '../components/MuscleBalanceCard.vue';
@@ -23,7 +24,11 @@ function openHistory(): void {
   emit('navigate', { to: 'train', from: 'coach', focus: { kind: 'history' } });
 }
 
-const unit = ref<'kg' | 'lb'>('kg');
+/*
+ * 单位与训练页/详情页共享同一份偏好，切一次全局生效，
+ * 不会出现"这里看 lb、那里看 kg"的两套数字。
+ */
+const { unit, setUnit } = useLoadUnit();
 const openId = ref<string | null>(null);
 
 const sessions = computed(() =>
@@ -213,8 +218,8 @@ function groupOf(id: string): string {
         </span>
       </button>
       <div class="seg coach__unit">
-        <button class="seg__item" :class="{ 'is-on': unit === 'kg' }" @click="unit = 'kg'">kg</button>
-        <button class="seg__item" :class="{ 'is-on': unit === 'lb' }" @click="unit = 'lb'">lb</button>
+        <button class="seg__item" :class="{ 'is-on': unit === 'kg' }" @click="setUnit('kg')">kg</button>
+        <button class="seg__item" :class="{ 'is-on': unit === 'lb' }" @click="setUnit('lb')">lb</button>
       </div>
     </section>
 

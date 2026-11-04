@@ -77,8 +77,12 @@ onMounted(async () => {
   booted.value = true;
 });
 
-const today = businessDate();
-const dateLabel = computed(() => `${shortDate(today)} · ${weekdayLabel(today)}`);
+/*
+ * 顶栏日期必须挂在 dayStamp 上，而不是 setup 时算出的常量。
+ * 原来写成常量：跨过午夜后标题栏仍显示昨天，
+ * 「今天」到底是哪天在 UI 上出现了两个互相矛盾的答案。
+ */
+const dateLabel = computed(() => `${shortDate(dayStamp.value)} · ${weekdayLabel(dayStamp.value)}`);
 const greeting = computed(() => {
   const name = store.state.profile.name.trim();
   return name ? name.slice(0, 1) : '你';

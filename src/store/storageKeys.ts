@@ -23,6 +23,8 @@ export const KEYS = {
   syncState: `${STORAGE_PREFIX}.sync.state`,
   conflicts: `${STORAGE_PREFIX}.sync.conflicts`,
   theme: `${STORAGE_PREFIX}.theme`,
+  /** 重量显示单位（kg / lb），设备级偏好 */
+  unit: `${STORAGE_PREFIX}.unit`,
 } as const;
 
 /** 备份键带时间戳，单独生成。 */
