@@ -170,7 +170,7 @@ const clickText = async (selector, text) =>
 
 // ---------- 1. 渲染与资源 ----------
 
-record('页面标题正确', (await ev('document.title')).includes('练迹'));
+record('页面标题正确', (await ev('document.title')).includes('MyFit'));
 record('URL 为 Capacitor 本地域', page.url.startsWith('https://localhost'), page.url);
 
 const cssOk = await ev(`(() => {

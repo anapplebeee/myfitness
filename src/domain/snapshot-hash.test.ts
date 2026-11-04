@@ -50,7 +50,7 @@ describe('补充 · sha256Hex 回落实现与 node:crypto 一致', () => {
     'x'.repeat(128),
     'x'.repeat(1000),
     'x'.repeat(4096),
-    '练迹力量训练',
+    'MyFit 力量训练',
     'é'.repeat(300),
     '{"a":1,"b":[1,2,3],"c":{"d":null}}',
   ];

@@ -13,15 +13,17 @@ import type { AppState } from './types';
 import type { Goal } from './goals';
 import { EXERCISE_BY_ID } from '../content/exercises';
 
-export const EXPORT_FORMAT = 'lianji-export';
+export const EXPORT_FORMAT = 'myfit-export';
 
 /**
  * 旧品牌时期的格式标记。
  *
  * 仍然接受：用户手上的旧备份文件不能因为改个名字就导不进来。
- * 新导出一律写 lianji-export。
+ * 新导出一律写 myfit-export。
  */
 export const LEGACY_EXPORT_FORMAT = 'tieguan-export';
+/** 上一代品牌（练迹）时期的格式标记，继续接受。 */
+export const LEGACY_LIANJI_EXPORT_FORMAT = 'lianji-export';
 export const EXPORT_SCHEMA_VERSION = 1;
 /** 导入大小上限：16 MiB，超过直接拒绝，避免解析大文件卡死。 */
 export const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
@@ -270,8 +272,13 @@ export function previewImport(
   // 3. 信封
   if (!parsed || typeof parsed !== 'object') return fail('not_envelope', '文件内容不是对象');
   const env = parsed as Partial<ExportEnvelope>;
-  if (env.format !== EXPORT_FORMAT && env.format !== LEGACY_EXPORT_FORMAT) {
-    return fail('not_envelope', '这不是练迹导出的文件（缺少 format 标记）');
+  const format = env.format as string | undefined;
+  if (
+    format !== EXPORT_FORMAT &&
+    format !== LEGACY_LIANJI_EXPORT_FORMAT &&
+    format !== LEGACY_EXPORT_FORMAT
+  ) {
+    return fail('not_envelope', '这不是 MyFit 导出的文件（缺少 format 标记）');
   }
   if (typeof env.schemaVersion !== 'number') {
     return fail('not_envelope', '缺少 schemaVersion');
@@ -649,7 +656,7 @@ export function exportFileName(datasetId: string, at = new Date()): string {
   const d = String(at.getDate()).padStart(2, '0');
   const hh = String(at.getHours()).padStart(2, '0');
   const mm = String(at.getMinutes()).padStart(2, '0');
-  return `lianji-${datasetId}-${y}${m}${d}-${hh}${mm}.json`;
+  return `myfit-${datasetId}-${y}${m}${d}-${hh}${mm}.json`;
 }
 
 

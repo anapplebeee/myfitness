@@ -83,7 +83,7 @@ export function dueReminders(
       kind: 'workout',
       time: hhmm,
       title: '该训练了',
-      body: '打开练迹，看一眼今天练什么',
+      body: '打开 MyFit，看一眼今天练什么',
     });
   }
   return out;

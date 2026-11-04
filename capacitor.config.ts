@@ -17,11 +17,11 @@ const config: CapacitorConfig = {
   /*
    * 与 android/app/build.gradle 的 applicationId 保持一致。
    *
-   * 品牌改名「练迹」后安装包 ID 也改为 app.lianji.fit。
+   * 品牌改为「MyFit」后安装包 ID 仍保留 app.lianji.fit（已发布包名）。
    * 代价：已装旧包 com.tieguan.fit 的设备不能覆盖升级，需先导出再导入。
    */
   appId: 'app.lianji.fit',
-  appName: '练迹',
+  appName: 'MyFit',
   /*
    * Android 构建会把前端输出到独立的 dist-build-* 目录，
    * 通过 CAP_WEB_DIR 传进来；日常构建仍用 dist。

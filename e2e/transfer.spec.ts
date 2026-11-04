@@ -33,7 +33,7 @@ test.describe('导入导出', () => {
 
     expect(json).toBeTruthy();
     const env = JSON.parse(json as string);
-    expect(env.format).toBe('lianji-export');
+    expect(env.format).toBe('myfit-export');
     expect(env.schemaVersion).toBe(1);
     expect(env.datasetId).toMatch(/^ds_/);
     expect(env.checksum).toMatch(/^[a-f0-9-]+$/);

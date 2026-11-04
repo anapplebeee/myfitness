@@ -1,9 +1,9 @@
 {
-  "name": "lianji",
+  "name": "myfit",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "铁馆 · 力量训练与饮食记录（本地优先）",
+  "description": "MyFit · 力量训练与饮食记录（本地优先）",
   "engines": {
     "node": ">=20"
   },

@@ -1,6 +1,6 @@
 {
-  "name": "练迹 · 训练与身体记录",
-  "short_name": "练迹",
+  "name": "MyFit · 训练与身体记录",
+  "short_name": "MyFit",
   "description": "训练计划、饮食记录、动作库与周目标打卡。数据存在你自己的设备或服务器上。",
   "lang": "zh-CN",
   "start_url": "./",

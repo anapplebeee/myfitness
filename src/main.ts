@@ -7,7 +7,8 @@ import { initTheme } from './store/theme';
 import { migrateLegacyStorage } from './store/storageKeys';
 
 /*
- * 品牌从「铁馆」改为「练迹」，存储键前缀随之从 tieguan.* 换成 lianji.*。
+ * 品牌曾从「铁馆」改为「练迹」，再改为「MyFit」；
+ * 存储键前缀沿用 lianji.*（换前缀会让老用户数据凭空消失）。
  *
  * 迁移必须在读任何 store 之前跑：store 模块在导入时就会读 localStorage，
  * 晚一步就会读到空值、把人当成新用户、直接进引导页——老数据看起来"丢了"。

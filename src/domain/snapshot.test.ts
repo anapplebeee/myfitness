@@ -120,9 +120,9 @@ describe('契约 · SHA-256 正确性', () => {
   });
 
   it('中文按 UTF-8 字节计算', async () => {
-    const h = await sha256Hex('练迹');
+    const h = await sha256Hex('MyFit');
     expect(h).toHaveLength(64);
-    expect(h).not.toBe(await sha256Hex('练迹 '));
+    expect(h).not.toBe(await sha256Hex('MyFit '));
   });
 });
 

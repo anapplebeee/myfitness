@@ -17,7 +17,7 @@ import { createMemoryStore } from '../store/memory.mjs';
 let dir;
 
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'lianji-cloud-'));
+  dir = await mkdtemp(join(tmpdir(), 'myfit-cloud-'));
 });
 
 after(async () => {

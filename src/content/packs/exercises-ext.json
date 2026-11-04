@@ -1,7 +1,7 @@
 {
   "packageId": "lianji-exercises-ext",
   "version": 1,
-  "title": "练迹扩展动作包",
+  "title": "MyFit 扩展动作包",
   "description": "基于 free-exercise-db（公有领域）精选的动作子集，仅收录已确认中文名的动作，并按本项目模式标注。",
   "license": {
     "id": "Unlicense",

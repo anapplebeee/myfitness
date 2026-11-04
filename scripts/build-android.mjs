@@ -387,8 +387,8 @@ if (existsSync(aapt)) {
     // 包名跟随品牌改为 app.lianji.fit（v1.2 起）；旧包不能覆盖，升级需导出再导入
     record('包名为 app.lianji.fit', pkg === 'app.lianji.fit', pkg ?? '');
     const label = /application-label:'([^']+)'/.exec(badging)?.[1];
-    // 应用已从「铁馆」改名「练迹」，这里跟随当前品牌名
-    record('应用名为 练迹', label === '练迹', label ?? '');
+    // 应用已从「铁馆」改名「练迹」，再改为「MyFit」；包名仍保留 app.lianji.fit
+    record('应用名为 MyFit', label === 'MyFit', label ?? '');
     const target = /targetSdkVersion:'(\d+)'/.exec(badging)?.[1];
     record('targetSdk >= 34', Number(target) >= 34, `targetSdk=${target}`);
     const min = /sdkVersion:'(\d+)'/.exec(badging)?.[1];

@@ -181,9 +181,9 @@ test.describe('清理缓存', () => {
 
     const after = await readState(page);
     expect(((after?.sessions as unknown[]) ?? []).length).toBe(beforeCount);
-    // 外来缓存应被清空；应用自己的 SW 外壳缓存（lianji-shell-*）会在重载后重建，属预期
+    // 外来缓存应被清空；应用自己的 SW 外壳缓存（myfit-shell-*）会在重载后重建，属预期
     const names = await page.evaluate(async () =>
-      (await caches.keys()).filter((k) => !k.startsWith('lianji-shell-')),
+      (await caches.keys()).filter((k) => !k.startsWith('myfit-shell-')),
     );
     expect(names).toHaveLength(0);
   });

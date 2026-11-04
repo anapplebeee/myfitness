@@ -1,5 +1,5 @@
 /*
- * 练迹 PWA Service Worker。
+ * MyFit PWA Service Worker。
  *
  * 目标很克制：让安装后的 PWA 断网也能冷启动，而不是做完整的离线队列。
  * - 应用外壳（/ 与 /index.html）在 install 时预缓存；
@@ -9,7 +9,7 @@
  * 原生 App 不注册这个 SW：assets 已在 APK 内，缓存反而可能让版本落后。
  */
 const VERSION = 'v1';
-const CACHE = `lianji-shell-${VERSION}`;
+const CACHE = `myfit-shell-${VERSION}`;
 const SHELL = ['/', '/index.html'];
 
 self.addEventListener('install', (event) => {

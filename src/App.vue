@@ -393,9 +393,9 @@ useTabSwipe({
       <header v-if="!liveSessionId" class="topbar">
         <!-- 标题可点：回到今日页；已经在今日页时滚到顶部 -->
         <button class="brand" type="button" aria-label="回到今日" @click="tapBrand">
-          <span class="brand__mark">练</span>
+          <span class="brand__mark">My</span>
           <span class="brand__text">
-            <span class="brand__name">练迹</span>
+            <span class="brand__name">MyFit</span>
             <span class="brand__sub">{{ dateLabel }}</span>
           </span>
         </button>
