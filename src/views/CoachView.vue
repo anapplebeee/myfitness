@@ -162,10 +162,10 @@ function groupOf(id: string): string {
 
 <template>
   <div class="coach">
-    <header class="coach__head">
+    <header class="page-head">
       <div>
         <p class="label">教练</p>
-        <h1 class="h1">进步来自可比较的记录</h1>
+        <h1 class="page-head__title">进步来自可比较的记录</h1>
       </div>
     </header>
 
@@ -374,7 +374,7 @@ function groupOf(id: string): string {
 }
 
 .coach__hint {
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.45;
   color: rgba(var(--inv-rgb), 0.55);
   white-space: nowrap;
@@ -433,14 +433,14 @@ function groupOf(id: string): string {
 .pr__rank {
   width: 22px;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
 .pr__value {
   font-size: 15px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -462,7 +462,7 @@ function groupOf(id: string): string {
 
 .lift__change {
   font-size: 13px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -521,7 +521,7 @@ function groupOf(id: string): string {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
   color: var(--text-3);
   pointer-events: none;

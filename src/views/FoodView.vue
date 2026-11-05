@@ -351,10 +351,10 @@ function removeEntry(id: string): void {
 
 <template>
   <div class="me">
-    <header class="me__head">
+    <header class="page-head">
       <div>
         <p class="label">饮食</p>
-        <h1 class="h1">{{ isToday ? '今天吃了什么' : `${shortDate(selectedDate)}吃了什么` }}</h1>
+        <h1 class="page-head__title">{{ isToday ? '今天吃了什么' : `${shortDate(selectedDate)}吃了什么` }}</h1>
       </div>
     </header>
 
@@ -665,12 +665,6 @@ function removeEntry(id: string): void {
   gap: 12px;
 }
 
-.me__head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-}
-
 /* 日期切换：整行可点，触控区 44px */
 .date-nav {
   display: flex;
@@ -798,7 +792,7 @@ function removeEntry(id: string): void {
 }
 
 .ring__num--water span {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -855,7 +849,7 @@ function removeEntry(id: string): void {
   display: grid;
   place-items: center;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .meal__items {
@@ -968,7 +962,7 @@ function removeEntry(id: string): void {
   border-radius: 12px;
   background: var(--warn-soft);
   color: var(--warn-ink);
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 /* ---------- 饮食月历 ---------- */
@@ -994,8 +988,8 @@ function removeEntry(id: string): void {
 
 .fcal__week span {
   text-align: center;
-  font-size: 10.5px;
-  font-weight: 560;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--text-3);
 }
 

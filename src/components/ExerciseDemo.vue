@@ -167,7 +167,7 @@ const best = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--text-2);
 }
@@ -198,7 +198,7 @@ const best = computed(() => {
   bottom: 10px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--text-3);
   background: rgba(var(--ink-rgb), 0.06);

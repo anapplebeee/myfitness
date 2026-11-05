@@ -1189,7 +1189,7 @@ const progress = computed(() => {
 
 .rest__done-text {
   font-size: 17px;
-  font-weight: 680;
+  font-weight: 700;
   color: var(--text);
 }
 
@@ -1238,7 +1238,7 @@ const progress = computed(() => {
   min-width: 30px;
   padding: 0 8px;
   border-radius: 8px;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .sets {
@@ -1308,8 +1308,8 @@ const progress = computed(() => {
   background: rgba(var(--ink-rgb), 0.07);
   display: grid;
   place-items: center;
-  font-size: 11.5px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--text-2);
   flex: none;
 }
@@ -1323,7 +1323,7 @@ const progress = computed(() => {
 
 .set__done strong {
   font-size: 17px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -1333,7 +1333,7 @@ const progress = computed(() => {
 }
 
 .set__skip {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-3);
   flex: 1;
 }
@@ -1467,7 +1467,7 @@ const progress = computed(() => {
 
 .set__done strong {
   font-size: 16px;
-  font-weight: 680;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
@@ -1538,7 +1538,7 @@ const progress = computed(() => {
   border: 1.5px dashed var(--line-strong);
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   margin-top: 4px;
 }
 
@@ -1635,7 +1635,7 @@ const progress = computed(() => {
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 500;
   color: var(--text-2);
   flex: none;
 }
@@ -1679,14 +1679,14 @@ const progress = computed(() => {
 }
 
 .cmp__num {
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .cmp__delta {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .cmp__delta.up {
@@ -1755,7 +1755,7 @@ const progress = computed(() => {
   background: transparent;
   border: 1px dashed rgba(var(--ink-rgb), 0.28);
   color: var(--text-3);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0;
 }
 

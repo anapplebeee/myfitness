@@ -402,10 +402,10 @@ function clearNutrition(): void {
 
 <template>
   <div class="me">
-    <header class="me__head">
+    <header class="page-head">
       <div>
         <p class="label">我的</p>
-        <h1 class="h1">身体与数据</h1>
+        <h1 class="page-head__title">身体与数据</h1>
       </div>
       <button class="btn btn--primary btn--sm" @click="weightSheet = true">记体重</button>
     </header>
@@ -880,13 +880,6 @@ function clearNutrition(): void {
   gap: 12px;
 }
 
-.me__head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .weight {
   padding: 20px;
   background: radial-gradient(120% 100% at 100% 0%, var(--ink-glow) 0%, var(--surface-ink) 58%);
@@ -917,7 +910,7 @@ function clearNutrition(): void {
 
 .weight__delta {
   margin-top: 8px;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 /*
@@ -973,8 +966,8 @@ function clearNutrition(): void {
 }
 
 .bodyfield__value {
-  font-size: 19px;
-  font-weight: 680;
+  font-size: 17px;
+  font-weight: 700;
   letter-spacing: -0.03em;
   padding-top: 6px;
 }
@@ -1185,7 +1178,7 @@ function clearNutrition(): void {
   border: 1.5px solid var(--line-strong);
   background: transparent;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-2);
   cursor: pointer;
 }
@@ -1226,7 +1219,7 @@ function clearNutrition(): void {
 
 .adaptive--ok {
   color: var(--lime-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 </style>
 

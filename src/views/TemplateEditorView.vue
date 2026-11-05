@@ -488,7 +488,7 @@ const filteredGroups = computed(() => {
   border: 1.5px dashed var(--line-strong);
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .editor__actions {

@@ -307,7 +307,7 @@ const totalRecords = computed(() => {
 
 .data__num {
   font-size: 18px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -315,7 +315,7 @@ const totalRecords = computed(() => {
   margin-top: 14px;
   color: rgba(var(--inv-rgb), 0.35);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .upload {
@@ -340,8 +340,8 @@ const totalRecords = computed(() => {
   border-radius: 16px;
   border: 1.5px dashed var(--line-strong);
   color: var(--text-2);
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .upload:hover .upload__box {

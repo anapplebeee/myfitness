@@ -328,13 +328,13 @@ const groups = computed(() => [
 
 .goalslot__text {
   flex: 1;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-2);
 }
 
 .goalslot__cta {
   font-size: 12px;
-  font-weight: 640;
+  font-weight: 500;
   color: var(--text);
 }
 
@@ -415,7 +415,7 @@ const groups = computed(() => [
   border-radius: 999px;
   border: 1.5px solid var(--line-strong);
   background: transparent;
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 

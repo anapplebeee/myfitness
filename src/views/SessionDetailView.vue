@@ -502,7 +502,7 @@ function lastHint(exerciseId: string): string {
   border-radius: 14px;
   background: var(--clay-soft);
   color: var(--clay);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .detail__summary {
@@ -588,7 +588,7 @@ function lastHint(exerciseId: string): string {
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 500;
   color: var(--text-2);
   flex: none;
 }
@@ -602,16 +602,16 @@ function lastHint(exerciseId: string): string {
 
 .set__main strong {
   font-size: 15px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .set__main span {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-2);
 }
 
 .set__muted {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-3);
   flex: 1;
 }

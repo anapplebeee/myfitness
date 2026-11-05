@@ -70,9 +70,9 @@ function dayNum(date: string): number {
 
 .mcal__wd {
   text-align: center;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
-  font-weight: 560;
+  font-weight: 500;
 }
 
 .mcal__grid {
@@ -100,8 +100,8 @@ function dayNum(date: string): number {
 }
 
 .mcal__num {
-  font-size: 13.5px;
-  font-weight: 620;
+  font-size: 13px;
+  font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 1;
 }
@@ -217,7 +217,7 @@ function dayNum(date: string): number {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
 

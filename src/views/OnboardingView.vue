@@ -227,7 +227,7 @@ function finish(): void {
 .onb__title {
   font-size: 30px;
   line-height: 1.15;
-  font-weight: 730;
+  font-weight: 700;
   letter-spacing: -0.035em;
   margin: 10px 0 12px;
 }

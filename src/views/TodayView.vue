@@ -480,6 +480,12 @@ function goFood(): void {
       </div>
     </section>
 
+    <!-- 分组：下面两张是"回看趋势"，和上面的本周节奏、下面的今日记录分开 -->
+    <div v-if="hasAnyData" class="group-head">
+      <span class="group-head__label">趋势回看</span>
+      <span class="group-head__rule" />
+    </div>
+
     <!-- quick stats：没有数据时整块隐藏，改用引导卡 -->
     <section v-if="hasAnyData" class="grid-2 quick">
       <article
@@ -514,6 +520,12 @@ function goFood(): void {
         <Sparkline :points="weightTrend" :height="36" tone="clay" />
       </article>
     </section>
+
+    <!-- 分组：饮食与饮水同属"今天记了什么"，归到一条线下面 -->
+    <div v-if="hasAnyData" class="group-head">
+      <span class="group-head__label">今日记录</span>
+      <span class="group-head__rule" />
+    </div>
 
     <!-- nutrition -->
     <section v-if="hasAnyData" class="card nutrition">
@@ -642,6 +654,8 @@ function goFood(): void {
 
 <style scoped>
 .today {
+  /* 顶栏改实色加 hairline 后，紧贴的深色 hero 会像顶栏的一部分，留一口气 */
+  padding-top: var(--sp-2);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -757,11 +771,11 @@ function goFood(): void {
 .ring__num span {
   font-size: 13px;
   color: rgba(var(--inv-rgb), 0.5);
-  font-weight: 560;
+  font-weight: 500;
 }
 
 .ring__cap {
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: rgba(var(--inv-rgb), 0.5);
 }
@@ -776,7 +790,7 @@ function goFood(): void {
   background: rgba(201, 245, 63, 0.12);
   color: var(--lime);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .hero__live-time {
@@ -808,7 +822,7 @@ function goFood(): void {
 
 .hero__plan-title {
   font-size: 17px;
-  font-weight: 650;
+  font-weight: 500;
   letter-spacing: -0.025em;
 }
 
@@ -836,7 +850,7 @@ function goFood(): void {
 }
 
 .hero__ex {
-  font-size: 11.5px;
+  font-size: 11px;
   padding: 4px 9px;
   border-radius: 999px;
   background: rgba(var(--inv-rgb), 0.08);
@@ -909,7 +923,7 @@ function goFood(): void {
 .week__label {
   font-size: 11px;
   color: var(--text-3);
-  font-weight: 560;
+  font-weight: 500;
 }
 
 .week__day.is-done .week__label {
@@ -1001,13 +1015,13 @@ function goFood(): void {
 }
 
 .recent__date strong {
-  font-size: 19px;
-  font-weight: 680;
+  font-size: 17px;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
 .recent__date span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-3);
 }
 

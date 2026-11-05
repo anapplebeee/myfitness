@@ -23,10 +23,13 @@ const bestName = computed(() => bestLiftName(report.value));
 /** 三项对比：次数、容量、组数。 */
 const stats = computed(() => {
   const r = report.value;
+  // 容量单位单独拆出来：formatVolume 返回 "7478 kg"，整串塞进 1/3 宽的格子里
+  // 会在空格处断行，数字和单位上下两行，看起来像两个不同指标。
+  const [volumeValue, volumeUnit] = formatVolume(r.volumeGrams, 'kg').split(' ');
   // 周中不显示环比：见 report.ts 里 inProgress 的说明
   return [
     { key: 'sessions', label: '训练', value: String(r.sessions), unit: '次', pct: changePct(r.sessions, r.prevSessions), trend: trendOf(r.sessions, r.prevSessions) },
-    { key: 'volume', label: '容量', value: formatVolume(r.volumeGrams, 'kg'), unit: '', pct: changePct(r.volumeGrams, r.prevVolumeGrams), trend: trendOf(r.volumeGrams, r.prevVolumeGrams) },
+    { key: 'volume', label: '容量', value: volumeValue ?? '0', unit: volumeUnit ?? 'kg', pct: changePct(r.volumeGrams, r.prevVolumeGrams), trend: trendOf(r.volumeGrams, r.prevVolumeGrams) },
     { key: 'sets', label: '工作组', value: String(r.sets), unit: '组', pct: changePct(r.sets, r.prevSets), trend: trendOf(r.sets, r.prevSets) },
   ];
 });
@@ -106,7 +109,9 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
 }
 
 .wr__cell-value {
-  font-size: 26px;
+  /* 三列等宽，窄屏下缩一点也别让数字换行 */
+  font-size: clamp(21px, 6vw, 26px);
+  white-space: nowrap;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;

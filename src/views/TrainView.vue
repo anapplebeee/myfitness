@@ -400,12 +400,12 @@ function loadMoreHistory(): void {
   <div class="train">
     <!-- 录制面板由 App.vue 统一渲染（覆盖层），此处不再重复 -->
     <!-- 录制面板由 App.vue 统一渲染（覆盖层），此处不再重复 -->
-      <header class="train__head">
+      <header class="page-head">
         <div>
           <p class="label">训练</p>
-          <h1 class="h1">{{ active ? '有一场未结束' : todayInfo.state === 'done' ? '今天已经练完' : '今天练点力气' }}</h1>
+          <h1 class="page-head__title">{{ active ? '有一场未结束' : todayInfo.state === 'done' ? '今天已经练完' : '今天练点力气' }}</h1>
         </div>
-        <div class="row gap-6">
+        <div class="page-head__actions">
           <span class="chip chip--sm">{{ weekStatusText.label }} {{ weekStatusText.done }}/{{ weekStatusText.target }}</span>
           <span v-if="active" class="chip chip--clay">{{ sessionDuration(active.startedAt) }}</span>
           <button class="btn btn--ghost btn--sm" @click="openBackfill">补录</button>
@@ -773,13 +773,6 @@ function loadMoreHistory(): void {
   gap: 12px;
 }
 
-.train__head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .train__seg {
   margin-top: 4px;
 }
@@ -891,7 +884,7 @@ function loadMoreHistory(): void {
   display: grid;
   place-items: center;
   font-size: 13px;
-  font-weight: 680;
+  font-weight: 700;
   flex: none;
 }
 
@@ -990,13 +983,13 @@ function loadMoreHistory(): void {
 }
 
 .recent__date strong {
-  font-size: 19px;
-  font-weight: 680;
+  font-size: 17px;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
 .recent__date span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -1026,7 +1019,7 @@ function loadMoreHistory(): void {
 
 .mstat strong {
   font-size: 14px;
-  font-weight: 680;
+  font-weight: 700;
   color: var(--text);
 }
 
@@ -1051,7 +1044,7 @@ function loadMoreHistory(): void {
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 500;
   color: var(--text-2);
   flex: none;
 }

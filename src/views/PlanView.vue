@@ -300,7 +300,9 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
         <p class="label">周目标</p>
         <h1 class="page-head__title">把这一周安排明白</h1>
       </div>
-      <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'train', from: 'plan' })">去训练</button>
+      <div class="page-head__actions">
+        <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'train', from: 'plan' })">去训练</button>
+      </div>
     </header>
 
     <!-- 周切换 -->
@@ -390,7 +392,9 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
         </button>
       </div>
       <p class="tiny plan__legend">
-        徽标优先：完成 › 进行中 › 未完成 › 未达标 › 待训练 › 豁免 › 休息。一天完成一项漏一项时仍会标注漏项。
+        <span class="plan__legend-key">徽标优先</span>
+        完成 › 进行中 › 未完成 › 未达标 › 待训练 › 豁免 › 休息
+        <span class="plan__legend-note">一天完成一项漏一项时仍会标注漏项。</span>
       </p>
     </section>
 
@@ -634,7 +638,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .weeknav__label strong {
-  font-size: 14.5px;
+  font-size: 14px;
   letter-spacing: -0.02em;
 }
 
@@ -661,7 +665,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 .goalcard__value span {
   font-size: 20px;
   color: rgba(var(--inv-rgb), 0.45);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .goalcard__narr {
@@ -699,7 +703,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 
 .goalcard__stats .tiny {
   color: rgba(var(--inv-rgb), 0.45);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .goalcard__sub {
@@ -708,8 +712,8 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .goalcard__num {
-  font-size: 19px;
-  font-weight: 680;
+  font-size: 17px;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
@@ -748,19 +752,19 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .day__label {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
 .day__num {
   font-size: 16px;
   line-height: 1.15;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
 .day__badge {
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1;
   padding: 3px 5px;
   border-radius: 6px;
@@ -770,7 +774,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .day__note {
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--clay);
   text-align: center;
   line-height: 1.1;
@@ -816,8 +820,9 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .day.is-missed {
-  border-color: rgba(226, 87, 44, 0.4);
-  border-style: dashed;
+  /* 虚线在 44px 的格子里边缘发毛，改成实线 + 更明确的描边 */
+  border-color: var(--clay);
+  border-style: solid;
 }
 
 .day.is-missed .day__badge {
@@ -840,9 +845,21 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .plan__legend {
-  margin-top: 8px;
+  margin-top: 10px;
   padding: 0 2px;
-  line-height: 1.5;
+  line-height: 1.6;
+}
+
+.plan__legend-key {
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  margin-right: 6px;
+}
+
+.plan__legend-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
 }
 
 .items {
@@ -878,11 +895,11 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 
 .item__date strong {
   font-size: 17px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .item__date span {
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -927,8 +944,8 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .act__title {
-  font-size: 14.5px;
-  font-weight: 640;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .reasons {

@@ -448,10 +448,11 @@ onBeforeUnmount(() => controller?.abort());
 }
 
 .ai__gate {
-  margin-top: 12px;
-  padding: 14px;
-  border-radius: 16px;
-  background: rgba(var(--ink-rgb), 0.035);
+  /* 原来白卡里又套一张浅灰卡，两道圆角叠在一起显得笨重。
+     改成一条 hairline 分区：信息还是分组的，但少一层盒子。 */
+  margin-top: 14px;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
 }
 
 .ai__note {
@@ -597,7 +598,7 @@ onBeforeUnmount(() => controller?.abort());
   border-radius: 5px;
   background: rgba(var(--ink-rgb), 0.07);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ai__text strong {
