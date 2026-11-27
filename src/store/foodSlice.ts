@@ -1,0 +1,106 @@
+/** 日常记录：饮食、饮水、体重与营养目标。 */
+import type { FoodEntry, WaterEntry, WeightEntry } from '../domain/types';
+import { businessDate } from '../domain/units';
+import { waterTotal } from '../domain/water';
+import { withoutPlanPlaceholder } from '../domain/meal-plan';
+import { state, schedulePersist, uid } from './runtime';
+
+export const foodSlice = {
+  addWeight(grams: number, date = businessDate(), note = ''): void {
+    const existing = state.weights.find((w) => w.date === date);
+    if (existing) {
+      existing.grams = grams;
+      existing.note = note;
+    } else {
+      state.weights.push({ id: uid('w'), date, grams, note } as WeightEntry);
+      state.weights.sort((a, b) => (a.date < b.date ? -1 : 1));
+    }
+    schedulePersist();
+  },
+
+  removeWeight(date: string): void {
+    state.weights = state.weights.filter((w) => w.date !== date);
+    schedulePersist();
+  },
+
+  /** 撤销删除体重记录。 */
+  restoreWeight(entry: WeightEntry): void {
+    if (state.weights.some((w) => w.date === entry.date)) return;
+    state.weights.push({ ...entry });
+    state.weights.sort((a, b) => (a.date < b.date ? -1 : 1));
+    schedulePersist();
+  },
+
+  addFood(entry: Omit<FoodEntry, 'id' | 'createdAt'>): void {
+    /*
+     * 手动记录同一餐次时，先移除"按计划完成"的占位条目。
+     * 否则用户按计划勾过之后又补录实际吃的，热量会被算两遍。
+     */
+    state.foods = withoutPlanPlaceholder(state.foods, entry);
+    state.foods.push({ ...entry, id: uid('f'), createdAt: new Date().toISOString() });
+    schedulePersist();
+  },
+
+  removeFood(id: string): void {
+    state.foods = state.foods.filter((f) => f.id !== id);
+    schedulePersist();
+  },
+
+  /** 撤销删除：按原 id 放回，避免重复条目。 */
+  restoreFood(entry: FoodEntry): void {
+    if (state.foods.some((f) => f.id === entry.id)) return;
+    state.foods.push(entry);
+    state.foods.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    schedulePersist();
+  },
+
+  setTargets(kcal: number | null, protein: number | null): void {
+    state.targetKcal = kcal;
+    state.targetProtein = protein;
+    schedulePersist();
+  },
+
+  // ---------- 饮水 ----------
+
+  waterForDate(date = businessDate()): WaterEntry[] {
+    return (state.water ?? []).filter((w) => w.date === date);
+  },
+
+  waterTotalFor(date = businessDate()): number {
+    return waterTotal(state.water, date);
+  },
+
+  /** 记一笔饮水；返回新条目，便于撤销删除时按 id 放回。 */
+  addWater(ml: number, date = businessDate()): WaterEntry | null {
+    const value = Math.round(ml);
+    if (!Number.isFinite(value) || value <= 0) return null;
+    if (!state.water) state.water = [];
+    const entry: WaterEntry = {
+      id: uid('wa'),
+      date,
+      ml: value,
+      createdAt: new Date().toISOString(),
+    };
+    state.water.push(entry);
+    schedulePersist();
+    return entry;
+  },
+
+  removeWater(id: string): void {
+    state.water = (state.water ?? []).filter((w) => w.id !== id);
+    schedulePersist();
+  },
+
+  /** 撤销删除：按原 id 放回，避免重复条目。 */
+  restoreWater(entry: WaterEntry): void {
+    if (!state.water) state.water = [];
+    if (state.water.some((w) => w.id === entry.id)) return;
+    state.water.push(entry);
+    schedulePersist();
+  },
+
+  setWaterGoal(ml: number | null): void {
+    state.waterGoalMl = ml && ml > 0 ? Math.round(ml) : undefined;
+    schedulePersist();
+  },
+};

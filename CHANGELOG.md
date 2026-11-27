@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 优化（2026-11-27 拆分应用状态）
+- 把原来约 1300 行的 `appStore.ts` 按领域拆成 `runtime.ts`（状态与落盘）、`sessionSlice.ts`、`foodSlice.ts`、`planSlice.ts`、`transferSlice.ts`
+- `appStore.ts` 仍作为门面导出原来的 `store` / `derived`，现有调用方不用改导入路径
+
 ### 修复（2026-11-27 依赖安全）
 - 将 `vue` 从 3.5.13 精确升级到 **3.5.46**，消除 `@vue/server-renderer` 的高危 XSS 公告（GHSA-g2v6-rqmx-r4w6）。未使用 `--force`：先改 `package.json` 的精确版本再安装。`vue-tsc` / 单测 / 服务端契约测试 / 生产构建已通过。
 

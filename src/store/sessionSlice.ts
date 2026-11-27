@@ -1,0 +1,430 @@
+/** 训练会话：开练、记组、补录、更正与删除。 */
+import type { Session, SessionExercise, SetRecord } from '../domain/types';
+import { buildWarmup } from '../domain/warmup';
+import { businessDate } from '../domain/units';
+import { lastExerciseSets } from '../domain/metrics';
+import { EXERCISE_BY_ID } from '../content/exercises';
+import {
+  buildBackfill,
+  changeSessionDate,
+  liveSessions,
+  restoreTombstone,
+  skipRemainingSets,
+  tombstone,
+  updateSet,
+  type BackfillInput,
+} from '../domain/amend';
+import { isValidCompletedSession } from '../domain/week';
+import { mondayOf } from '../domain/plan';
+import {
+  state,
+  schedulePersist,
+  flush,
+  uid,
+  nextId,
+  createSessionRecord,
+  planOccurrenceForDay,
+  resolveTemplate,
+} from './runtime';
+
+export const sessionSlice = {
+  /**
+   * 按模板某一天开始训练。
+   *
+   * 今日页的"开始训练"与训练页的"开始这一天"必须走同一条路径，
+   * 否则两处预填逻辑会各自演化。原实现里今日页只做了跳转，
+   * 用户点完还得再点一次，与"开始训练"的字面承诺不符。
+   *
+   * 另外：如果今天正好有这个训练日的安排，直接把会话**绑定**到该发生项。
+   * 不绑定的话，结束训练时"计入周目标"没有默认匹配项，
+   * 用户很容易漏勾，于是练完了周目标还是 0/4。
+   */
+  startSessionFromDay(dayId: string): Session | null {
+    const tpl = state.activeTemplateId ? resolveTemplate(state.activeTemplateId) : null;
+    const day = tpl?.days.find((d) => d.id === dayId);
+    if (!tpl || !day) return null;
+    const today = businessDate();
+    const candidate = planOccurrenceForDay(state, tpl.id, day.id, today);
+    // 已经被别的场次满足的项目不再绑定，否则两场训练会抢同一个计划项
+    const taken =
+      candidate !== null &&
+      state.sessions.some(
+        (s) =>
+          !s.deletedAt &&
+          isValidCompletedSession(s) &&
+          s.occurrenceId === candidate.id &&
+          s.goalCreditConfirmed === true,
+      );
+    const bound = taken ? null : candidate;
+    const session = createSessionRecord({
+      id: nextId('s'),
+      templateId: tpl.id,
+      dayId: day.id,
+      title: day.title,
+      status: 'active',
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      businessDate: today,
+      restEndsAt: null,
+      note: '',
+      ...(bound ? { occurrenceId: bound.id } : {}),
+      exercises: day.exercises.map((pe, i) => {
+        // 用上次可比记录预填计划组，首次训练则留空
+        const last = lastExerciseSets([...state.sessions], pe.exerciseId, null);
+        const top = last.reduce<number>((max, s) => Math.max(max, s.loadGrams ?? 0), 0);
+        const topReps = last.find((s) => (s.loadGrams ?? 0) === top)?.reps ?? pe.repMin;
+        /*
+         * 热身组：只在杠铃动作上生成。
+         *
+         * 模板里新手第一个动作就是杠铃深蹲，直接上工作组是受伤风险。
+         * 哑铃/器械动作负载低、递增空间小，全部生成反而让录制页变长，
+         * 用户会用"每组都要填"的印象把它关掉，等于白做。
+         */
+        const meta = EXERCISE_BY_ID.get(pe.exerciseId);
+        const warm = top > 0 && meta?.equipment === '杠铃'
+          ? buildWarmup({ workingGrams: top, isBarbell: true })
+          : [];
+        return {
+          id: nextId('se'),
+          exerciseId: pe.exerciseId,
+          order: i,
+          targetSets: pe.sets,
+          repMin: pe.repMin,
+          repMax: pe.repMax,
+          restSeconds: pe.restSeconds,
+          incrementGrams: pe.incrementGrams,
+          sets: [
+          // 热身组在前，标 kind: warmup——不计入容量与工作组的统计
+          ...warm.map((w) => ({
+            id: nextId('set'),
+            kind: 'warmup' as const,
+            status: 'planned' as const,
+            loadGrams: w.loadGrams,
+            reps: w.reps,
+            durationSeconds: null,
+            distanceMeters: null,
+            rpe: null,
+            completedAt: null,
+          })),
+          ...Array.from({ length: pe.sets }, (_, i) => {
+            /*
+             * 按"上次对应组"预填，而不是把上次最高重量铺满所有组。
+             * 递增组 / 递减组 / 顶组+回退组时，铺满会让后面几组从一开始就错。
+             * 上次组数不足时沿用最后一组；完全没有历史才留空。
+             */
+            const prev = last[i] ?? last[last.length - 1];
+            const load = prev?.loadGrams ?? (top > 0 ? top : null);
+            const reps = prev?.reps ?? (top > 0 ? Math.min(pe.repMax, Math.max(pe.repMin, topReps)) : null);
+            return {
+              id: nextId('set'),
+              kind: 'work' as const,
+              status: 'planned' as const,
+              loadGrams: load,
+              reps,
+              durationSeconds: null,
+              distanceMeters: null,
+              rpe: null,
+              completedAt: null,
+            };
+          }),
+          ],
+        };
+      }),
+    });
+    return session;
+  },
+
+  createSession(session: Session): Session {
+    return createSessionRecord(session);
+  },
+
+  findSession(id: string): Session | undefined {
+    return state.sessions.find((s) => s.id === id);
+  },
+
+  updateSession(id: string, patch: Partial<Session>): void {
+    const s = state.sessions.find((x) => x.id === id);
+    if (!s) return;
+    Object.assign(s, patch);
+    schedulePersist();
+  },
+
+  addExerciseToSession(sessionId: string, ex: SessionExercise): void {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    ex.order = s.exercises.length;
+    s.exercises.push(ex);
+    schedulePersist();
+  },
+
+  /**
+   * 换动作：按 11:28「替代后新建记录，原已完成组保留原动作」。
+   * - 旧动作保留已完成的组（历史事实不消失）
+   * - 旧动作未录的组转为 skipped
+   * - 新增一个动作项承载新动作，从空组开始，不继承负荷
+   */
+  replaceExerciseInSession(sessionId: string, exerciseId: string, nextExerciseId: string): void {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    const target = s.exercises.find((x) => x.exerciseId === exerciseId);
+    if (!target) return;
+
+    // 旧动作：保留完成组，其余标 skipped
+    for (const set of target.sets) {
+      if (set.status !== 'completed') set.status = 'skipped';
+    }
+
+    // 新动作：全新一组计划组
+    const targetSets = Math.max(1, target.targetSets);
+    const next: typeof target = {
+      id: uid('se'),
+      exerciseId: nextExerciseId,
+      order: target.order + 1,
+      targetSets,
+      repMin: target.repMin,
+      repMax: target.repMax,
+      restSeconds: target.restSeconds,
+      incrementGrams: target.incrementGrams,
+      sets: Array.from({ length: targetSets }, () => ({
+        id: uid('set'),
+        kind: 'work' as const,
+        status: 'planned' as const,
+        loadGrams: null,
+        reps: null,
+        durationSeconds: null,
+        distanceMeters: null,
+        rpe: null,
+        completedAt: null,
+      })),
+    };
+    // 插到旧动作之后，并重排 order
+    const at = s.exercises.indexOf(target);
+    s.exercises.splice(at + 1, 0, next);
+    s.exercises.forEach((x, i) => {
+      x.order = i;
+    });
+    schedulePersist();
+  },
+
+  removeExerciseFromSession(sessionId: string, exerciseId: string): void {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    s.exercises = s.exercises.filter((x) => x.exerciseId !== exerciseId);
+    s.exercises.forEach((x, i) => {
+      x.order = i;
+    });
+    schedulePersist();
+  },
+
+  async completeSet(sessionId: string, exerciseId: string, setId: string, patch: Partial<SetRecord>): Promise<boolean> {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return false;
+    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
+    if (!ex) return false;
+    const set = ex.sets.find((x) => x.id === setId);
+    if (!set || set.status === 'completed') return false;
+    const before = { ...set };
+    Object.assign(set, patch, { status: 'completed', completedAt: new Date().toISOString() });
+    schedulePersist();
+    if (await flush()) return true;
+    Object.assign(set, before);
+    return false;
+  },
+
+  async finishSession(sessionId: string, occurrenceId: string | null): Promise<boolean> {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s || (s.status !== 'active' && s.status !== 'paused')) return false;
+    const before = JSON.parse(JSON.stringify(s)) as Session;
+    Object.assign(s, { status: 'completed', endedAt: new Date().toISOString(), restEndsAt: null,
+      occurrenceId: occurrenceId ?? undefined, goalCreditConfirmed: occurrenceId !== null });
+    schedulePersist();
+    if (await flush()) return true;
+    delete s.occurrenceId;
+    delete s.goalCreditConfirmed;
+    Object.assign(s, before);
+    return false;
+  },
+
+  /**
+   * 重开一场已结束的训练（"部分完成 → 继续这场"）。
+   *
+   * 结束判定改成有刻度之后，练了 1/16 组会被标成部分完成；
+   * 这时用户需要能回到同一场继续记，而不是另开一场把数据拆成两半。
+   */
+  reopenSession(sessionId: string): string | null {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return '找不到这场训练';
+    if (s.deletedAt) return '这场训练已删除，先恢复再继续';
+    if (s.status === 'active' || s.status === 'paused') return null;
+    s.status = 'active';
+    s.endedAt = null;
+    schedulePersist();
+    return null;
+  },
+
+  skipSet(sessionId: string, exerciseId: string, setId: string): void {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
+    const set = ex?.sets.find((x) => x.id === setId);
+    if (!set) return;
+    set.status = 'skipped';
+    schedulePersist();
+  },
+
+  /**
+   * 撤销一组已完成的记录，回到"未记录"。
+   *
+   * 训练中的误触是高频事件（手套、汗、单手），而原来没有任何回溯入口：
+   * 用户只能带着错数练完再进历史逐组修正，或直接放弃整场。
+   * 数值保留，撤销后仍是原来的重量/次数，改一个就能重新勾。
+   */
+  undoSet(sessionId: string, exerciseId: string, setId: string): string | null {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return '找不到这场训练';
+    if (s.status !== 'active' && s.status !== 'paused') return '训练已结束，请到历史里修改';
+    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
+    const set = ex?.sets.find((x) => x.id === setId);
+    if (!set) return '找不到这一组';
+    if (set.status !== 'completed') return null;
+    set.status = 'planned';
+    set.completedAt = null;
+    set.rpe = null;
+    schedulePersist();
+    return null;
+  },
+
+  addSet(sessionId: string, exerciseId: string): void {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    const ex = s?.exercises.find((x) => x.exerciseId === exerciseId);
+    if (!ex) return;
+    const last = ex.sets[ex.sets.length - 1];
+    ex.sets.push({
+      id: uid('set'),
+      kind: 'work',
+      status: 'planned',
+      loadGrams: last?.loadGrams ?? null,
+      reps: last?.reps ?? null,
+      durationSeconds: null,
+      distanceMeters: null,
+      rpe: null,
+      completedAt: null,
+    });
+    ex.targetSets += 1;
+    schedulePersist();
+  },
+
+  // ---------- 训练更正 / 补录 ----------
+
+  getSession(id: string): Session | undefined {
+    return state.sessions.find((s) => s.id === id);
+  },
+
+  /** 响应式单场查询：视图里用 computed 包裹后，数组被替换时会正确重算。 */
+  sessionById(id: string): Session | null {
+    return state.sessions.find((s) => s.id === id) ?? null;
+  },
+
+  /** 可编辑/可删除的场次：过滤 tombstone 后展示。 */
+  visibleSessions(): Session[] {
+    return liveSessions([...state.sessions]);
+  },
+
+  backfillSession(input: BackfillInput): string | null {
+    const result = buildBackfill(input, businessDate(), uid);
+    if (result.issue) return result.issue;
+    if (result.session) state.sessions.push(result.session);
+    schedulePersist();
+    return null;
+  },
+
+  amendSessionDate(sessionId: string, nextDate: string): string | null {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return '找不到这场训练';
+    const result = changeSessionDate(s, nextDate, mondayOf, businessDate());
+    if (result.issue) return result.issue;
+    if (result.session) {
+      state.sessions = state.sessions.map((x) => (x.id === sessionId ? result.session! : x));
+    }
+    schedulePersist();
+    return null;
+  },
+
+  editSet(sessionId: string, exerciseId: string, setId: string, patch: Partial<SetRecord>): string | null {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return '找不到这场训练';
+    const result = updateSet(s, exerciseId, setId, patch);
+    if (result.issue) return result.issue;
+    if (result.session) {
+      state.sessions = state.sessions.map((x) => (x.id === sessionId ? result.session! : x));
+    }
+    schedulePersist();
+    return null;
+  },
+
+  /**
+   * 按本次工作重量重新生成热身组。
+   *
+   * 自动热身只在"有历史重量 + 杠铃动作"时生成；首次训练、临时改重量、
+   * 哑铃/器械动作都没有热身。这里给用户一个显式入口：用当前第一组工作重量
+   * 生成/更新尚未开始的热身组，已开始的热身组不允许覆盖。
+   */
+  replaceWarmups(sessionId: string, exerciseId: string, workingGrams: number): string | null {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return '找不到这场训练';
+    const ex = s.exercises.find((e) => e.exerciseId === exerciseId);
+    if (!ex) return '找不到这个动作';
+    if (ex.sets.some((st) => st.kind === 'warmup' && st.status === 'completed')) {
+      return '已有完成的热身组，不能重新生成';
+    }
+    const meta = EXERCISE_BY_ID.get(exerciseId);
+    const warm = buildWarmup({ workingGrams, isBarbell: meta?.equipment === '杠铃' });
+    if (!warm.length) return '这个重量还不需要热身组';
+    const work = ex.sets.filter((st) => st.kind === 'work');
+    ex.sets = [
+      ...warm.map((w) => ({
+        id: nextId('set'),
+        kind: 'warmup' as const,
+        status: 'planned' as const,
+        loadGrams: w.loadGrams,
+        reps: w.reps,
+        durationSeconds: null,
+        distanceMeters: null,
+        rpe: null,
+        completedAt: null,
+      })),
+      ...work,
+    ];
+    schedulePersist();
+    return null;
+  },
+
+  deleteSession(sessionId: string): void {
+    state.sessions = state.sessions.map((s) =>
+      s.id === sessionId ? tombstone(s) : s,
+    );
+    schedulePersist();
+  },
+
+  restoreSession(sessionId: string): void {
+    state.sessions = state.sessions.map((s) =>
+      s.id === sessionId ? restoreTombstone(s) : s,
+    );
+    schedulePersist();
+  },
+
+  skipRemaining(sessionId: string): void {
+    state.sessions = state.sessions.map((s) =>
+      s.id === sessionId ? skipRemainingSets(s) : s,
+    );
+    schedulePersist();
+  },
+
+  /** 自报完成：把没有组记录的场次标记为本人确认。 */
+  markSelfReported(sessionId: string): void {
+    state.sessions = state.sessions.map((s) =>
+      s.id === sessionId ? { ...s, completionBasis: 'selfReported' as const } : s,
+    );
+    schedulePersist();
+  },
+};
