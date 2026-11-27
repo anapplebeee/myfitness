@@ -180,7 +180,7 @@ const view = computed(() => viewFor(route.value));
  * 标签顺序。滑动切页与切换动画方向都按它算。
  * 放在 go() 之前：go 需要用它判断"往左还是往右"。
  */
-const TAB_ORDER: Route[] = ['today', 'train', 'plan', 'food', 'coach', 'me'];
+const TAB_ORDER: Route[] = ['today', 'train', 'food', 'me'];
 
 /** 邻页占位的标题（拖拽时只显示这个，不挂载整页）。 */
 const TAB_LABELS: Record<string, string> = {
@@ -195,6 +195,16 @@ const TAB_LABELS: Record<string, string> = {
 function tabLabel(target: Route): string {
   return TAB_LABELS[target] ?? '';
 }
+
+/** 底栏只保留四个入口；周目标/教练/数据仍可深链打开，高亮其所属父级。 */
+function tabParent(r: Route): Route {
+  if (r === 'plan') return 'today';
+  if (r === 'coach' || r === 'data') return 'me';
+  return r;
+}
+const tabActive = computed(() => tabParent(route.value));
+
+const demoBannerDismissed = ref(false);
 
 /** 切页动画方向；非标签路由（数据页等）用 none，保留原来的上浮淡入。 */
 const slideDir = ref<'next' | 'prev' | 'none'>('none');
@@ -467,25 +477,29 @@ useTabSwipe({
           </span>
         </button>
         <div class="topbar__right">
-          <!-- 示例数据常驻标记：避免示例记录被当成真实数据 -->
-          <span
-            v-if="store.state.demoMode"
-            class="chip chip--sm demo-chip"
-            role="button"
-            tabindex="0"
-            aria-label="当前是示例数据，点开数据与备份"
+          <!-- 本机存储收成状态点，不再每页占一颗大绿胶囊 -->
+          <button
+            class="sync-dot"
+            type="button"
+            aria-label="数据保存在本机，打开数据与备份"
             @click="go('data')"
-            @keydown.enter.prevent="go('data')"
           >
-            示例数据
-          </span>
-          <!-- 本地存储：点开数据页，导出 / 备份 / 导入都在那里 -->
-          <button class="chip chip--action chip--sm chip--tap" type="button" aria-label="打开数据与备份" @click="go('data')">
-            <span class="dot" />
-            本地存储
+            <span class="sync-dot__mark" aria-hidden="true" />
           </button>
         </div>
       </header>
+
+      <div
+        v-if="store.state.demoMode && !demoBannerDismissed && !liveSessionId"
+        class="demo-banner"
+        role="status"
+      >
+        <p>当前是示例数据，不是你自己的记录。</p>
+        <div class="demo-banner__actions">
+          <button type="button" class="demo-banner__link" @click="go('data')">去处理</button>
+          <button type="button" class="demo-banner__close" aria-label="关闭示例数据提示" @click="demoBannerDismissed = true">✕</button>
+        </div>
+      </div>
 
       <section v-if="booted && store.initError.value" class="card boot-error" role="alert">
         <h2 class="h2">无法安全读取本地数据</h2>
@@ -570,18 +584,64 @@ useTabSwipe({
       </div>
     </div>
 
-    <TabBar v-if="!store.initError.value && !immersive && !editingTemplateId && !openSessionId && !liveSessionId" :active="route" @change="go" />
+    <TabBar v-if="!store.initError.value && !immersive && !editingTemplateId && !openSessionId && !liveSessionId" :active="tabActive" @change="go" />
     <ToastHost />
   </div>
 </template>
 
 <style scoped>
-/* 示例数据常驻标记：虚线框表示"这不是真实数据" */
-.demo-chip {
+.sync-dot {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+}
+.sync-dot__mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success, #3d8b3a);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #3d8b3a) 22%, transparent);
+}
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
   border: 1px dashed var(--line-strong);
   background: transparent;
   color: var(--text-2);
-  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.demo-banner p {
+  margin: 0;
+}
+.demo-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.demo-banner__link,
+.demo-banner__close {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 8px;
+  min-height: 32px;
+}
+.demo-banner__close {
+  font-weight: 500;
+  color: var(--text-3);
 }
 
 .boot {

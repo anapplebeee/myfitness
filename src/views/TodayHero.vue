@@ -41,22 +41,9 @@ function onPrimary(): void {
 <template>
   <section class="hero card card--ink">
     <div class="hero__head">
-      <div
-        class="hero__head-main"
-        role="button"
-        tabindex="0"
-        :aria-label="todayInfo.session ? '打开今天的训练' : '去训练页选今天的计划'"
-        @click="emit('tap-head')"
-        @keydown.enter.prevent="emit('tap-head')"
-        @keydown.space.prevent="emit('tap-head')"
-      >
-        <p class="hero__eyebrow">
-          今天 · {{ todayPlan?.title ?? '休息日' }}<template v-if="demoMode"> · 示例数据</template>
-        </p>
-        <h1 class="hero__title">
-          {{ heroTitle }}
-          <span class="hero__go" aria-hidden="true">›</span>
-        </h1>
+      <div class="hero__head-main">
+        <p class="hero__eyebrow">今天</p>
+        <h1 class="hero__title">{{ heroTitle }}</h1>
       </div>
     </div>
 
@@ -121,7 +108,7 @@ function onPrimary(): void {
 
     <div class="hero__actions">
       <button
-        class="btn btn--action btn--lg"
+        class="btn btn--action btn--lg btn--block"
         data-testid="today-hero-primary"
         @click="onPrimary"
       >
@@ -139,7 +126,12 @@ function onPrimary(): void {
         </svg>
         {{ todayHeroPrimaryLabel(todayInfo.state) }}
       </button>
-      <button class="btn btn--ghost btn--lg hero__ghost" @click="emit('go-train')">
+      <button
+        v-if="todayInfo.state === 'done' || todayInfo.state === 'partial'"
+        class="hero__text-btn"
+        type="button"
+        @click="emit('go-train')"
+      >
         {{ todayHeroSecondaryLabel(todayInfo.state) }}
       </button>
     </div>
@@ -167,29 +159,9 @@ function onPrimary(): void {
   gap: 16px;
 }
 
-/* 大块深色区域必须可点：之前整块没反应，用户会以为界面卡死 */
 .hero__head-main {
   flex: 1;
   min-width: 0;
-  cursor: pointer;
-}
-
-.hero__head-main:active {
-  opacity: 0.72;
-}
-
-.hero__head-main:focus-visible {
-  outline: 2px solid rgba(var(--inv-rgb), 0.5);
-  outline-offset: 6px;
-  border-radius: 12px;
-}
-
-.hero__go {
-  display: inline-block;
-  margin-left: 6px;
-  font-size: 0.62em;
-  opacity: 0.45;
-  transform: translateY(-0.12em);
 }
 
 .hero__eyebrow {
@@ -235,11 +207,11 @@ function onPrimary(): void {
 }
 
 .hero__plan {
-  margin-top: 18px;
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(var(--inv-rgb), 0.055);
-  border: 1px solid rgba(var(--inv-rgb), 0.08);
+  margin-top: 16px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
 }
 
 .hero__plan-head {
@@ -293,23 +265,20 @@ function onPrimary(): void {
 
 .hero__actions {
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin-top: 20px;
 }
 
-.hero__actions .btn--action {
-  flex: 1;
-}
-
-.hero__ghost {
-  /*
-   * 深色 hero 上的次级按钮：浅色文字已经有了，但 8% 白的底
-   * 在深色背景上边界只有 ~1.2:1，看起来像"浮着的一行字"。
-   * 提到 14% 底 + 28% 亮描边，按钮形状可辨（PM 深评 P0-6）。
-   */
-  background: rgba(var(--inv-rgb), 0.14);
-  color: var(--text-inverse);
-  border-color: rgba(var(--inv-rgb), 0.28);
+.hero__text-btn {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: rgba(var(--inv-rgb), 0.72);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 12px;
+  min-height: 44px;
 }
 
 .hero .label {

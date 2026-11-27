@@ -42,6 +42,7 @@ const busy = ref(false);
 const remoteCleared = ref(false);
 const confirmReinitialize = ref(false);
 const lastMessage = ref<string | null>(null);
+const showHelp = ref(false);
 const conflict = ref<{ kind: string; message: string; remoteRevision: number } | null>(null);
 const pendingConflict = ref<ConflictCopy | null>(null);
 
@@ -290,19 +291,27 @@ async function restoreRemote(id: string): Promise<void> {
 
 <template>
   <section class="card">
-    <p class="label">同步</p>
-    <p class="small" style="margin-top: 6px">
-      把本机数据同步到你自己的服务器。数据不经过第三方，口令只存在本机。
+    <div class="syn__head">
+      <p class="label">自建同步</p>
+      <span class="chip chip--sm">内测</span>
+    </div>
+    <p class="small" style="margin-top: 6px">把本机数据同步到你自己的服务器。</p>
+    <p class="small">数据不经过第三方，口令只存在这台设备上。</p>
+    <button type="button" class="syn__more" @click="showHelp = !showHelp">
+      {{ showHelp ? '收起说明' : '了解详情' }}
+    </button>
+    <p v-if="showHelp" class="tiny syn__help">
+      适合已经自己架好同步服务的人使用。填写服务地址和口令后，先测试连接，再手动同步。口令要和你在服务器里设置的那串相同。
     </p>
 
     <div class="syn">
       <label class="syn__field">
         <span class="tiny">服务地址</span>
-        <input :disabled="busy" v-model="endpoint" class="input" placeholder="http://192.168.1.10:8787" />
+        <input :disabled="busy" v-model="endpoint" class="input" placeholder="例如 http://192.168.1.10:8787" />
       </label>
       <label class="syn__field">
         <span class="tiny">口令</span>
-        <input :disabled="busy" v-model="token" class="input" type="password" placeholder="与服务端 SYNC_TOKEN 一致" />
+        <input :disabled="busy" v-model="token" class="input" type="password" placeholder="和你在服务器上设置的口令一样" />
       </label>
     </div>
 
@@ -390,6 +399,28 @@ async function restoreRemote(id: string): Promise<void> {
   padding: 8px 10px;
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.03);
+}
+
+.syn__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.syn__more {
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.syn__help {
+  margin-top: 8px;
+  line-height: 1.55;
+  color: var(--text-2);
 }
 </style>
 

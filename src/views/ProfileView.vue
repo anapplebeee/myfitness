@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { store, derived } from '../store/appStore';
 import { EXERCISE_PACKS, packSummary } from '../content/packs';
 import GoalsPanel from '../components/GoalsPanel.vue';
@@ -18,6 +18,7 @@ import { normalizeReminders, validTime } from '../domain/reminders';
 import { isAndroidNative, openAndroidAppDetails, useReminders } from '../composables/useReminders';
 import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
+import type { NavigatePayload } from '../types/nav';
 
 import { ALLERGEN_CODES } from '../content/allergens';
 
@@ -191,9 +192,12 @@ function confirmRestrictions(): void {
   push('已确认过敏原设置', 'success');
 }
 
-const emit = defineEmits<{ (e: 'navigate', tab: 'data'): void }>();
+const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 function openData(): void {
   emit('navigate', 'data');
+}
+function openCoach(): void {
+  emit('navigate', { to: 'coach', from: 'me' });
 }
 
 defineProps<{ greetingName?: string }>();
@@ -201,6 +205,14 @@ defineProps<{ greetingName?: string }>();
 const tab = ref<'body' | 'data' | 'settings'>('body');
 const weightInput = ref('');
 const weightSheet = ref(false);
+const goalInput = ref<HTMLInputElement | null>(null);
+
+async function focusGoal(): Promise<void> {
+  tab.value = 'body';
+  await nextTick();
+  goalInput.value?.focus();
+  goalInput.value?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
 
 // 返回键/边缘返回先关记体重的面板
 useSheetBack(weightSheet, () => { weightSheet.value = false; });
@@ -249,11 +261,12 @@ const bmiInfo = computed(() => {
    * 且完全健康；给这类用户贴"超重"，等于用一把不合适的尺子
    * 否定他的训练成果。数字照给，判断权交回用户。
    */
-  if (v < 18.5) return { label: '低于标准区间', hint: '标准区间为 18.5–24', pos: bmiPos(v) };
-  if (v < 24) return { label: '标准区间内', hint: '标准区间为 18.5–24', pos: bmiPos(v) };
-  if (v < 28) return { label: '高于标准区间', hint: '规律力量训练者常在此区间', pos: bmiPos(v) };
-  return { label: '明显高于标准区间', hint: '建议结合体脂率一起看', pos: bmiPos(v) };
+  if (v < 18.5) return { label: '低于标准区间', short: '偏低', hint: '标准区间为 18.5–24', pos: bmiPos(v) };
+  if (v < 24) return { label: '标准区间内', short: '标准', hint: '标准区间为 18.5–24', pos: bmiPos(v) };
+  if (v < 28) return { label: '高于标准区间', short: '偏高', hint: '规律力量训练者常在此区间', pos: bmiPos(v) };
+  return { label: '明显高于标准区间', short: '明显偏高', hint: '建议结合体脂率一起看', pos: bmiPos(v) };
 });
+const bmiShort = computed(() => bmiInfo.value?.short ?? null);
 
 /*
  * 按身体数据估算营养目标。
@@ -447,7 +460,10 @@ function clearNutrition(): void {
         <p class="label">我的</p>
         <h1 class="page-head__title">身体与数据</h1>
       </div>
-      <button class="btn btn--primary btn--sm" @click="weightSheet = true">记体重</button>
+      <div class="page-head__actions">
+        <button class="btn btn--ghost btn--sm" type="button" @click="focusGoal">设目标</button>
+        <button class="btn btn--primary btn--sm" @click="weightSheet = true">记体重</button>
+      </div>
     </header>
 
     <div class="seg">
@@ -455,6 +471,14 @@ function clearNutrition(): void {
       <button class="seg__item" :class="{ 'is-on': tab === 'data' }" @click="tab = 'data'">数据</button>
       <button class="seg__item" :class="{ 'is-on': tab === 'settings' }" @click="tab = 'settings'">设置</button>
     </div>
+
+    <button class="card me-link" type="button" @click="openCoach">
+      <span>
+        <span class="h3">教练</span>
+        <span class="tiny">训练建议与进展</span>
+      </span>
+      <span class="tap-go" aria-hidden="true">›</span>
+    </button>
 
     <template v-if="tab === 'body'">
       <ProfileWeightCard
@@ -464,13 +488,15 @@ function clearNutrition(): void {
         :goal-kg="goal || null"
         :tone="weightTone"
         :points="points"
+        :start-date="series.length ? shortDate(series[0]!.date) : undefined"
+        :end-date="series.length ? shortDate(series[series.length - 1]!.date) : undefined"
+        @set-goal="focusGoal"
       />
 
       <section class="card bodydata">
         <div class="section__head">
           <div>
             <p class="label">身体数据</p>
-            <p class="tiny">身高、目标体重、BMI 与体重记录放在一起</p>
           </div>
         </div>
         <div class="bodydata__grid bodydata__grid--body">
@@ -488,7 +514,10 @@ function clearNutrition(): void {
           </div>
           <div class="bodyfield">
             <span class="tiny">BMI（按当前体重）</span>
-            <strong class="bodyfield__value">{{ bmi ? bmi.toFixed(1) : '—' }}</strong>
+            <strong class="bodyfield__value">
+              {{ bmi ? bmi.toFixed(1) : '未设置' }}
+              <span v-if="bmiShort" class="bodyfield__hint">{{ bmiShort }}</span>
+            </strong>
           </div>
           <label class="bodyfield">
             <span class="tiny">身高 cm</span>
@@ -505,6 +534,7 @@ function clearNutrition(): void {
             <span class="tiny">目标体重 kg</span>
             <!-- 占位符不能长得像真实值：写"未设置"，并且用弱化样式 -->
             <input
+              ref="goalInput"
               class="input bodyfield__input"
               type="number"
               inputmode="decimal"
@@ -1229,6 +1259,29 @@ function clearNutrition(): void {
   font-size: 13px;
   line-height: 1.55;
   color: var(--text-2);
+}
+
+.me-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.me-link span:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bodyfield__hint {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0;
 }
 </style>
 

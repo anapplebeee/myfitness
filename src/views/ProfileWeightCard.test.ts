@@ -16,7 +16,7 @@ describe('ProfileWeightCard', () => {
     });
     expect(wrapper.find('.weight__value').text()).toContain('—');
     expect(wrapper.find('.weight__value').text()).not.toMatch(/^0\.0/);
-    expect(wrapper.find('.weight__goal').text()).toContain('—');
+    expect(wrapper.find('.weight__goal').text()).toContain('未设置目标');
   });
 
   it('有记录时展示公斤数，并用朝向目标的色调', () => {
@@ -28,10 +28,14 @@ describe('ProfileWeightCard', () => {
         goalKg: 70,
         tone: 'good',
         points: [73, 72.8, 72.4],
+        startDate: '10月1日',
+        endDate: '11月27日',
       },
     });
     expect(wrapper.find('.weight__value').text()).toContain('72.4');
     expect(wrapper.find('.weight__delta').classes()).toContain('tone-good');
     expect(wrapper.find('.weight__delta').text()).toContain('-0.6');
+    expect(wrapper.find('.weight__dates').text()).toContain('10月1日');
+    expect(wrapper.find('.weight__dates').text()).toContain('11月27日');
   });
 });

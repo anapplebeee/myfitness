@@ -43,7 +43,7 @@ test.describe('饮食目标 · 不再用默认值伪装用户数据', () => {
     await goTab(page, '饮食');
     const card = page.locator('.nutrition');
     const text = await card.innerText();
-    expect(text).toContain('还没设目标');
+    expect(text).toContain('去设置目标');
     expect(text).not.toContain('2350');
     // 没有目标就不画进度环，避免"0%"被读成没达标
     await expect(card.locator('.ring')).toHaveCount(0);

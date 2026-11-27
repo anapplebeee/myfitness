@@ -24,7 +24,6 @@ const { push } = useToast();
 // 补录的重量输入跟随全局单位偏好，存库时统一换算成 kg
 const { unit } = useLoadUnit();
 const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
-void emit;
 /*
  * 默认停在「计划」。
  *
@@ -221,6 +220,30 @@ function dayChip(dayId: string): { text: string; cls: string } | null {
   return trainDayChip(store.planStateForDay(dayId), today, shortDate);
 }
 
+function dayStatus(dayId: string) {
+  return store.planStateForDay(dayId).status;
+}
+
+function isDayDone(dayId: string): boolean {
+  return dayStatus(dayId) === 'done';
+}
+
+function isTodayDay(dayId: string): boolean {
+  const status = dayStatus(dayId);
+  if (status === 'open') return true;
+  const occ = store.planStateForDay(dayId);
+  return occ.status === 'done' && (todayInfo.value.occurrence?.slotId === dayId || todayInfo.value.session?.dayId === dayId);
+}
+
+const orderedDays = computed(() => {
+  const days = [...(currentTemplate.value?.days ?? [])];
+  const idx = days.findIndex((d) => isTodayDay(d.id));
+  if (idx <= 0) return days;
+  const [todayDay] = days.splice(idx, 1);
+  if (todayDay) days.unshift(todayDay);
+  return days;
+});
+
 function startBlank(): void {
   const session = store.createSession({
     id: store.newId('s'),
@@ -390,9 +413,16 @@ function loadMoreHistory(): void {
           <h1 class="page-head__title">{{ active ? '有一场未结束' : todayInfo.state === 'done' ? '今天已经练完' : '今天练点力气' }}</h1>
         </div>
         <div class="page-head__actions">
-          <span class="chip chip--sm">{{ weekStatusText.label }} {{ weekStatusText.done }}/{{ weekStatusText.target }}</span>
+          <button
+            class="chip chip--sm chip--tap"
+            type="button"
+            @click="emit('navigate', { to: 'plan', from: 'train' })"
+          >
+            {{ weekStatusText.label }} {{ weekStatusText.done }}/{{ weekStatusText.target }}
+          </button>
           <span v-if="active" class="chip chip--clay">{{ sessionDuration(active.startedAt) }}</span>
-          <button class="btn btn--ghost btn--sm" @click="openBackfill">补录</button>
+          <button class="btn btn--ghost btn--sm" data-testid="train-blank" @click="startBlank">空白训练</button>
+          <button class="btn btn--ghost btn--sm" @click="openBackfill">补记训练</button>
         </div>
       </header>
 
@@ -440,18 +470,6 @@ function loadMoreHistory(): void {
 
       <!-- plan mode -->
       <template v-if="mode === 'plan'">
-        <!--
-        空白训练是低频操作（有计划的人点下面那天的行就开始练），
-        原来是全宽黑底大按钮，视觉权重压过了真正的主动作。
-        降级为描边按钮：仍然好找，但不再抢戏。
-      -->
-      <button class="btn btn--ghost btn--block start" @click="startBlank">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          空白训练
-        </button>
-
         <div v-if="currentTemplate" class="section">
           <div class="section__head">
             <h2 class="h2">{{ currentTemplate.title }}</h2>
@@ -463,12 +481,21 @@ function loadMoreHistory(): void {
 
           <div class="stack gap-8">
             <button
-              v-for="day in currentTemplate.days"
+              v-for="day in orderedDays"
               :key="day.id"
               class="card day"
+              :class="{ 'day--done': isDayDone(day.id), 'day--today': isTodayDay(day.id) && !isDayDone(day.id) }"
               @click="startFromTemplate(day.id)"
             >
-              <span class="day__badge" :aria-label="`${day.exercises.length} 个动作`">{{ day.exercises.length }}</span>
+              <span
+                class="day__badge"
+                :class="{ 'day__badge--done': isDayDone(day.id) }"
+                :aria-label="isDayDone(day.id) ? '已完成' : `${day.exercises.length} 个动作`"
+              >
+                <svg v-if="isDayDone(day.id)" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                  <path d="M5 13l4 4L19 7" />
+                </svg>
+              </span>
               <span class="day__body">
                 <span class="h3">{{ day.title }}</span>
                 <span class="tiny">
@@ -863,13 +890,28 @@ function loadMoreHistory(): void {
   width: 34px;
   height: 34px;
   border-radius: 12px;
-  background: var(--surface-ink);
-  color: var(--action);
+  background: transparent;
+  color: var(--text-3);
   display: grid;
   place-items: center;
   font-size: 13px;
   font-weight: 700;
   flex: none;
+}
+.day__badge--done {
+  background: transparent;
+  color: var(--text-3);
+  border: 1.5px solid var(--line-strong);
+}
+.day--done {
+  opacity: 0.62;
+}
+.day--done .h3,
+.day--done .tiny {
+  color: var(--text-3);
+}
+.day--today {
+  box-shadow: inset 0 0 0 1.5px var(--text);
 }
 
 .day__body {

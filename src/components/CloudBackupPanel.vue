@@ -2,8 +2,8 @@
 /**
  * 商业云客户端（内测）。
  *
- * 没有官方生产地址。用户必须自己填写正在运行的 /api/cloud/v1 服务，
- * 默认只是本机 127.0.0.1:8787。灾备/台账复制未完成，不能宣传为已上线云备份。
+ * 没有官方生产地址。用户必须自己填写正在运行的 /api/cloud/v1 服务。
+ * 不要预填本机地址。灾备/台账复制未完成，不能宣传为已上线云备份。
  */
 import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
@@ -32,6 +32,7 @@ const code = ref('');
 const busy = ref(false);
 const preview = ref<BindPreview | null>(null);
 const hint = ref('');
+const showHelp = ref(false);
 
 const signedIn = computed(() => !!session.value);
 
@@ -178,27 +179,47 @@ function logout(): void {
 
 <template>
   <section class="card">
-    <p class="label">商业云（内测）</p>
-    <p class="small" style="margin-top: 6px">
-      这是自备服务的客户端，没有官方生产地址。请填写正在运行
-      <code>/api/cloud/v1</code> 的地址；默认只是本机
-      <code>127.0.0.1:8787</code>。条件写、幂等与冲突预览已接通，但服务端灾备尚未完成，不能当作已上线的云备份。
+    <div class="cloud__head">
+      <p class="label">商业云</p>
+      <span class="chip chip--sm">内测</span>
+    </div>
+    <p class="small" style="margin-top: 6px">把本机数据备份到你自己架设的云服务。</p>
+    <p class="small">没有官方地址，也不能当作已经上线的正式备份。</p>
+    <button type="button" class="cloud__more" @click="showHelp = !showHelp">
+      {{ showHelp ? '收起说明' : '了解详情' }}
+    </button>
+    <p v-if="showHelp" class="tiny cloud__help">
+      请填写正在运行的云服务地址（接口路径为 /api/cloud/v1）。条件写、幂等和冲突预览已经接通，但服务端灾备尚未完成，两边有改动时会先预览，再由你选择保留哪边。
     </p>
 
-    <label class="label" style="margin-top: 16px">服务地址</label>
-    <input v-model="settings.endpoint" class="field" :disabled="signedIn" @change="persistSettings" />
+    <label class="tiny" style="margin-top: 16px; display: block">服务地址</label>
+    <input
+      v-model="settings.endpoint"
+      class="input"
+      :disabled="signedIn"
+      placeholder="例如 http://192.168.1.10:8787"
+      @change="persistSettings"
+    />
 
-    <label class="label" style="margin-top: 12px">邮箱</label>
-    <input v-model="settings.email" class="field" type="email" autocomplete="username" :disabled="signedIn" @change="persistSettings" />
+    <label class="tiny" style="margin-top: 12px; display: block">邮箱</label>
+    <input
+      v-model="settings.email"
+      class="input"
+      type="email"
+      autocomplete="username"
+      :disabled="signedIn"
+      placeholder="用于接收验证码"
+      @change="persistSettings"
+    />
 
     <template v-if="!signedIn">
-      <label class="label" style="margin-top: 12px">验证码</label>
+      <label class="tiny" style="margin-top: 12px; display: block">验证码</label>
       <div class="row gap-8" style="margin-top: 6px">
-        <input v-model="code" class="field" inputmode="numeric" maxlength="6" style="flex: 1" />
+        <input v-model="code" class="input" inputmode="numeric" maxlength="6" style="flex: 1" placeholder="6 位验证码" />
         <button class="btn btn--ghost btn--sm" :disabled="busy || !settings.email" @click="requestCode">获取验证码</button>
       </div>
-      <button class="btn btn--action btn--block" style="margin-top: 12px" :disabled="busy || code.trim().length < 6" @click="verify">
-        登录
+      <button class="btn btn--action btn--block" style="margin-top: 12px" :disabled="busy || !settings.email || !settings.endpoint.trim() || code.trim().length < 6" @click="verify">
+        绑定
       </button>
     </template>
 
@@ -236,3 +257,27 @@ function logout(): void {
     </div>
   </section>
 </template>
+
+<style scoped>
+.cloud__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cloud__more {
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cloud__help {
+  margin-top: 8px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+</style>

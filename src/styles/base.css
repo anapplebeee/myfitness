@@ -147,7 +147,7 @@ a {
   --shell-pad: clamp(16px, 3vw, 32px);
   width: 100%;
   max-width: 1180px;
-  padding: 0 var(--shell-pad) 168px;
+  padding: 0 var(--shell-pad) max(168px, var(--tabbar-clearance));
   transition: padding-bottom 0.3s var(--ease-out);
   flex: 1;
   /* 横向滑页时裁掉滑出的部分；clip 不会创建纵向滚动容器 */
@@ -157,7 +157,7 @@ a {
 
 @media (min-width: 900px) {
   .shell__inner {
-    padding-bottom: 148px;
+    padding-bottom: max(148px, var(--tabbar-clearance));
   }
 }
 

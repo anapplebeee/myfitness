@@ -167,6 +167,9 @@ function groupOf(id: string): string {
         <p class="label">教练</p>
         <h1 class="page-head__title">进步来自可比较的记录</h1>
       </div>
+      <div class="page-head__actions">
+        <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'me', from: 'coach' })">返回我的</button>
+      </div>
     </header>
 
     <!--

@@ -65,7 +65,7 @@ function writeJson(key: string, value: unknown): void {
 export function loadCloudSettings(): CloudSettings {
   const saved = readJson<Partial<CloudSettings>>(KEYS.cloudSettings);
   return {
-    endpoint: saved?.endpoint?.trim() ?? 'http://127.0.0.1:8787',
+    endpoint: saved?.endpoint?.trim() ?? '',
     deviceName: saved?.deviceName?.trim() || 'MyFit',
     email: saved?.email?.trim() ?? '',
   };

@@ -5,10 +5,12 @@ import { exportFileName, type ImportMode, type ImportPreview } from '../domain/t
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
 import SyncPanel from './SyncPanel.vue';
+import type { NavigatePayload } from '../types/nav';
 
 const CloudBackupPanel = defineAsyncComponent(() => import('../components/CloudBackupPanel.vue'));
 
 const { push } = useToast();
+const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 
 const preview = ref<ImportPreview | null>(null);
 const rawText = ref('');
@@ -115,6 +117,9 @@ const totalRecords = computed(() => {
       <div>
         <p class="label">数据</p>
         <h1 class="page-head__title">导出与备份</h1>
+      </div>
+      <div class="page-head__actions">
+        <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'me', from: 'data' })">返回我的</button>
       </div>
     </header>
 

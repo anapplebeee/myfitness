@@ -20,9 +20,11 @@ import type { DietRestriction, FoodEntry } from '../domain/types';
 import type { Slot } from '../domain/types';
 import { buildMealPlan, planForSlot, type MealPlanItem } from '../domain/meal-plan';
 import { monthLabel, monthRange, shiftMonth } from '../domain/calendar';
+import type { NavigatePayload } from '../types/nav';
 
 
 const { push } = useToast();
+const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 
 /**
  * 当前查看/记录的日期。
@@ -175,16 +177,6 @@ const totals = computed(() => ({
   fat: foodsOnDate.value.reduce((s, f) => s + (f.fat ?? 0), 0),
 }));
 
-/*
- * 碳水/脂肪是否"真的记录过"。
- *
- * totals 里用 ?? 0 兜底是为了求和方便，但直接显示就成了
- * "没记录 = 0 克"。1000 kcal 的餐显示 0 g 碳水，用户一算就发现对不上。
- */
-const macroRecorded = computed(() => ({
-  carb: foodsOnDate.value.some((f) => typeof f.carb === 'number'),
-  fat: foodsOnDate.value.some((f) => typeof f.fat === 'number'),
-}));
 
 /*
  * 饮水：与饮食共用同一个 selectedDate，补记昨天时水量也落在昨天。
@@ -397,10 +389,15 @@ const frequent = computed(() =>
 
 function addFrequent(item: ReturnType<typeof frequentFoods>[number]): void {
   if (!sheet.value) return;
+  addFrequentToSlot(sheet.value.slot, item);
+  sheet.value = null;
+}
+
+function addFrequentToSlot(slot: Slot, item: ReturnType<typeof frequentFoods>[number]): void {
   const last = item.lastEntry;
   store.addFood({
     date: selectedDate.value,
-    slot: sheet.value.slot,
+    slot,
     label: last.label,
     kcal: last.kcal,
     protein: last.protein,
@@ -411,7 +408,6 @@ function addFrequent(item: ReturnType<typeof frequentFoods>[number]): void {
     source: 'manual',
   });
   push('已记录', 'success');
-  sheet.value = null;
 }
 
 function copyFoodList(list: typeof store.state.foods, okText: string, emptyText: string): void {
@@ -534,9 +530,14 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
           <p class="nutrition__kcal">
             {{ totals.kcal }}<span v-if="targetKcal">/ {{ targetKcal }} kcal</span><span v-else> kcal</span>
           </p>
-          <p v-if="!targetKcal" class="tiny nutrition__unset">
-            还没设目标 · 在「我的 → 身体」里设置
-          </p>
+          <button
+            v-if="!targetKcal"
+            type="button"
+            class="nutrition__unset nutrition__unset--btn"
+            @click="emit('navigate', { to: 'me', from: 'food' })"
+          >
+            去设置目标
+          </button>
         </div>
         <div v-if="kcalPct !== null" class="ring" :style="{ '--pct': kcalPct }">
           <div class="ring__inner">
@@ -559,11 +560,11 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             "0 g" 会让用户以为碳水真的是 0，而热量却有一千多，
             数字自己算不平，信任从这一处开始崩。
           -->
-          <strong>{{ macroRecorded.carb ? `${Math.round(totals.carb)} g` : '—' }}</strong>
+          <strong>{{ foodsOnDate.length ? `${Math.round(totals.carb)} g` : '—' }}</strong>
         </div>
         <div>
           <span class="tiny">脂肪</span>
-          <strong>{{ macroRecorded.fat ? `${Math.round(totals.fat)} g` : '—' }}</strong>
+          <strong>{{ foodsOnDate.length ? `${Math.round(totals.fat)} g` : '—' }}</strong>
         </div>
       </div>
     </section>
@@ -596,6 +597,20 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             </button>
             <button class="btn btn--ghost btn--sm" type="button" @click="copyPreviousSlot(slot.id)">复制上次</button>
             <button class="btn btn--ghost btn--sm" @click="openSheet(slot.id)">添加</button>
+          </div>
+        </div>
+        <div v-if="frequent.length" class="meal__frequent">
+          <span class="tiny">常吃</span>
+          <div class="scroll-x frequent__row">
+            <button
+              v-for="item in frequent"
+              :key="item.key"
+              class="chip chip--sm"
+              type="button"
+              @click="addFrequentToSlot(slot.id, item)"
+            >
+              {{ item.label }}
+            </button>
           </div>
         </div>
         <p v-if="!slotEntries(slot.id).length && slotPlan(slot.id)" class="tiny meal__plan">
@@ -848,8 +863,8 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 .date-nav {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .date-nav__label {
@@ -858,9 +873,10 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 40px;
+  padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--card);
   color: var(--text);
   font-family: inherit;
@@ -870,8 +886,8 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 }
 
 .date-nav .icon-btn {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 40px;
+  min-height: 40px;
 }
 
 .date-nav .icon-btn:disabled {
@@ -1204,6 +1220,28 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 
 .fcal__hint {
   margin: 10px 0 8px;
+}
+
+.nutrition__unset--btn {
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: rgba(var(--inv-rgb), 0.78);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+}
+.meal__frequent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.meal__frequent .tiny {
+  flex: none;
 }
 </style>
 

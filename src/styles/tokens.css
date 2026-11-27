@@ -156,6 +156,15 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
+  /*
+   * 悬浮底栏占用的纵向空间。
+   * 滚动区底部内边距 = 栏高 + 离底偏移 + 16px，避免最后一张卡/主按钮被挡住。
+   */
+  --tabbar-height: 64px;
+  --tabbar-offset: max(14px, env(safe-area-inset-bottom));
+  --tabbar-gap: 16px;
+  --tabbar-clearance: calc(var(--tabbar-height) + var(--tabbar-offset) + var(--tabbar-gap));
+
   /* 由主题脚本写入，供需要感知明暗的组件使用（如头像、图表网格线） */
   --is-dark: 0;
 

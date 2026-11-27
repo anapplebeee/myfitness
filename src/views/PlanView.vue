@@ -301,6 +301,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
         <h1 class="page-head__title">把这一周安排明白</h1>
       </div>
       <div class="page-head__actions">
+        <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'today', from: 'plan' })">返回今日</button>
         <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'train', from: 'plan' })">去训练</button>
       </div>
     </header>

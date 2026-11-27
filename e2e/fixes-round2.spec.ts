@@ -167,7 +167,7 @@ test.describe('记录可信度', () => {
     const beforeText = await page.locator('.history__summary .stat__value').first().innerText();
     const before = Number(beforeText.replace(/[^\d]/g, ''));
 
-    await page.getByRole('button', { name: '补录' }).click();
+    await page.getByRole('button', { name: '补记训练' }).click();
     await expect(page.locator('.sheet')).toBeVisible();
     await page.locator('.sheet input[type=date]').fill('2026-10-25');
     await page.locator('.sheet input[placeholder="3"]').fill('3');

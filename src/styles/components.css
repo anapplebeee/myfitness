@@ -519,9 +519,11 @@
   justify-content: center;
   gap: 3px;
   height: 52px;
-  padding: 0 9px;
+  min-height: 44px;
+  padding: 0 14px;
   border-radius: 18px;
   min-width: 52px;
+  flex: 1;
   color: rgba(var(--inv-rgb), 0.55);
   font-size: var(--fs-micro);
   font-weight: var(--fw-medium);
@@ -617,6 +619,10 @@
   /* 用 --ink 而不是 --surface-ink：后者在深色下与卡片同色，进度条会看不见 */
   background: var(--ink);
   transition: width 0.6s var(--ease-out);
+}
+
+.bar__fill--neutral {
+  background: rgba(var(--ink-rgb), 0.28);
 }
 
 .card--ink .bar {
@@ -809,7 +815,7 @@
 .toast-root {
   position: fixed;
   left: 50%;
-  bottom: calc(88px + env(safe-area-inset-bottom));
+  bottom: var(--tabbar-clearance);
   transform: translateX(-50%);
   z-index: 80;
   display: flex;

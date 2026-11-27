@@ -62,7 +62,6 @@ const weekResult = computed(() =>
 // 周目标卡用 09 号口径：完成数来自被唯一满足的项目，而非会话总数
 const doneThisWeek = computed(() => weekResult.value.completedOccurrences);
 const weekGoal = computed(() => Math.max(1, weekResult.value.minimumTarget || store.state.weeklyGoal));
-const weekPct = computed(() => Math.min(100, Math.round((doneThisWeek.value / weekGoal.value) * 100)));
 const weekStatus = computed(() => weekResult.value.status);
 const weekStatusText = computed(() => statusLabel(weekResult.value.status));
 const adjustedHint = computed(() => targetNarrative(weekResult.value));
@@ -333,7 +332,6 @@ function goFood(): void {
           <span class="chip chip--sm" :class="weekStatus === 'achieved' ? 'chip--success' : weekStatus === 'notAchieved' ? 'chip--clay' : ''">
             {{ weekStatusText }}
           </span>
-          <span class="chip chip--sm">{{ weekPct }}%</span>
           <span class="tap-go" aria-hidden="true">›</span>
         </div>
       </div>
@@ -426,14 +424,14 @@ function goFood(): void {
             <span class="tiny">热量</span>
             <span class="tiny">{{ kcalTarget ? `${kcalPct}%` : '—' }}</span>
           </div>
-          <div class="bar"><div class="bar__fill" :style="{ width: `${kcalPct}%` }" /></div>
+          <div class="bar"><div class="bar__fill" :class="{ 'bar__fill--neutral': !kcalTarget }" :style="{ width: `${kcalPct}%` }" /></div>
         </div>
         <div>
           <div class="row between nutrition__bar-head">
             <span class="tiny">蛋白质 {{ Math.round(caloriesToday.protein) }}g</span>
             <span class="tiny">{{ proteinTarget ? `${proteinPct}%` : '—' }}</span>
           </div>
-          <div class="bar"><div class="bar__fill bar__fill--clay" :style="{ width: `${proteinPct}%` }" /></div>
+          <div class="bar"><div class="bar__fill" :class="proteinTarget ? 'bar__fill--clay' : 'bar__fill--neutral'" :style="{ width: `${proteinPct}%` }" /></div>
         </div>
       </div>
       <p class="tiny nutrition__note">

@@ -94,8 +94,22 @@ export async function expectReady(page: Page): Promise<void> {
   await page.waitForTimeout(400);
 }
 
-/** 切换底部标签。 */
+/** 切换底部标签。周目标、教练已移出底栏，改走对应次级入口或深链。 */
 export async function goTab(page: Page, label: string): Promise<void> {
+  if (label === '周目标') {
+    await page.locator('.tabbar button', { hasText: '今日' }).first().click();
+    await page.waitForTimeout(200);
+    await page.getByRole('button', { name: '查看周目标' }).click();
+    await page.waitForTimeout(350);
+    return;
+  }
+  if (label === '教练') {
+    await page.locator('.tabbar button', { hasText: '我的' }).first().click();
+    await page.waitForTimeout(200);
+    await page.locator('.me-link', { hasText: '教练' }).first().click();
+    await page.waitForTimeout(350);
+    return;
+  }
   await page.locator('.tabbar button', { hasText: label }).first().click();
   await page.waitForTimeout(350);
 }

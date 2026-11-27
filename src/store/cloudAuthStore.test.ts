@@ -30,8 +30,8 @@ beforeEach(() => {
 afterEach(() => storage.clear());
 
 describe('cloudAuthStore', () => {
-  it('默认服务地址指向本机内测端口，不指向任何生产域名', () => {
-    expect(loadCloudSettings().endpoint).toBe('http://127.0.0.1:8787');
+  it('未配置时不预填本机地址，也不指向任何生产域名', () => {
+    expect(loadCloudSettings().endpoint).toBe('');
   });
 
   it('会话写在独立键上，不进业务状态键', () => {

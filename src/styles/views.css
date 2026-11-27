@@ -56,7 +56,7 @@
 @media (max-width: 719px) {
   .cta-dock {
     position: sticky;
-    bottom: calc(84px + env(safe-area-inset-bottom));
+    bottom: var(--tabbar-clearance);
     padding-top: var(--sp-2);
     /* 实色：渐变里写死浅色 RGB 会在深色主题下冒出一块白雾 */
     background: var(--paper);

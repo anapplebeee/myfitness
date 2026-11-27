@@ -4,14 +4,19 @@
  */
 import Sparkline from '../components/Sparkline.vue';
 
-defineProps<{
+const props = defineProps<{
   latestKg: number | null;
   deltaKg: number;
   recordCount: number;
   goalKg: number | null;
   tone: string;
   points: number[];
+  startDate?: string;
+  endDate?: string;
 }>();
+void props;
+
+const emit = defineEmits<{ (e: 'set-goal'): void }>();
 </script>
 
 <template>
@@ -28,10 +33,15 @@ defineProps<{
       </div>
       <div class="weight__goal">
         <span class="tiny">目标</span>
-        <strong>{{ goalKg ? goalKg.toFixed(1) : '—' }} kg</strong>
+        <strong v-if="goalKg">{{ goalKg.toFixed(1) }} kg</strong>
+        <button v-else type="button" class="weight__unset" @click="emit('set-goal')">未设置目标</button>
       </div>
     </div>
     <Sparkline :points="points" :height="64" tone="progress" />
+    <div v-if="startDate && endDate" class="weight__dates">
+      <span>{{ startDate }}</span>
+      <span>{{ endDate }}</span>
+    </div>
   </section>
 </template>
 
@@ -93,5 +103,25 @@ defineProps<{
 
 .weight__goal strong {
   font-size: 16px;
+}
+
+.weight__unset {
+  border: 0;
+  background: transparent;
+  color: rgba(var(--inv-rgb), 0.86);
+  font-size: 14px;
+  font-weight: 650;
+  padding: 0;
+  text-align: right;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+}
+.weight__dates {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 11px;
+  color: rgba(var(--inv-rgb), 0.5);
 }
 </style>
