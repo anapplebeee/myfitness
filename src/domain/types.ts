@@ -223,6 +223,18 @@ export interface AppState {
   targetKcal: number | null;
   targetProtein: number | null;
   /**
+   * 最近一次把自适应 TDEE 采纳为当前热量目标的记录。
+   * 只描述"现在的目标从哪来"，不改历史日记；缺省以兼容旧数据。
+   * 未采纳时不写入同步快照，避免改变已有哈希。
+   */
+  tdeeAdoption?: {
+    kcal: number;
+    previousKcal: number | null;
+    adoptedAt: string;
+    spanDays: number;
+    weeklyChangeKg: number;
+  };
+  /**
    * 每日饮水记录。旧数据没有这个字段，读取时按空数组处理，
    * 所以这里保持可选，避免破坏已有的导入文件与测试夹具。
    */

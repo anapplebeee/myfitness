@@ -90,6 +90,7 @@ export const transferSlice = {
     assign('goals', r.goals);
     assign('targetKcal', r.targetKcal);
     assign('targetProtein', r.targetProtein);
+    assign('tdeeAdoption', r.tdeeAdoption);
     /*
      * 饮水与提醒也要应用。
      * 之前快照里有 water、这里却漏了赋值：远端 900ml 应用成功后本机仍是 300ml，

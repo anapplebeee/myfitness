@@ -6,6 +6,8 @@ import { FOOD_GROUPS, nutritionFor, portionText, searchFoods, unitOf, type Food 
 import { entriesToCopy, frequentFoods } from '../domain/food-log';
 import { dayMacroSummary, formatMacroGrams, macroPartialHint } from '../domain/food-macros';
 import { addDays, businessDate, shortDate } from '../domain/units';
+import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
+import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
 import {
   DEFAULT_WATER_GOAL_ML,
   WATER_QUICK_ADD,
@@ -225,6 +227,27 @@ function completeByPlan(slot: Slot): void {
  */
 const targetKcal = computed(() => store.state.targetKcal);
 const targetProtein = computed(() => store.state.targetProtein);
+const adaptive = computed(() => adaptiveTdeeFromState(store.state, businessDate(), 28));
+const canAdoptAdaptive = computed(() => canAdoptAdaptiveTdee(adaptive.value));
+const activeTdeeAdoption = computed(() =>
+  isActiveTdeeAdoption(store.state.tdeeAdoption, store.state.targetKcal),
+);
+
+function adoptAdaptiveTarget(): void {
+  const result = store.adoptAdaptiveTdee(businessDate());
+  if (!result.ok) {
+    push(result.error, 'error');
+    return;
+  }
+  push(`已将 ${store.state.targetKcal} kcal 设为当前热量目标，不过往日记`, 'success', {
+    label: '撤销',
+    onAction: () => {
+      const undone = store.undoAdoptedAdaptiveTdee();
+      if (undone.ok) push('已恢复之前的热量目标', 'success');
+      else push(undone.error, 'error');
+    },
+  });
+}
 
 const kcalPct = computed(() =>
   targetKcal.value && targetKcal.value > 0
@@ -533,6 +556,19 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
           >
             去设置目标
           </button>
+          <button
+            v-if="canAdoptAdaptive && !activeTdeeAdoption"
+            type="button"
+            class="btn btn--action btn--sm"
+            style="margin-top: 8px"
+            data-testid="tdee-adopt"
+            @click="adoptAdaptiveTarget"
+          >
+            采纳为热量目标（{{ adaptive.maintenanceKcal }} kcal）
+          </button>
+          <p v-else-if="!targetKcal" class="tiny" style="margin-top: 6px" data-testid="tdee-hint">
+            {{ adaptiveTdeeHint(adaptive) }}
+          </p>
         </div>
         <div v-if="kcalPct !== null" class="ring" :style="{ '--pct': kcalPct }">
           <div class="ring__inner">

@@ -52,6 +52,7 @@ export interface Snapshot {
     goals?: Goal[];
     targetKcal: number | null;
     targetProtein: number | null;
+    tdeeAdoption?: AppState['tdeeAdoption'];
     weeklyGoal: number;
     activeTemplateId: string | null;
     activeTemplateSince: string | null;
@@ -103,6 +104,7 @@ export function buildSnapshot(
       goals: state.goals,
       targetKcal: state.targetKcal,
       targetProtein: state.targetProtein,
+      ...(state.tdeeAdoption ? { tdeeAdoption: state.tdeeAdoption } : {}),
       weeklyGoal: state.weeklyGoal,
       activeTemplateId: state.activeTemplateId,
       activeTemplateSince: state.activeTemplateSince,

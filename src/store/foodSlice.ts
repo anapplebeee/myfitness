@@ -4,6 +4,8 @@ import type { FoodEntry, WaterEntry, WeightEntry } from '../domain/types';
 import { businessDate } from '../domain/units';
 import { waterTotal } from '../domain/water';
 import { withoutPlanPlaceholder } from '../domain/meal-plan';
+import { adaptiveTdeeFromState } from '../domain/adaptive-tdee';
+import { adoptAdaptiveTdee, revertAdoptedTdee } from '../domain/adopt-tdee';
 import { state, schedulePersist, uid } from './runtime';
 
 export const foodSlice = {
@@ -58,7 +60,35 @@ export const foodSlice = {
   setTargets(kcal: number | null, protein: number | null): void {
     state.targetKcal = kcal;
     state.targetProtein = protein;
+    // 手改或公式估算后，这次采纳不再有效
+    if (state.tdeeAdoption) delete state.tdeeAdoption;
     schedulePersist();
+  },
+
+  /**
+   * 把可信的自适应 TDEE 采纳为当前热量目标。蛋白目标不动，历史日记不改。
+   * 不可信时拒绝，调用方应展示返回的原因。
+   */
+  adoptAdaptiveTdee(endDate: string, adoptedAt = new Date().toISOString()): { ok: true } | { ok: false; error: string } {
+    const decision = adoptAdaptiveTdee({
+      result: adaptiveTdeeFromState(state, endDate),
+      currentKcal: state.targetKcal,
+      adoptedAt,
+    });
+    if (!decision.ok) return decision;
+    state.targetKcal = decision.adoption.kcal;
+    state.tdeeAdoption = decision.adoption;
+    schedulePersist();
+    return { ok: true };
+  },
+
+  undoAdoptedAdaptiveTdee(): { ok: true } | { ok: false; error: string } {
+    const decision = revertAdoptedTdee(state.tdeeAdoption, state.targetKcal);
+    if (!decision.ok) return decision;
+    state.targetKcal = decision.nextKcal;
+    delete state.tdeeAdoption;
+    schedulePersist();
+    return { ok: true };
   },
 
   addCustomFood(input: Omit<Food, 'id'> & { id?: string }): Food {

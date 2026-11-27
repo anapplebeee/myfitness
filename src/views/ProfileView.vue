@@ -18,6 +18,7 @@ import { normalizeReminders, validTime } from '../domain/reminders';
 import { isAndroidNative, openAndroidAppDetails, useReminders } from '../composables/useReminders';
 import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
+import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
 import type { NavigatePayload } from '../types/nav';
 
 import { ALLERGEN_CODES } from '../content/allergens';
@@ -109,6 +110,36 @@ useSheetBack(showAutostartGuide, dismissAutostartGuide);
  */
 const adaptive = computed(() => adaptiveTdeeFromState(store.state, businessDate(), 28));
 const adaptiveHint = computed(() => adaptiveTdeeHint(adaptive.value));
+const canAdoptAdaptive = computed(() => canAdoptAdaptiveTdee(adaptive.value));
+const activeTdeeAdoption = computed(() =>
+  isActiveTdeeAdoption(store.state.tdeeAdoption, store.state.targetKcal),
+);
+
+function adoptAdaptiveTarget(): void {
+  const result = store.adoptAdaptiveTdee(businessDate());
+  if (!result.ok) {
+    push(result.error, 'error');
+    return;
+  }
+  const kcal = store.state.targetKcal;
+  push(`已将 ${kcal} kcal 设为当前热量目标，不过往日记`, 'success', {
+    label: '撤销',
+    onAction: () => {
+      const undone = store.undoAdoptedAdaptiveTdee();
+      if (undone.ok) push('已恢复之前的热量目标', 'success');
+      else push(undone.error, 'error');
+    },
+  });
+}
+
+function undoAdaptiveTarget(): void {
+  const result = store.undoAdoptedAdaptiveTdee();
+  if (!result.ok) {
+    push(result.error, 'error');
+    return;
+  }
+  push('已恢复之前的热量目标', 'success');
+}
 
 function setWaterInterval(raw: string): void {
   store.updateReminders({ waterIntervalMin: Number(raw) });
@@ -635,9 +666,32 @@ function clearNutrition(): void {
           实测维持热量：有足够数据才给数值，否则只说缺什么，不猜。
           它和上面"按身体数据估算"是两种口径：那个是公式推算，这个是实测反推。
         -->
-        <p class="tiny adaptive" :class="{ 'adaptive--ok': adaptive.maintenanceKcal !== null }">
-          {{ adaptiveHint }}
-        </p>
+        <div class="adaptive-block">
+          <p class="tiny adaptive" :class="{ 'adaptive--ok': canAdoptAdaptive }" data-testid="tdee-hint">
+            {{ adaptiveHint }}
+          </p>
+          <p v-if="activeTdeeAdoption" class="tiny" data-testid="tdee-adopted">
+            已采纳为当前热量目标，只影响今天起的目标，不过往日记。
+          </p>
+          <button
+            v-if="canAdoptAdaptive && !activeTdeeAdoption"
+            class="btn btn--action btn--sm"
+            type="button"
+            data-testid="tdee-adopt"
+            @click="adoptAdaptiveTarget"
+          >
+            采纳为热量目标
+          </button>
+          <button
+            v-if="activeTdeeAdoption"
+            class="btn btn--ghost btn--sm"
+            type="button"
+            data-testid="tdee-undo"
+            @click="undoAdaptiveTarget"
+          >
+            撤销采纳
+          </button>
+        </div>
       </section>
 
       <GoalsPanel />
@@ -1245,8 +1299,15 @@ function clearNutrition(): void {
   color: var(--clay);
   line-height: 1.5;
 }
-.adaptive {
+.adaptive-block {
   margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.adaptive {
+  margin: 0;
   color: var(--text-3);
 }
 

@@ -131,6 +131,8 @@ export interface ExportEnvelope {
     bodyGoalGrams: number | null;
     targetKcal: number | null;
     targetProtein: number | null;
+    /** 最近一次采纳的自适应 TDEE；可缺省以兼容旧导出。 */
+    tdeeAdoption?: AppState['tdeeAdoption'];
     weeklyGoal: number;
   };
   contentRefs: Array<{ packageId: string; version: number }>;
@@ -171,6 +173,7 @@ function pickRecords(state: AppState): ExportEnvelope['records'] {
     bodyGoalGrams: state.bodyGoalGrams,
     targetKcal: state.targetKcal,
     targetProtein: state.targetProtein,
+    ...(state.tdeeAdoption ? { tdeeAdoption: state.tdeeAdoption } : {}),
     weeklyGoal: state.weeklyGoal,
   };
 }
@@ -508,6 +511,7 @@ export function applyImport(
         bodyGoalGrams: rec.bodyGoalGrams ?? current.bodyGoalGrams,
         targetKcal: rec.targetKcal ?? current.targetKcal,
         targetProtein: rec.targetProtein ?? current.targetProtein,
+        tdeeAdoption: rec.tdeeAdoption ?? current.tdeeAdoption,
         weeklyGoal: weekGoal,
         /* 设备标识与引导状态保留本地：它们描述"这台设备"，不是业务数据 */
         datasetId: current.datasetId,
@@ -667,6 +671,7 @@ export function applyImport(
       /* 目标与提醒是"当前设置"，合并时以文件为准；文件没有则保留本地 */
       waterGoalMl: typeof rec.waterGoalMl === 'number' ? rec.waterGoalMl : current.waterGoalMl,
       reminders: rec.reminders ?? current.reminders,
+      tdeeAdoption: rec.tdeeAdoption ?? current.tdeeAdoption,
     },
     // 统计口径必须覆盖全部实体类型，否则导入 10 条安排会显示"新增 0"
     added:
