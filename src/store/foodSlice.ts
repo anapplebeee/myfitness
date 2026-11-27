@@ -1,4 +1,5 @@
 /** 日常记录：饮食、饮水、体重与营养目标。 */
+import type { Food } from '../content/types';
 import type { FoodEntry, WaterEntry, WeightEntry } from '../domain/types';
 import { businessDate } from '../domain/units';
 import { waterTotal } from '../domain/water';
@@ -57,6 +58,24 @@ export const foodSlice = {
   setTargets(kcal: number | null, protein: number | null): void {
     state.targetKcal = kcal;
     state.targetProtein = protein;
+    schedulePersist();
+  },
+
+  addCustomFood(input: Omit<Food, 'id'> & { id?: string }): Food {
+    const id = input.id?.startsWith('custom-')
+      ? input.id
+      : `custom-${uid('food').replace(/^food_/, '')}`;
+    const food: Food = { ...input, id };
+    if (!state.customFoods) state.customFoods = [];
+    const idx = state.customFoods.findIndex((f) => f.id === id);
+    if (idx >= 0) state.customFoods.splice(idx, 1, food);
+    else state.customFoods.push(food);
+    schedulePersist();
+    return food;
+  },
+
+  removeCustomFood(id: string): void {
+    state.customFoods = (state.customFoods ?? []).filter((f) => f.id !== id);
     schedulePersist();
   },
 

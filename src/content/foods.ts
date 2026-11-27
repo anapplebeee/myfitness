@@ -97,10 +97,16 @@ export const FOOD_GROUPS: Array<{ id: Food['group']; label: string }> = [
   { id: 'snack', label: '加餐' },
 ];
 
-export function searchFoods(keyword: string): Food[] {
+/**
+ * 搜索食物库。extras 为用户自建条目，排在内置之前；
+ * 与内置 id 冲突的自建项会被忽略，保持旧调用 `searchFoods(keyword)` 可用。
+ */
+export function searchFoods(keyword: string, extras: Food[] = []): Food[] {
+  const safeExtras = extras.filter((food) => !FOOD_BY_ID.has(food.id));
+  const library = [...safeExtras, ...FOODS];
   const q = keyword.trim().toLowerCase();
-  if (!q) return FOODS;
-  return FOODS.filter((food) => {
+  if (!q) return library;
+  return library.filter((food) => {
     const hay = [food.name, ...(food.alias ?? [])].join(' ').toLowerCase();
     return hay.includes(q);
   });

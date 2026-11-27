@@ -115,6 +115,8 @@ export interface ExportEnvelope {
     occurrences: AppState['occurrences'];
     weekGoals: AppState['weekGoals'];
     customTemplates: AppState['customTemplates'];
+    /** 用户自建食物。可缺省以兼容旧导出文件。 */
+    customFoods?: AppState['customFoods'];
     /** 用户设定的目标（体重/力量/频率）。可缺省以兼容旧导出文件。 */
     goals?: AppState['goals'];
     /** 饮水记录。可缺省以兼容旧导出文件（旧文件没有饮水）。 */
@@ -149,6 +151,7 @@ function pickRecords(state: AppState): ExportEnvelope['records'] {
     occurrences: canonicalize(state.occurrences) as AppState['occurrences'],
     weekGoals: canonicalize(state.weekGoals) as AppState['weekGoals'],
     customTemplates: canonicalize(state.customTemplates) as AppState['customTemplates'],
+    customFoods: canonicalize(state.customFoods ?? []) as AppState['customFoods'],
     // 目标是用户显式设定的内容，属于业务数据，必须随导出带走；
     // 之前漏了这一行，导致导出→导入后目标静默消失。
     goals: canonicalize(state.goals) as AppState['goals'],
@@ -303,7 +306,7 @@ export function previewImport(
    * 这里统一拦成 not_envelope，让上层能给出可恢复的错误提示。
    */
   const rec = env.records as Record<string, unknown>;
-  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'occurrences', 'weekGoals', 'customTemplates', 'goals'] as const;
+  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'goals'] as const;
   for (const key of RECORD_ARRAY_KEYS) {
     const v = rec[key];
     if (v !== undefined && v !== null && !Array.isArray(v)) {
@@ -484,6 +487,8 @@ export function applyImport(
         occurrences: rec.occurrences ?? [],
         weekGoals: rec.weekGoals ?? [],
         customTemplates: rec.customTemplates ?? [],
+        /* 旧导出没有自定义食物时保留本地，不能因为一次导入就清空 */
+        customFoods: Array.isArray(rec.customFoods) ? rec.customFoods : current.customFoods,
         goals: goalList,
         /* 旧导出文件没有饮水/提醒字段时保留本地，不能因为一次导入就清空 */
         water: Array.isArray(rec.water) ? rec.water : current.water,
@@ -591,6 +596,15 @@ export function applyImport(
     }
   }
 
+  const customFoodIds = new Set((current.customFoods ?? []).map((f) => f.id));
+  const nextCustomFoods = [...(current.customFoods ?? [])];
+  for (const incoming of rec.customFoods ?? []) {
+    if (!customFoodIds.has(incoming.id)) {
+      customFoodIds.add(incoming.id);
+      nextCustomFoods.push(incoming);
+    }
+  }
+
   /* 饮水按条目 id 去重合并：换机导入/两份备份合并都不能丢记录 */
   const waterIds = new Set((current.water ?? []).map((w) => w.id));
   const nextWater = [...(current.water ?? [])];
@@ -629,6 +643,7 @@ export function applyImport(
       occurrences: nextOcc,
       weekGoals: nextGoals.sort((a, b) => (a.weekStart < b.weekStart ? -1 : a.weekStart > b.weekStart ? 1 : 0)),
       customTemplates: nextTpl,
+      customFoods: nextCustomFoods,
       goals: nextUserGoals,
       water: nextWater,
       /* 目标与提醒是"当前设置"，合并时以文件为准；文件没有则保留本地 */
@@ -641,6 +656,7 @@ export function applyImport(
       (nextOcc.length - current.occurrences.length) +
       (nextGoals.length - current.weekGoals.length) +
       (nextTpl.length - current.customTemplates.length) +
+      (nextCustomFoods.length - (current.customFoods?.length ?? 0)) +
       (nextUserGoals.length - current.goals.length) +
       (nextWater.length - (current.water?.length ?? 0)),
     skipped,

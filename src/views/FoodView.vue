@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import FoodWaterCard from '../components/FoodWaterCard.vue';
 import { FOOD_GROUPS, nutritionFor, portionText, searchFoods, unitOf, type Food } from '../content/foods';
+import { entriesToCopy, frequentFoods } from '../domain/food-log';
 import { addDays, businessDate, shortDate } from '../domain/units';
 import {
   DEFAULT_WATER_GOAL_ML,
@@ -125,9 +126,45 @@ const manualKcal = ref('');
 const manualProtein = ref('');
 const manualCarb = ref('');
 const manualFat = ref('');
+const creatingCustom = ref(false);
+const customDraft = ref({
+  name: '',
+  group: 'protein' as Food['group'],
+  kcal: '100',
+  protein: '0',
+  carb: '0',
+  fat: '0',
+  portionLabel: '一份',
+  portionGrams: '100',
+});
 
-// 返回键/边缘返回先关面板
-useSheetBack(computed(() => sheet.value !== null), () => { sheet.value = null; });
+function resetCustomDraft(): void {
+  customDraft.value = {
+    name: '',
+    group: 'protein',
+    kcal: '100',
+    protein: '0',
+    carb: '0',
+    fat: '0',
+    portionLabel: '一份',
+    portionGrams: '100',
+  };
+}
+
+function closeSheet(): void {
+  if (creatingCustom.value) {
+    creatingCustom.value = false;
+    return;
+  }
+  if (selected.value) {
+    selected.value = null;
+    return;
+  }
+  sheet.value = null;
+}
+
+// 返回键/边缘返回先关面板（自定义表单、确认份量再关面板）
+useSheetBack(computed(() => sheet.value !== null), closeSheet);
 
 const foodsOnDate = computed(() => store.state.foods.filter((f) => f.date === selectedDate.value));
 const totals = computed(() => ({
@@ -221,7 +258,7 @@ const restrictions = computed<DietRestriction[]>(() =>
 );
 
 const filterResult = computed(() =>
-  filterFoods(searchFoods(keyword.value), FOOD_ALLERGENS, restrictions.value),
+  filterFoods(searchFoods(keyword.value, store.state.customFoods ?? []), FOOD_ALLERGENS, restrictions.value),
 );
 
 const results = computed(() => {
@@ -262,6 +299,8 @@ function openSheet(slot: Slot): void {
   amount.value = 100;
   count.value = 1;
   byCount.value = true;
+  creatingCustom.value = false;
+  resetCustomDraft();
 }
 
 function addFromFood(): void {
@@ -280,6 +319,9 @@ function addFromFood(): void {
     protein: preview.value.protein,
     carb: preview.value.carb,
     fat: preview.value.fat,
+    foodId: food.id,
+    grams: grams.value,
+    source: 'manual',
   });
   push('已记录', 'success');
   sheet.value = null;
@@ -348,6 +390,111 @@ function removeEntry(id: string): void {
     },
   });
 }
+
+const frequent = computed(() =>
+  frequentFoods([...store.state.foods], { asOf: selectedDate.value }),
+);
+
+function addFrequent(item: ReturnType<typeof frequentFoods>[number]): void {
+  if (!sheet.value) return;
+  const last = item.lastEntry;
+  store.addFood({
+    date: selectedDate.value,
+    slot: sheet.value.slot,
+    label: last.label,
+    kcal: last.kcal,
+    protein: last.protein,
+    carb: last.carb,
+    fat: last.fat,
+    foodId: last.foodId ?? item.foodId,
+    grams: last.grams ?? item.grams,
+    source: 'manual',
+  });
+  push('已记录', 'success');
+  sheet.value = null;
+}
+
+function copyFoodList(list: typeof store.state.foods, okText: string, emptyText: string): void {
+  if (!list.length) {
+    push(emptyText, 'error');
+    return;
+  }
+  for (const item of list) {
+    store.addFood({
+      date: selectedDate.value,
+      slot: item.slot,
+      label: item.label,
+      kcal: item.kcal,
+      protein: item.protein,
+      carb: item.carb,
+      fat: item.fat,
+      foodId: item.foodId,
+      grams: item.grams,
+      source: 'manual',
+    });
+  }
+  push(okText, 'success');
+}
+
+function copyPreviousDay(): void {
+  const result = entriesToCopy([...store.state.foods], selectedDate.value);
+  copyFoodList(
+    result?.entries ?? [],
+    result ? `已复制 ${result.sourceDate.slice(5).replace('-', '/')} 的 ${result.entries.length} 条记录` : '',
+    '没有可复制的记录',
+  );
+}
+
+function copyPreviousSlot(slot: Slot): void {
+  const result = entriesToCopy([...store.state.foods], selectedDate.value, slot);
+  copyFoodList(
+    result?.entries ?? [],
+    result ? '已复制上次这一餐' : '',
+    '没有可复制的记录',
+  );
+}
+
+function saveCustomFood(): void {
+  const d = customDraft.value;
+  const name = d.name.trim();
+  const kcal = Number.parseFloat(d.kcal);
+  const protein = Number.parseFloat(d.protein);
+  const carb = Number.parseFloat(d.carb);
+  const fat = Number.parseFloat(d.fat);
+  const portionGrams = Number.parseFloat(d.portionGrams);
+  const portionLabel = d.portionLabel.trim() || '一份';
+  if (!name) {
+    push('请填写食物名称', 'error');
+    return;
+  }
+  if (![kcal, protein, carb, fat, portionGrams].every((n) => Number.isFinite(n) && n >= 0) || portionGrams <= 0) {
+    push('请填写每 100g 营养和一份的克数', 'error');
+    return;
+  }
+  const food = store.addCustomFood({
+    name,
+    group: d.group,
+    kcal,
+    protein,
+    carb,
+    fat,
+    portion: { label: portionLabel, grams: portionGrams },
+  });
+  creatingCustom.value = false;
+  resetCustomDraft();
+  selectFood(food);
+  push('已保存到本机食物库', 'success');
+}
+
+function removeSelectedCustom(): void {
+  const food = selected.value;
+  if (!food?.id.startsWith('custom-')) return;
+  store.removeCustomFood(food.id);
+  selected.value = null;
+  push('已从本机食物库移除', 'success');
+}
+
+const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('custom-')));
 </script>
 
 <template>
@@ -373,6 +520,9 @@ function removeEntry(id: string): void {
           <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
           <path d="M3.5 10h17M8 3.5v3M16 3.5v3" />
         </svg>
+      </button>
+      <button class="btn btn--ghost btn--sm date-nav__copy" type="button" @click="copyPreviousDay">
+        {{ isToday ? '复制昨日' : '复制前一天' }}
       </button>
     </div>
 
@@ -444,6 +594,7 @@ function removeEntry(id: string): void {
             <button v-else-if="slotPlan(slot.id)" class="btn btn--ghost btn--sm" @click="completeByPlan(slot.id)">
               按计划完成
             </button>
+            <button class="btn btn--ghost btn--sm" type="button" @click="copyPreviousSlot(slot.id)">复制上次</button>
             <button class="btn btn--ghost btn--sm" @click="openSheet(slot.id)">添加</button>
           </div>
         </div>
@@ -523,17 +674,60 @@ function removeEntry(id: string): void {
 
     <!-- add food sheet -->
     <Transition name="sheet">
-      <div v-if="sheet" class="sheet" @click.self="sheet = null">
+      <div v-if="sheet" class="sheet" @click.self="closeSheet">
         <div class="sheet__panel">
           <div class="sheet__head">
             <div>
               <p class="label">{{ slots.find((s) => s.id === sheet?.slot)?.label }}</p>
-              <h2 class="h2">{{ selected ? '确认份量' : '选择食物' }}</h2>
+              <h2 class="h2">{{ creatingCustom ? '新建自定义食物' : selected ? '确认份量' : '选择食物' }}</h2>
             </div>
-            <button class="icon-btn" @click="sheet = null" aria-label="关闭">✕</button>
+            <button class="icon-btn" @click="closeSheet" aria-label="关闭">✕</button>
           </div>
 
-          <template v-if="!selected">
+          <template v-if="creatingCustom">
+            <label class="field">
+              <span class="tiny">名称</span>
+              <input v-model="customDraft.name" class="input" type="text" placeholder="例如 番茄炒蛋" />
+            </label>
+            <label class="field" style="margin-top: 10px">
+              <span class="tiny">分类</span>
+              <select v-model="customDraft.group" class="input">
+                <option v-for="g in FOOD_GROUPS" :key="g.id" :value="g.id">{{ g.label }}</option>
+              </select>
+            </label>
+            <p class="tiny" style="margin-top: 12px">每 100g 营养</p>
+            <div class="manual">
+              <input v-model="customDraft.kcal" class="input" inputmode="decimal" placeholder="热量 kcal" />
+              <input v-model="customDraft.protein" class="input" inputmode="decimal" placeholder="蛋白 g" />
+              <input v-model="customDraft.carb" class="input" inputmode="decimal" placeholder="碳水 g" />
+              <input v-model="customDraft.fat" class="input" inputmode="decimal" placeholder="脂肪 g" />
+            </div>
+            <p class="tiny" style="margin-top: 12px">一份的份量</p>
+            <div class="manual">
+              <input v-model="customDraft.portionLabel" class="input" type="text" placeholder="一份 / 一个" />
+              <input v-model="customDraft.portionGrams" class="input" inputmode="numeric" placeholder="克数" />
+            </div>
+            <div class="row gap-10" style="margin-top: 18px">
+              <button class="btn btn--ghost btn--block" type="button" @click="creatingCustom = false">返回</button>
+              <button class="btn btn--action btn--block" type="button" @click="saveCustomFood">保存并选用</button>
+            </div>
+          </template>
+
+          <template v-else-if="!selected">
+            <div v-if="frequent.length" class="frequent">
+              <p class="label">常吃</p>
+              <div class="scroll-x frequent__row">
+                <button
+                  v-for="item in frequent"
+                  :key="item.key"
+                  class="chip"
+                  type="button"
+                  @click="addFrequent(item)"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+            </div>
             <input v-model="keyword" class="input" type="search" placeholder="搜索食物，如 鸡胸 / 米饭" />
             <div class="scroll-x add__groups">
               <button class="chip" :class="{ 'chip--on': group === 'all' }" @click="group = 'all'">全部</button>
@@ -565,6 +759,9 @@ function removeEntry(id: string): void {
                 <span class="tiny">{{ portionText(f) }}</span>
               </button>
             </div>
+            <button class="btn btn--ghost btn--block" type="button" style="margin-top: 12px" @click="creatingCustom = true; resetCustomDraft()">
+              新建自定义食物
+            </button>
             <div class="divider" />
             <p class="tiny">找不到？直接填总量</p>
             <!--
@@ -620,6 +817,15 @@ function removeEntry(id: string): void {
                 <div class="stat"><span class="stat__value">{{ preview.fat }}<span class="stat__unit">g</span></span><span class="stat__label">脂肪</span></div>
               </div>
             </div>
+            <button
+              v-if="isCustomSelected"
+              class="btn btn--ghost btn--block"
+              type="button"
+              style="margin-top: 12px"
+              @click="removeSelectedCustom"
+            >
+              从本机库移除
+            </button>
             <div class="row gap-10" style="margin-top: 18px">
               <button class="btn btn--ghost btn--block" @click="selected = null">返回</button>
               <button class="btn btn--action btn--block" @click="addFromFood">记录</button>
@@ -642,6 +848,7 @@ function removeEntry(id: string): void {
 .date-nav {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -724,7 +931,25 @@ function removeEntry(id: string): void {
 .meal__actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
+}
+
+.date-nav__copy {
+  flex: none;
+  margin-left: auto;
+}
+
+.frequent {
+  margin-bottom: 12px;
+}
+
+.frequent__row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  padding-bottom: 2px;
 }
 
 .nutrition__macro {

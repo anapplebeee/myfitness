@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { FOOD_BY_ID, FOODS, nutritionFor, portionText, portionUnit, unitOf } from './foods';
+import { FOOD_BY_ID, FOODS, nutritionFor, portionText, portionUnit, searchFoods, unitOf } from './foods';
 
 describe('portionUnit', () => {
   it('一个 → 1 个', () => {
@@ -50,5 +50,26 @@ describe('食物库单位', () => {
       const text = portionText(food);
       expect(text.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('searchFoods', () => {
+  it('无关键字时把自定义食物放在内置前面', () => {
+    const custom = { ...FOODS[0]!, id: 'custom-soup', name: '番茄牛腩' };
+    const list = searchFoods('', [custom]);
+    expect(list[0]?.id).toBe('custom-soup');
+    expect(list.length).toBe(FOODS.length + 1);
+  });
+
+  it('与内置 id 冲突的自定义条目不进入结果', () => {
+    const clash = { ...FOODS[0]!, name: '假鸡胸' };
+    const list = searchFoods('假鸡胸', [clash]);
+    expect(list).toEqual([]);
+  });
+
+  it('按名称或别名过滤自定义与内置', () => {
+    const custom = { ...FOODS[0]!, id: 'custom-soup', name: '番茄牛腩', alias: ['牛腩'] };
+    expect(searchFoods('牛腩', [custom]).map((f) => f.id)).toContain('custom-soup');
+    expect(searchFoods('鸡胸', [custom]).some((f) => f.id === 'chicken-breast')).toBe(true);
   });
 });

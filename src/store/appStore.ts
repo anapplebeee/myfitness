@@ -63,6 +63,7 @@ export const store = {
         restored.profile.restrictions = Array.isArray(loaded.profile.restrictions) ? loaded.profile.restrictions : [];
         restored.lastBackupKey ??= null;
         restored.customTemplates ??= [];
+        restored.customFoods ??= [];
         restored.occurrences ??= [];
         restored.weekGoals ??= [];
         restored.goals ??= [];

@@ -83,6 +83,7 @@ export const transferSlice = {
     assign('occurrences', r.occurrences);
     assign('weekGoals', r.weekGoals);
     assign('customTemplates', r.customTemplates);
+    assign('customFoods', r.customFoods);
     assign('bodyGoalGrams', r.bodyGoalGrams);
     // 目标列表此前没进快照：换机后体重卡有目标、目标面板却说没设。旧快照缺字段时保留本地。
     assign('goals', r.goals);

@@ -35,6 +35,10 @@ export interface Snapshot {
     occurrences: AppState['occurrences'];
     weekGoals: AppState['weekGoals'];
     customTemplates: AppState['customTemplates'];
+    /**
+     * 用户自建食物。空或缺省时省略，避免改变已有快照哈希。
+     */
+    customFoods?: AppState['customFoods'];
     bodyGoalGrams: number | null;
     /*
      * 目标列表也要走同步。之前只有 bodyGoalGrams 过来，
@@ -89,6 +93,7 @@ export function buildSnapshot(
       occurrences: byId(state.occurrences),
       weekGoals: byId(state.weekGoals),
       customTemplates: byId(state.customTemplates),
+      ...(state.customFoods?.length ? { customFoods: byId(state.customFoods) } : {}),
       bodyGoalGrams: state.bodyGoalGrams,
       goals: state.goals,
       targetKcal: state.targetKcal,

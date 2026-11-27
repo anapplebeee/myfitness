@@ -1,7 +1,7 @@
 /** 领域类型：v1 事实模型的最小可用子集（见 docs/11-data-model.md）。 */
 
 import type { PlannedOccurrence, WeekGoal } from './week';
-import type { Template } from '../content/types';
+import type { Food, Template } from '../content/types';
 
 export type Id = string;
 
@@ -111,6 +111,10 @@ export interface FoodEntry {
    * 手动记录同一餐次时会自动替换它，避免计划与实际重复计数。
    */
   source?: 'plan' | 'manual';
+  /** 来自食物库（含本机自定义）时记下，便于「常吃」按同一食物归并。 */
+  foodId?: string;
+  /** 这份记录对应的克数；旧记录可缺省。 */
+  grams?: number;
   createdAt: string;
 }
 
@@ -236,6 +240,10 @@ export interface AppState {
   activeTemplateSince: string | null;
   /** 用户自建或改版后的模板；内置模板仍在内容库。 */
   customTemplates: Template[];
+  /**
+   * 用户自建食物。可缺省以兼容旧数据；空数组不写入同步快照，避免改变已有哈希。
+   */
+  customFoods?: Food[];
   /** 稳定数据集 ID，用于区分不同来源的导出文件。 */
   datasetId: string;
   /** 最近一次替换前自动备份的存储键。 */
