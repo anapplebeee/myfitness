@@ -184,6 +184,15 @@ export const store = {
     return persist();
   },
 
+  /**
+   * 切到后台时调用：只有存在未落盘的防抖写入，或上一次保存失败，才立刻再写。
+   * 没有挂起的保存就跳过，避免每次切应用都重复写 IndexedDB。
+   */
+  async flushPending(): Promise<boolean> {
+    if (saveTimer === null && saveError.value === null) return true;
+    return store.flush();
+  },
+
   async init(): Promise<void> {
     if (saveTimer !== null) window.clearTimeout(saveTimer);
     saveTimer = null;

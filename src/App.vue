@@ -1,55 +1,110 @@
 <script setup lang="ts">
-import { computed, onErrorCaptured, onMounted, reactive, ref } from 'vue';
+import { computed, defineAsyncComponent, onErrorCaptured, onMounted, onUnmounted, reactive, ref } from 'vue';
+import type { Component } from 'vue';
 import TodayView from './views/TodayView.vue';
-import TrainView from './views/TrainView.vue';
-import CoachView from './views/CoachView.vue';
-import FoodView from './views/FoodView.vue';
-import PlanView from './views/PlanView.vue';
-import ProfileView from './views/ProfileView.vue';
-import TemplateEditorView from './views/TemplateEditorView.vue';
-import SessionDetailView from './views/SessionDetailView.vue';
-import DataView from './views/DataView.vue';
 import OnboardingView from './views/OnboardingView.vue';
 import TabBar from './components/TabBar.vue';
 import ToastHost from './components/ToastHost.vue';
 import { store } from './store/appStore';
+import { installPersistLifecycle } from './store/persistLifecycle';
 import { businessDate, shortDate, weekdayLabel } from './domain/units';
-import type { NavigatePayload, Route } from './types/nav';
+import { ROUTES, type NavigatePayload, type Route } from './types/nav';
 import { immersive } from './composables/useImmersive';
 import { editingTemplateId, openSessionId, liveSessionId } from './composables/useOverlay';
 import { forgetArrival, originOf, setIntent } from './composables/useNavigation';
-import LiveWorkout from './components/LiveWorkout.vue';
 import { useReminders } from './composables/useReminders';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { App as NativeApp } from '@capacitor/app';
 import { requestBack, resetBackLayers, setBackFallback } from './composables/useBackLayer';
 import { useEdgeSwipeBack } from './composables/useEdgeSwipeBack';
 import { useTabSwipe } from './composables/useTabSwipe';
 
+/*
+ * 首屏只同步加载今日页与引导页。
+ *
+ * 原先 11 个视图全部静态 import，生产包打成单一 436KB JS；
+ * 打开应用就要解析训练现场、饮食库、教练页这些此刻用不到的代码。
+ * 其余标签页和全屏 overlays 改为异步块，启动后再预取，切页通常已经在缓存里。
+ */
+const PaneLoading: Component = {
+  name: 'PaneLoading',
+  template: '<div class="pane-loading" aria-busy="true">加载中…</div>',
+};
+
+const loadTrainView = () => import('./views/TrainView.vue');
+const loadPlanView = () => import('./views/PlanView.vue');
+const loadFoodView = () => import('./views/FoodView.vue');
+const loadCoachView = () => import('./views/CoachView.vue');
+const loadProfileView = () => import('./views/ProfileView.vue');
+const loadDataView = () => import('./views/DataView.vue');
+const loadTemplateEditorView = () => import('./views/TemplateEditorView.vue');
+const loadSessionDetailView = () => import('./views/SessionDetailView.vue');
+const loadLiveWorkout = () => import('./components/LiveWorkout.vue');
+
+const asyncPane = (loader: () => Promise<{ default: Component }>) =>
+  defineAsyncComponent({ loader, loadingComponent: PaneLoading, delay: 120 });
+
+const TrainView = asyncPane(loadTrainView);
+const PlanView = asyncPane(loadPlanView);
+const FoodView = asyncPane(loadFoodView);
+const CoachView = asyncPane(loadCoachView);
+const ProfileView = asyncPane(loadProfileView);
+const DataView = asyncPane(loadDataView);
+const TemplateEditorView = asyncPane(loadTemplateEditorView);
+const SessionDetailView = asyncPane(loadSessionDetailView);
+const LiveWorkout = asyncPane(loadLiveWorkout);
+
+function prefetchSecondaryViews(): void {
+  void loadTrainView();
+  void loadPlanView();
+  void loadFoodView();
+  void loadCoachView();
+  void loadProfileView();
+  void loadDataView();
+  void loadTemplateEditorView();
+  void loadSessionDetailView();
+  void loadLiveWorkout();
+}
+
 const route = ref<Route>('today');
 const booted = ref(false);
 
-const VALID: readonly Route[] = ['today', 'train', 'plan', 'food', 'coach', 'me', 'data'];
-
 function routeFromHash(): Route {
   const raw = window.location.hash.replace('#', '') as Route;
-  return VALID.includes(raw) ? raw : 'today';
+  return ROUTES.includes(raw) ? raw : 'today';
 }
+
+function onHashChange(): void {
+  // 路由已经变了，说明哨兵没拦住（例如外部直接改 hash），
+  // 残留的浮层记录必须清掉，否则后面的返回会被它吃掉。
+  resetBackLayers();
+  route.value = routeFromHash();
+}
+
+let dayTimer = 0;
+let removeBackButton: PluginListenerHandle | undefined;
+let removeAppState: PluginListenerHandle | undefined;
+let uninstallPersist: (() => void) | undefined;
 
 onMounted(async () => {
   route.value = routeFromHash();
+  prefetchSecondaryViews();
   /*
    * 本地提醒：读一次通知权限，已授权就按设置排好。
    * 失败不影响主流程（网页版可能被拒绝，原生可能未装插件）。
    */
   const { setupReminders } = useReminders();
   void setupReminders();
-  window.addEventListener('hashchange', () => {
-    // 路由已经变了，说明哨兵没拦住（例如外部直接改 hash），
-    // 残留的浮层记录必须清掉，否则后面的返回会被它吃掉。
-    resetBackLayers();
-    route.value = routeFromHash();
-  });
+  window.addEventListener('hashchange', onHashChange);
+
+  /*
+   * 切到后台时把防抖窗口里还未落盘的写入立刻提交。
+   * 必须等 store.init 完成（ready）才写，避免启动过程中把尚未加载的内存种子写穿本地库。
+   */
+  uninstallPersist = installPersistLifecycle(
+    () => store.ready.value && !store.initError.value,
+    () => store.flushPending(),
+  );
 
   /*
    * 安卓返回键。
@@ -60,9 +115,12 @@ onMounted(async () => {
    * 先关浮层 → 再退路由 → 都没有才最小化。
    */
   if (Capacitor.isNativePlatform()) {
-    void NativeApp.addListener('backButton', () => {
+    removeBackButton = await NativeApp.addListener('backButton', () => {
       if (requestBack()) return;
       void NativeApp.minimizeApp();
+    });
+    removeAppState = await NativeApp.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive && store.ready.value && !store.initError.value) void store.flushPending();
     });
   }
 
@@ -71,10 +129,19 @@ onMounted(async () => {
    * 只在真正跨天时换 key，平时不影响缓存命中。
    */
   document.addEventListener('visibilitychange', syncDayStamp);
-  window.setInterval(syncDayStamp, 60_000);
+  dayTimer = window.setInterval(syncDayStamp, 60_000);
 
   await store.init();
   booted.value = true;
+});
+
+onUnmounted(() => {
+  uninstallPersist?.();
+  window.removeEventListener('hashchange', onHashChange);
+  document.removeEventListener('visibilitychange', syncDayStamp);
+  if (dayTimer) window.clearInterval(dayTimer);
+  void removeBackButton?.remove();
+  void removeAppState?.remove();
 });
 
 /*
@@ -425,7 +492,7 @@ useTabSwipe({
         <p class="small">{{ store.initError.value }}</p>
         <button class="btn btn--primary" @click="store.init()">重试读取</button>
       </section>
-      <OnboardingView v-if="booted && !store.initError.value && !store.state.onboarded" @done="() => {}" />
+      <OnboardingView v-if="booted && !store.initError.value && !store.state.onboarded" />
 
       <main v-if="booted && !store.initError.value">
         <section v-if="store.saveError.value" class="card save-error" role="alert">
@@ -536,6 +603,14 @@ useTabSwipe({
   font-size: 24px;
   font-weight: 700;
   animation: pulse 1.4s var(--ease-out) infinite;
+}
+
+.pane-loading {
+  min-height: 40vh;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  font-size: var(--text-s, 13px);
 }
 
 @keyframes pulse {
