@@ -42,10 +42,12 @@ describe('键名定义', () => {
     expect(KEYS.syncState.startsWith('lianji.')).toBe(true);
     expect(KEYS.conflicts.startsWith('lianji.')).toBe(true);
     expect(KEYS.theme.startsWith('lianji.')).toBe(true);
+    expect(KEYS.cloudSession.startsWith('lianji.')).toBe(true);
+    expect(KEYS.cloudSettings.startsWith('lianji.')).toBe(true);
   });
 
   it('键之间互不相同', () => {
-    const vs = [KEYS.state, KEYS.aiSettings, KEYS.syncSettings, KEYS.syncState, KEYS.conflicts, KEYS.theme];
+    const vs = [KEYS.state, KEYS.aiSettings, KEYS.syncSettings, KEYS.syncState, KEYS.conflicts, KEYS.theme, KEYS.cloudSettings, KEYS.cloudSession, KEYS.cloudSync];
     expect(new Set(vs).size).toBe(vs.length);
   });
 

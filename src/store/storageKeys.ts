@@ -25,6 +25,12 @@ export const KEYS = {
   theme: `${STORAGE_PREFIX}.theme`,
   /** 重量显示单位（kg / lb），设备级偏好 */
   unit: `${STORAGE_PREFIX}.unit`,
+  /** 商业云：服务地址与设备名（不含令牌） */
+  cloudSettings: `${STORAGE_PREFIX}.cloud.settings`,
+  /** 商业云：访问/刷新令牌。不得写入业务快照或导出信封。 */
+  cloudSession: `${STORAGE_PREFIX}.cloud.session`,
+  /** 商业云：条件写所需的远端 revision / 幂等键 / 共同基线 */
+  cloudSync: `${STORAGE_PREFIX}.cloud.sync`,
 } as const;
 
 /** 备份键带时间戳，单独生成。 */

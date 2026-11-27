@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exportFileName, type ImportMode, type ImportPreview } from '../domain/transfer';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
 import SyncPanel from './SyncPanel.vue';
+
+const CloudBackupPanel = defineAsyncComponent(() => import('../components/CloudBackupPanel.vue'));
 
 const { push } = useToast();
 
@@ -222,6 +224,7 @@ const totalRecords = computed(() => {
 
     <!-- 同步 -->
     <SyncPanel />
+    <CloudBackupPanel />
 
     <!-- 备份恢复 -->
     <section v-if="backup" class="card">
