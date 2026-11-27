@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onActivated, onMounted, ref } from 'vue';
 import { store, derived } from '../store/appStore';
 import { EXERCISE_PACKS, packSummary } from '../content/packs';
 import GoalsPanel from '../components/GoalsPanel.vue';
@@ -25,6 +25,7 @@ import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestN
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
 import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
 import type { NavigatePayload } from '../types/nav';
+import { takeIntent } from '../composables/useNavigation';
 
 import { ALLERGEN_CODES } from '../content/allergens';
 
@@ -240,6 +241,20 @@ async function focusGoal(): Promise<void> {
   goalInput.value?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
+/**
+ * 「去设置目标」从饮食页跳过来时，要落到营养目标分区，
+ * 而不是停在身体页顶部的体重卡。KeepAlive 二次进入只走 onActivated。
+ */
+async function consumeIntent(): Promise<void> {
+  const it = takeIntent();
+  if (it?.focus?.kind !== 'nutrition') return;
+  tab.value = 'body';
+  await nextTick();
+  document.getElementById('nutrition-goals')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+onMounted(consumeIntent);
+onActivated(consumeIntent);
+
 // 返回键/边缘返回先关记体重的面板
 useSheetBack(weightSheet, () => { weightSheet.value = false; });
 
@@ -312,6 +327,10 @@ const bmiShort = computed(() => bmiInfo.value?.short ?? null);
  * 界面上也要说明数字是怎么来的。
  */
 function saveActivity(v: string): void {
+  if (v === '') {
+    store.updateProfile({ activity: null });
+    return;
+  }
   const n = Number.parseFloat(v);
   if (!Number.isFinite(n) || n <= 0) return;
   store.updateProfile({ activity: n });
@@ -345,7 +364,7 @@ function estimateTargets(): void {
   const goal: 'cut' | 'maintain' | 'bulk' =
     goalGrams === null ? 'maintain' : goalGrams < w! ? 'cut' : goalGrams > w! ? 'bulk' : 'maintain';
 
-  // profile.activity 是**乘数**（1.4/1.5），不是 1–5 的等级。
+  // profile.activity 是**乘数**（与 ACTIVITY_FACTORS 相同，中度 1.55），不是 1–5 的等级。
   // 之前把它当等级传进去，find 永远命中不到，功能 100% 失败。
   const r = computeTargets({ bmr: bmr.bmr, activityFactor: activity!, goal, weightKg: w! / 1000 });
   if (r.blocked) {
@@ -575,17 +594,18 @@ function clearNutrition(): void {
             />
           </label>
           <!--
-            活动量：估算热量必须用，但原来全 App 没有任何入口，
-            所有人都用默认 1.5（中度）。用户改不了，估算就只能靠猜。
-            这里存的是**乘数**（1.2–1.9），与 computeTargets 的口径一致。
+            活动量：估算热量必须用。选项与 ACTIVITY_FACTORS / computeTargets
+            同一套乘数（久坐 1.2 … 很高 1.9；中度是 1.55，不是 1.5）。
+            未设置时显示「未设置」，不要回落到某个看起来像已选中的选项。
           -->
           <label class="bodyfield">
             <span class="tiny">日常活动量</span>
             <select
               class="input"
-              :value="store.state.profile.activity ?? 1.375"
+              :value="store.state.profile.activity ?? ''"
               @change="saveActivity(($event.target as HTMLSelectElement).value)"
             >
+              <option value="">未设置</option>
               <option v-for="a in ACTIVITY_FACTORS" :key="a.level" :value="a.factor">
                 {{ a.label }} · {{ a.description }}
               </option>
@@ -609,7 +629,7 @@ function clearNutrition(): void {
       </section>
 
       <!-- 营养目标：由用户设定。留空即"未设置"，不写死 2350/165 -->
-      <section class="card bodydata">
+      <section id="nutrition-goals" class="card bodydata">
         <div class="section__head">
           <div>
             <p class="label">营养目标</p>
@@ -964,6 +984,7 @@ function clearNutrition(): void {
         </button>
         <p v-if="cacheMsg" class="tiny cache__msg">{{ cacheMsg }}</p>
       </div>
+      <div class="tabbar-end-spacer" aria-hidden="true"></div>
     </template>
 
     <Transition name="sheet">
@@ -1343,6 +1364,11 @@ function clearNutrition(): void {
   font-weight: 600;
   color: var(--text-3);
   letter-spacing: 0;
+}
+
+#nutrition-goals {
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: max(168px, var(--tabbar-clearance));
 }
 </style>
 

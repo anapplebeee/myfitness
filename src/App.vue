@@ -633,15 +633,15 @@ useTabSwipe({
 .demo-banner__close {
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--text-3);
   font-size: 12px;
-  font-weight: 600;
-  padding: 6px 8px;
+  font-weight: 500;
+  padding: 0 8px;
   min-height: 32px;
 }
 .demo-banner__close {
-  font-weight: 500;
-  color: var(--text-3);
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .boot {

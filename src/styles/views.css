@@ -8,11 +8,18 @@
  */
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--sp-3);
   padding: var(--sp-2) 2px 0;
   margin-bottom: var(--sp-4);
+}
+
+/* 标题至少占住一句话的宽度，空间不够时让右侧操作换行，而不是把汉字挤成竖排。 */
+.page-head > :first-child {
+  flex: 1 1 12rem;
+  min-width: min(100%, 10rem);
 }
 
 .page-head__eyebrow {
@@ -28,15 +35,17 @@
   line-height: 1.14;
   letter-spacing: -0.035em;
   font-weight: var(--fw-bold);
+  word-break: keep-all;
 }
 
-/* 右上角操作区：多个 chip / 按钮时不挤成一团 */
+/* 右上角操作区：多个 chip / 按钮时不挤成一团；不够宽就换到下一行 */
 .page-head__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--sp-2);
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   padding-bottom: 2px;
 }
 

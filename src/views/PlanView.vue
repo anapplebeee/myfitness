@@ -203,7 +203,7 @@ function saveTarget(): void {
   showTargetEditor.value = false;
 }
 
-const weekdayOfWeek = (i: number) => weekdayLabel(addDays(activeWeek.value, i)).replace('周', '');
+const weekdayOfWeek = (i: number) => weekdayLabel(addDays(activeWeek.value, i));
 
 function isSatisfied(o: PlannedOccurrence): boolean {
   // 以会话关联为唯一权威（09 号口径），不依赖当前周的统计结果——
@@ -415,7 +415,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
           <span class="item__date">
             <strong>{{ parseBusinessDate(o.scheduledDate).getDate() }}</strong>
             <!-- 直接用日期算星期：跨月时"日号相减"会得到负数，显示错误的星期 -->
-            <span>{{ weekdayLabel(o.scheduledDate).replace('周', '') }}</span>
+            <span>{{ weekdayLabel(o.scheduledDate) }}</span>
           </span>
           <span class="item__body">
             <span class="h3">{{ o.title }}</span>

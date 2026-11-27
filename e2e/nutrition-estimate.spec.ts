@@ -19,7 +19,7 @@ const FILLED_PROFILE = {
   heightCm: 176,
   sex: 'male',
   birthYear: 1996,
-  activity: 1.5,
+  activity: 1.55,
 };
 
 /** 把身体数据写全，否则估算按钮会（正确地）提示缺字段。 */
@@ -77,7 +77,7 @@ test.describe('营养目标估算', () => {
 
     const state = await readState(page);
     const kcal = Number(state?.targetKcal);
-    // 合理区间：BMR 约 1700，乘 1.5 得 TDEE 约 2600，减脂打个折也应在 1200 以上
+    // 合理区间：BMR 约 1700，乘 1.55 得 TDEE 约 2700，减脂打个折也应在 1200 以上
     expect(kcal).toBeGreaterThan(1200);
     expect(kcal).toBeLessThan(5000);
     expect(Number(state?.targetProtein)).toBeGreaterThan(50);

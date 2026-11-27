@@ -11,7 +11,7 @@ import type { MonthCell } from '../domain/calendar';
 defineProps<{ cells: MonthCell[]; today: string }>();
 const emit = defineEmits<{ (e: 'select', cell: MonthCell): void }>();
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'] as const;
+const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
 
 const TONE: Record<MonthCell['primary'], string> = {
   done: 'is-done',

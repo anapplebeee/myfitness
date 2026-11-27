@@ -16,7 +16,9 @@ export type NavFocus =
   /** 周目标页：聚焦到某一周（周一日期） */
   | { kind: 'week'; start: string }
   /** 任意页：打开某场训练详情 */
-  | { kind: 'session'; id: string };
+  | { kind: 'session'; id: string }
+  /** 我的页：打开身体分段并滚到营养目标 */
+  | { kind: 'nutrition' };
 
 export interface NavIntent {
   to: Route;

@@ -196,7 +196,7 @@ export function seedState(): AppState {
       heightCm: 176,
       sex: 'male',
       birthYear: 1994,
-      activity: 1.5,
+      activity: 1.55,
       restrictions: [],
       allergies: [],
       restrictionsConfirmed: false,

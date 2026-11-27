@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FoodEntry } from './types';
-import { dayMacroSummary, formatMacroGrams, macroPartialHint, macroTotal } from './food-macros';
+import { dayMacroSummary, formatFoodEntryMacros, formatMacroGrams, macroPartialHint, macroTotal } from './food-macros';
 
 function entry(partial: Partial<FoodEntry> & Pick<FoodEntry, 'kcal' | 'protein'>): FoodEntry {
   return {
@@ -86,5 +86,22 @@ describe('dayMacroSummary', () => {
     expect(formatMacroGrams(summary.fat)).toBe('14 g');
     expect(macroPartialHint(summary.carb)).toBeNull();
     expect(macroPartialHint(summary.fat)).toBeNull();
+  });
+});
+
+describe('formatFoodEntryMacros', () => {
+  it('记全时展示热量、蛋白、碳水、脂肪', () => {
+    expect(formatFoodEntryMacros(entry({ kcal: 420, protein: 24, carb: 54, fat: 12 }))).toBe(
+      '420 kcal · 蛋白 24g · 碳 54g · 脂 12g',
+    );
+  });
+
+  it('缺碳水或脂肪时在条目上标明未计，而不是省略字段', () => {
+    expect(formatFoodEntryMacros(entry({ id: 'oats', label: '燕麦片 + 牛奶', kcal: 420, protein: 24 }))).toBe(
+      '420 kcal · 蛋白 24g · 碳 未计 · 脂 未计',
+    );
+    expect(formatFoodEntryMacros(entry({ kcal: 150, protein: 28, carb: 4 }))).toBe(
+      '150 kcal · 蛋白 28g · 碳 4g · 脂 未计',
+    );
   });
 });

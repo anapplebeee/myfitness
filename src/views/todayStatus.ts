@@ -6,7 +6,7 @@
  */
 import type { TodayState } from '../domain/today';
 
-export function todayHeroTitle(state: TodayState): string {
+export function todayHeroTitle(state: TodayState, sessionTitle?: string | null): string {
   switch (state) {
     case 'live':
       return '训练进行中';
@@ -18,6 +18,10 @@ export function todayHeroTitle(state: TodayState): string {
       return '今天这项已顺延';
     case 'rest':
       return '今天没有安排';
+    case 'planned': {
+      const name = sessionTitle?.trim();
+      return name ? `开始今天的「${name}」` : '开始今天的训练';
+    }
     default:
       return '把这一组，记下来';
   }

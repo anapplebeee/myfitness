@@ -248,6 +248,7 @@ const totalRecords = computed(() => {
       </p>
       <button class="btn btn--danger btn--block" style="margin-top: 12px" @click="confirmWipe = true">清空本机数据</button>
     </section>
+    <div class="tabbar-end-spacer" aria-hidden="true"></div>
 
     <Transition name="sheet">
       <div v-if="confirmWipe" class="sheet" @click.self="confirmWipe = false">

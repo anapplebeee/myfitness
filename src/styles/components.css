@@ -159,7 +159,8 @@
   transform: scale(0.98);
 }
 
-/* 可点的 chip：给出"能按"的视觉与触感 */
+/* 可点的 chip：给出"能按"的视觉与触感。视觉高度保持 30/24px，触控区补到 44px。 */
+button.chip,
 .chip--tap,
 .chip[role='button'] {
   border: 0;
@@ -168,12 +169,16 @@
   position: relative;
 }
 
-/* 24px 高的小 chip 同样把触控区补到 44px，视觉尺寸不变 */
+button.chip::after,
 .chip--tap::after,
 .chip[role='button']::after {
   content: '';
   position: absolute;
-  inset: -10px -4px;
+  /* 高度 24 → 上下各扩 10；高度 30 → 各扩 7 */
+  top: min(-10px, calc((44px - 100%) / -2));
+  bottom: min(-10px, calc((44px - 100%) / -2));
+  left: -4px;
+  right: -4px;
   border-radius: 999px;
 }
 
@@ -382,25 +387,14 @@
 
 .icon-btn {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 13px;
   display: grid;
   place-items: center;
   background: rgba(var(--ink-rgb), 0.045);
   color: var(--text);
   transition: background 0.2s var(--ease-out);
-}
-
-/*
- * 视觉仍是 40×40，但把可点区域外扩到 44×44（HIG / WCAG 2.5.5）。
- * 真机上小图标按钮点空是常见问题；相邻按钮间距 8px，各扩 2px 不重叠。
- */
-.icon-btn::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: 15px;
 }
 
 .icon-btn:hover {

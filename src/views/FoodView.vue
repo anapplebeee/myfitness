@@ -4,7 +4,7 @@ import { store } from '../store/appStore';
 import FoodWaterCard from '../components/FoodWaterCard.vue';
 import { FOOD_GROUPS, nutritionFor, portionText, searchFoods, unitOf, type Food } from '../content/foods';
 import { entriesToCopy, frequentFoods } from '../domain/food-log';
-import { dayMacroSummary, formatMacroGrams, macroPartialHint } from '../domain/food-macros';
+import { dayMacroSummary, formatFoodEntryMacros, formatMacroGrams, macroPartialHint } from '../domain/food-macros';
 import { addDays, businessDate, shortDate } from '../domain/units';
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
 import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
@@ -552,7 +552,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             v-if="!targetKcal"
             type="button"
             class="nutrition__unset nutrition__unset--btn"
-            @click="emit('navigate', { to: 'me', from: 'food' })"
+            @click="emit('navigate', { to: 'me', from: 'food', focus: { kind: 'nutrition' } })"
           >
             去设置目标
           </button>
@@ -656,7 +656,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             <span class="recent__body">
               <span class="h3">{{ f.label }}</span>
               <span class="tiny">
-                {{ f.kcal }} kcal · 蛋白 {{ f.protein }}g<template v-if="f.carb != null"> · 碳 {{ Math.round(f.carb) }}g</template><template v-if="f.fat != null"> · 脂 {{ Math.round(f.fat) }}g</template>
+                {{ formatFoodEntryMacros(f) }}
               </span>
             </span>
             <button class="meal__del" aria-label="删除" @click="removeEntry(f.id)">✕</button>
@@ -690,7 +690,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 
             <div class="fcal">
               <div class="fcal__week">
-                <span v-for="w in ['一', '二', '三', '四', '五', '六', '日']" :key="w">{{ w }}</span>
+                <span v-for="w in ['周一', '周二', '周三', '周四', '周五', '周六', '周日']" :key="w">{{ w }}</span>
               </div>
               <div class="fcal__grid">
                 <button

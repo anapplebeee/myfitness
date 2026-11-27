@@ -65,3 +65,13 @@ export function formatMacroGrams(total: MacroTotal): string {
 export function macroPartialHint(total: MacroTotal): string | null {
   return total.completeness === 'partial' ? '部分未计' : null;
 }
+
+/**
+ * 单条饮食记录的宏量文案。
+ * 缺碳水或脂肪时在这一行标明「未计」，不要把字段省掉看起来像没这回事。
+ */
+export function formatFoodEntryMacros(entry: Pick<FoodEntry, 'kcal' | 'protein' | 'carb' | 'fat'>): string {
+  const carb = isRecorded(entry.carb) ? `碳 ${Math.round(entry.carb)}g` : '碳 未计';
+  const fat = isRecorded(entry.fat) ? `脂 ${Math.round(entry.fat)}g` : '脂 未计';
+  return `${entry.kcal} kcal · 蛋白 ${entry.protein}g · ${carb} · ${fat}`;
+}

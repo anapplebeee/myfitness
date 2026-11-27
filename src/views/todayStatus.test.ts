@@ -8,7 +8,8 @@ describe('todayHeroTitle', () => {
     expect(todayHeroTitle('live')).toBe('训练进行中');
     expect(todayHeroTitle('moved')).toBe('今天这项已顺延');
     expect(todayHeroTitle('rest')).toBe('今天没有安排');
-    expect(todayHeroTitle('planned')).toBe('把这一组，记下来');
+    expect(todayHeroTitle('planned')).toBe('开始今天的训练');
+    expect(todayHeroTitle('planned', '上肢 A')).toBe('开始今天的「上肢 A」');
   });
 });
 

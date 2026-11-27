@@ -13,6 +13,15 @@ body {
   height: 100%;
 }
 
+/*
+ * 滚到页尾时，最后一个可操作块要完整出现在悬浮底栏之上。
+ * Today/Train/Food/Me 已靠 .shell__inner 的 168px 底内边距；
+ * 这里再给滚动容器本身留出同样的 scroll-padding，避免锚点滚动落到底栏下面。
+ */
+html {
+  scroll-padding-bottom: max(168px, var(--tabbar-clearance));
+}
+
 body {
   /*
    * 顶部安全区。
@@ -357,3 +366,10 @@ a {
 
 
 
+
+/* 个别长页（导出与备份、设置）在内容末尾再垫一点，避免最后一颗按钮贴着底栏。 */
+.tabbar-end-spacer {
+  height: 24px;
+  flex-shrink: 0;
+  pointer-events: none;
+}

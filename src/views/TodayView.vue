@@ -208,7 +208,12 @@ const weekDays = computed(() => {
 
 const totalTraining = computed(() => trainingCount([...sessions.value]));
 
-const heroTitle = computed(() => todayHeroTitle(todayInfo.value.state));
+const heroTitle = computed(() =>
+  todayHeroTitle(
+    todayInfo.value.state,
+    todayInfo.value.occurrence?.title ?? todayInfo.value.session?.title,
+  ),
+);
 
 /** 部分完成时"继续这场"：把已结束的会话重新打开，数据不拆成两场。 */
 function continueSession(): void {
