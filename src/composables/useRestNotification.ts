@@ -6,8 +6,9 @@ import { ref } from 'vue';
  * 一锁屏就看不到，回来发现早就该开始下一组了。
  *
  * 两条通路，和 reminders 保持一致的分工：
- * - 原生：Capacitor Local Notifications，**App 在后台/关闭也能响**，
- *   按结束时间戳排一条一次性通知，改了时间就取消重排；
+ * - 原生：Capacitor Local Notifications，按结束时间戳排一条一次性通知。
+ *   切到后台后能否出现在通知栏，取决于系统是否允许自启动 / 后台运行
+ *   （部分机型如 Redmi / HyperOS 还要允许后台弹出）。不是关闭也能响的保证。
  * - 网页：页面开着时才有效，用 setTimeout + Notification API，
  *   且只在页面不可见时弹（页面上本来就有倒计时，再弹一次是骚扰）。
  *

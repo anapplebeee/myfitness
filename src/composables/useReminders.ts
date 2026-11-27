@@ -2,8 +2,9 @@
  * 本地提醒适配层。
  *
  * 两条通路分开实现，不再共用一套 schedule 参数：
- * - 原生（Android/iOS）：Capacitor Local Notifications，App 关闭也能提醒，
- *   用 `schedule.on` 按每天固定时刻重复；
+ * - 原生（Android/iOS）：Capacitor Local Notifications，在系统允许自启动 /
+ *   后台运行（部分机型还要允许后台弹出）时，才可能在切到后台后送达；
+ *   用 `schedule.on` 按每天固定时刻重复。这不是「关闭也能提醒」的保证。
  * - 网页/PWA：插件 Web 实现并不按 `on` 延时（实测 23:59 的计划会立即触发），
  *   这里改为前台按分钟轮询 + Notification API，页面开着才生效。
  */
@@ -156,7 +157,7 @@ async function applySchedule(): Promise<void> {
       if (permission.value === 'granted') {
         startWebLoop();
       } else {
-        error.value = '网页版需要允许通知，且页面保持打开才能提醒；装成 Android App 后关闭也能提醒。';
+        error.value = '网页版需要允许通知，且页面保持打开才能提醒。';
       }
       return;
     }
@@ -200,7 +201,7 @@ async function applySchedule(): Promise<void> {
   } catch {
     error.value = isNative()
       ? '系统通知不可用，请在系统设置里允许通知后重试。'
-      : '网页版需要允许通知，且页面保持打开；装成 Android App 后关闭也能提醒。';
+      : '网页版需要允许通知，且页面保持打开才能提醒。';
   } finally {
     busy.value = false;
   }
@@ -214,6 +215,33 @@ async function setupReminders(): Promise<void> {
   if (permission.value === 'granted') await applySchedule();
 }
 
+const ANDROID_PACKAGE = 'app.lianji.fit';
+const APP_DETAILS_INTENT =
+  'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:' +
+  ANDROID_PACKAGE +
+  ';end';
+
+export function isAndroidNative(): boolean {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.() && cap.getPlatform?.() === 'android');
+}
+
+/** 尝试打开系统应用详情页（自启动 / 后台运行入口在那里）。不新增 Capacitor 插件。 */
+export function openAndroidAppDetails(): boolean {
+  try {
+    const link = document.createElement('a');
+    link.href = APP_DETAILS_INTENT;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function useReminders() {
   return {
     permission,
@@ -221,6 +249,8 @@ export function useReminders() {
     busy,
     error,
     isNative,
+    isAndroidNative,
+    openAndroidAppDetails,
     refreshPermission,
     requestPermission,
     applySchedule,

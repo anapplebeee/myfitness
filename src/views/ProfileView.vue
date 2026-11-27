@@ -15,7 +15,7 @@ import { useSheetBack } from '../composables/useBackLayer';
 import { clearCacheAndReload, listCacheNames } from '../store/cacheControl';
 import { applyTheme, loadThemePref, saveThemePref, type ThemePref } from '../store/theme';
 import { normalizeReminders, validTime } from '../domain/reminders';
-import { useReminders } from '../composables/useReminders';
+import { isAndroidNative, openAndroidAppDetails, useReminders } from '../composables/useReminders';
 import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
 
@@ -40,9 +40,46 @@ const {
   applySchedule: applyReminderSchedule,
 } = useReminders();
 
+const AUTOSTART_GUIDE_KEY = 'lianji.autostartGuideShown';
+const showAutostartGuide = ref(false);
+const onAndroid = isAndroidNative();
+
+function autostartGuideAlreadyShown(): boolean {
+  try {
+    return localStorage.getItem(AUTOSTART_GUIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markAutostartGuideShown(): void {
+  try {
+    localStorage.setItem(AUTOSTART_GUIDE_KEY, '1');
+  } catch {
+    /* 写不进去最多下次再引导一次 */
+  }
+}
+
+function maybeShowAutostartGuide(): void {
+  if (!onAndroid) return;
+  if (autostartGuideAlreadyShown()) return;
+  showAutostartGuide.value = true;
+}
+
+function dismissAutostartGuide(): void {
+  showAutostartGuide.value = false;
+  markAutostartGuideShown();
+}
+
+function goAutostartSettings(): void {
+  openAndroidAppDetails();
+  dismissAutostartGuide();
+}
+
 function toggleReminder(key: 'workoutEnabled' | 'waterEnabled', value: boolean): void {
   store.updateReminders({ [key]: value });
   void applyReminderSchedule();
+  if (value) maybeShowAutostartGuide();
 }
 
 function setReminderTime(key: 'workoutTime' | 'waterStart' | 'waterEnd', value: string): void {
@@ -57,7 +94,10 @@ const restNotify = ref(restNotifyEnabled());
 function toggleRestNotify(on: boolean): void {
   setRestNotifyEnabled(on);
   restNotify.value = on;
+  if (on) maybeShowAutostartGuide();
 }
+
+useSheetBack(showAutostartGuide, dismissAutostartGuide);
 
 /*
  * 自适应 TDEE：用近 4 周体重变化反推真实维持热量。
@@ -680,7 +720,7 @@ function clearNutrition(): void {
       <div class="card">
         <p class="label">提醒与饮水</p>
         <p class="small" style="margin-top: 8px">
-          提醒在本机定时触发，不上传数据。网页版需要允许通知且页面开着；装成 Android App 后关闭也能提醒。
+          提醒在本机定时触发，不上传数据。网页版需要允许通知，且页面开着才有效。Android App 的后台提醒只有在系统允许自启动 / 后台运行（部分机型还要允许后台弹出界面）时才可能送达；小米 / Redmi / HyperOS 等机型如果未允许，休息结束通知可能不会出现在通知栏。
         </p>
 
         <div class="reminder">
@@ -713,7 +753,7 @@ function clearNutrition(): void {
             />
             <span class="reminder__text">
               <span class="h3">组间休息提醒</span>
-              <span class="tiny">休息结束时提醒，锁屏也能收到（装成 App 后）</span>
+              <span class="tiny">休息结束时提醒。网页端页面开着才有效；Android 需系统允许自启动和后台运行，部分机型（如 Redmi / HyperOS）否则通知栏可能收不到</span>
             </span>
           </label>
         </div>
@@ -861,7 +901,34 @@ function clearNutrition(): void {
       </div>
     </Transition>
   </div>
-</template>
+
+    <Transition name="sheet">
+      <div v-if="showAutostartGuide" class="sheet" @click.self="dismissAutostartGuide">
+        <div class="sheet__panel">
+          <div class="sheet__head">
+            <div>
+              <p class="label">后台提醒</p>
+              <h2 class="h2">请允许自启动与后台运行</h2>
+            </div>
+            <button class="icon-btn" aria-label="关闭" @click="dismissAutostartGuide">✕</button>
+          </div>
+          <p class="small" style="margin-top: 8px">
+            部分 Android 系统（尤其是小米 / Redmi / HyperOS）在应用切到后台后，会拦截休息结束、训练和喝水通知。要让通知出现在通知栏，请在系统设置里允许：
+          </p>
+          <ul class="autostart__list">
+            <li>自启动</li>
+            <li>后台运行 / 省电策略设为无限制</li>
+            <li>后台弹出界面</li>
+          </ul>
+          <div class="row gap-10" style="margin-top: 18px">
+            <button class="btn btn--ghost btn--block" @click="dismissAutostartGuide">稍后再说</button>
+            <button class="btn btn--action btn--block" @click="goAutostartSettings">打开应用设置</button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+  </template>
 
 <style scoped>
 .me {
@@ -1151,6 +1218,17 @@ function clearNutrition(): void {
 .adaptive--ok {
   color: var(--success-ink);
   font-weight: 500;
+}
+
+.autostart__list {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
 }
 </style>
 
