@@ -16,6 +16,11 @@ import { clearCacheAndReload, listCacheNames } from '../store/cacheControl';
 import { applyTheme, loadThemePref, saveThemePref, type ThemePref } from '../store/theme';
 import { normalizeReminders, validTime } from '../domain/reminders';
 import { isAndroidNative, openAndroidAppDetails, useReminders } from '../composables/useReminders';
+import {
+  isAutostartGuideShown,
+  markAutostartGuideShown,
+  shouldShowAutostartGuide,
+} from '../domain/autostart-guide';
 import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
 import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
@@ -42,29 +47,19 @@ const {
   applySchedule: applyReminderSchedule,
 } = useReminders();
 
-const AUTOSTART_GUIDE_KEY = 'lianji.autostartGuideShown';
 const showAutostartGuide = ref(false);
 const onAndroid = isAndroidNative();
 
-function autostartGuideAlreadyShown(): boolean {
-  try {
-    return localStorage.getItem(AUTOSTART_GUIDE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markAutostartGuideShown(): void {
-  try {
-    localStorage.setItem(AUTOSTART_GUIDE_KEY, '1');
-  } catch {
-    /* 写不进去最多下次再引导一次 */
-  }
-}
-
 function maybeShowAutostartGuide(): void {
-  if (!onAndroid) return;
-  if (autostartGuideAlreadyShown()) return;
+  if (
+    !shouldShowAutostartGuide({
+      isAndroidNative: onAndroid,
+      enabling: true,
+      alreadyShown: isAutostartGuideShown(),
+    })
+  ) {
+    return;
+  }
   showAutostartGuide.value = true;
 }
 
