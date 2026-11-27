@@ -2,10 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import LiveRestBar from './LiveRestBar.vue';
-import { exerciseName, EXERCISES, MUSCLES } from '../content/exercises';
+import { exerciseName, EXERCISES, MUSCLES, suggestedAlternatives } from '../content/exercises';
 import { formatLoad, formatRest, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { formatPlates, solvePlates } from '../domain/plates';
 import { completedWorkingSets, lastExerciseSets, plannedSetCount } from '../domain/metrics';
+import { evaluatePersonalRecord, formatPersonalRecordToast } from '../domain/personal-record';
 import { completionSummary, shouldDefaultCredit } from '../domain/completion';
 import { suggestNextLoad } from '../domain/next-load';
 import { useRestTimer } from '../composables/useRestTimer';
@@ -317,6 +318,27 @@ function parseDraft(exId: string, set: SetRecord): Partial<SetRecord> | null {
 }
 
 const pickerKeyword = ref('');
+/** library：从芯片打开完整动作库；swap：动作名旁「换」，优先展示等价动作。 */
+const pickerMode = ref<'library' | 'swap'>('library');
+
+const swapSuggestions = computed(() => {
+  const ex = activeExercise.value;
+  if (!ex) return [];
+  const exclude = (session.value?.exercises ?? []).map((x) => x.exerciseId);
+  return suggestedAlternatives(ex.exerciseId, exclude, 3);
+});
+
+function openLibraryPicker(): void {
+  pickerMode.value = 'library';
+  pickerKeyword.value = '';
+  showPicker.value = true;
+}
+
+function openSwapPicker(): void {
+  pickerMode.value = 'swap';
+  pickerKeyword.value = '';
+  showPicker.value = true;
+}
 
 /**
  * 面板列出全部动作并支持搜索。
@@ -421,7 +443,18 @@ async function complete(exId: string, set: SetRecord): Promise<void> {
     syncRestPersist();
     carryForward(ex, set.id);
   }
-  push('已保存本组', 'success');
+  const pr = evaluatePersonalRecord({
+    sessions: [...store.state.sessions],
+    currentSessionId: props.sessionId,
+    completedSetId: set.id,
+    exerciseId: exId,
+  });
+  if (pr) {
+    push(formatPersonalRecordToast(pr, unit.value), 'success');
+    navigator.vibrate?.([12]);
+  } else {
+    push('已保存本组', 'success');
+  }
 }
 
 /**
@@ -729,7 +762,7 @@ const progress = computed(() => {
       >
         {{ exerciseName(ex.exerciseId) }}
       </button>
-      <button class="chip chip--action" @click="showPicker = true">
+      <button class="chip chip--action" @click="openLibraryPicker">
         {{ session.exercises.length ? '换动作' : '加动作' }}
       </button>
     </div>
@@ -739,7 +772,10 @@ const progress = computed(() => {
       <div class="live__panel-head">
         <div>
           <p class="label">{{ MUSCLES.find((m) => m.id === EXERCISES.find((e) => e.id === activeExercise!.exerciseId)?.group)?.label }}</p>
-          <h2 class="h2">{{ exerciseName(activeExercise.exerciseId) }}</h2>
+          <div class="live__name">
+            <h2 class="h2">{{ exerciseName(activeExercise.exerciseId) }}</h2>
+            <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
+          </div>
           <p class="tiny">{{ lastHint(activeExercise.exerciseId) }} · {{ targetHint(activeExercise) }}</p>
           <!-- 杠铃片：每边挂多少 -->
           <p v-if="plateHint" class="tiny live__plates">
@@ -1095,13 +1131,24 @@ const progress = computed(() => {
         <div class="sheet__panel">
           <div class="sheet__head">
             <div>
-              <p class="label">选择动作</p>
+              <p class="label">{{ pickerMode === 'swap' ? '换等价动作' : '选择动作' }}</p>
               <h2 class="h2">只影响本次训练</h2>
             </div>
             <button class="icon-btn" @click="showPicker = false" aria-label="关闭">✕</button>
           </div>
           <input v-model="pickerKeyword" class="input" type="search" placeholder="搜索动作，如 平板 / 快走" style="margin-bottom: 8px" />
           <div class="picker">
+            <template v-if="pickerMode === 'swap' && !pickerKeyword.trim() && swapSuggestions.length">
+              <p class="label picker__section">建议替换</p>
+              <button v-for="ex in swapSuggestions" :key="'sug-' + ex.id" class="picker__item" @click="pickExercise(ex.id)">
+                <span class="lib__tag">{{ MUSCLES.find((m) => m.id === ex.group)?.short }}</span>
+                <span class="recent__body">
+                  <span class="h3">{{ ex.name }}</span>
+                  <span class="tiny">{{ ex.equipment }} · {{ modeLabel(ex.mode) }}</span>
+                </span>
+              </button>
+              <p class="label picker__section">全部动作</p>
+            </template>
             <button v-for="ex in pickerResults" :key="ex.id" class="picker__item" @click="pickExercise(ex.id)">
               <span class="lib__tag">{{ MUSCLES.find((m) => m.id === ex.group)?.short }}</span>
               <span class="recent__body">
@@ -1159,6 +1206,27 @@ const progress = computed(() => {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 12px;
+}
+
+.live__name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.live__name .h2 {
+  margin: 0;
+}
+
+.live__swap {
+  flex: none;
+  height: 28px;
+  min-width: 36px;
+  padding: 0 8px;
+}
+
+.picker__section {
+  margin: 8px 0 4px;
 }
 
 .demo-btn {

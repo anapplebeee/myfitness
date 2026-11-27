@@ -12,6 +12,8 @@ import { EXERCISES, MUSCLES, exerciseName } from '../content/exercises';
 import { DEMO_ATTRIBUTION, demoImage } from '../content/demo';
 import { demoFrames } from '../content/demo';
 import { lastExerciseSets } from '../domain/metrics';
+import { EPLEY_FORMULA_TEXT } from '../domain/personal-record';
+import { volumeEligible } from '../domain/tracking';
 import { formatLoad } from '../domain/units';
 import { useBackLayer } from '../composables/useBackLayer';
 
@@ -81,6 +83,12 @@ const best = computed(() => {
   if (top.durationSeconds !== null) return `${top.durationSeconds} 秒`;
   return null;
 });
+
+/** 负重且可计算外部容量的动作展示 e1RM 公式。 */
+const showsEpley = computed(() => {
+  const d = def.value;
+  return Boolean(d && d.mode === 'load_reps' && volumeEligible(d.load));
+});
 </script>
 
 <template>
@@ -117,6 +125,8 @@ const best = computed(() => {
           这个动作没有内置要领。通用原则：全程控制、不借力、动作幅度完整；有疼痛就停。
         </p>
       </div>
+
+      <p v-if="showsEpley" class="tiny demo__formula">{{ EPLEY_FORMULA_TEXT }}</p>
 
       <p class="tiny demo__credit">{{ DEMO_ATTRIBUTION }}</p>
 
@@ -183,6 +193,12 @@ const best = computed(() => {
 
 .demo__nocue {
   margin-top: 8px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.demo__formula {
+  margin-top: 14px;
   color: var(--text-2);
   line-height: 1.55;
 }

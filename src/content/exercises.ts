@@ -241,3 +241,41 @@ export const TEMPLATE_BY_ID = new Map(TEMPLATES.map((t) => [t.id, t]));
 
 
 
+
+/**
+ * 训练现场「换」：最多给出 limit 个同肌群、同跟踪模式的替代动作。
+ *
+ * 优先用动作自带的 alternatives（仍须同肌群同模式，且出现在可见库里），
+ * 不足再从 EXERCISES 里按原顺序补齐。不建议本场已有的动作，也不用被去重的影子 id。
+ */
+export function suggestedAlternatives(
+  exerciseId: string,
+  excludeIds: Iterable<string> = [],
+  limit = 3,
+): Exercise[] {
+  if (limit <= 0) return [];
+  const current = EXERCISE_BY_ID.get(exerciseId);
+  if (!current) return [];
+  const excluded = new Set(excludeIds);
+  excluded.add(exerciseId);
+  const visible = new Map(EXERCISES.map((e) => [e.id, e] as const));
+  const matches = (e: Exercise): boolean =>
+    e.group === current.group && e.mode === current.mode && !excluded.has(e.id);
+
+  const out: Exercise[] = [];
+  const seen = new Set<string>();
+  for (const id of current.alternatives ?? []) {
+    const candidate = visible.get(id);
+    if (!candidate || !matches(candidate) || seen.has(candidate.id)) continue;
+    out.push(candidate);
+    seen.add(candidate.id);
+    if (out.length >= limit) return out;
+  }
+  for (const candidate of EXERCISES) {
+    if (!matches(candidate) || seen.has(candidate.id)) continue;
+    out.push(candidate);
+    seen.add(candidate.id);
+    if (out.length >= limit) return out;
+  }
+  return out;
+}

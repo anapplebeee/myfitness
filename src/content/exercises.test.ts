@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXERCISE_BY_ID, EXERCISES } from './exercises';
+import { EXERCISE_BY_ID, EXERCISES, suggestedAlternatives } from './exercises';
 
 /**
  * 动作库的完整性约束。
@@ -36,6 +36,43 @@ describe('动作库', () => {
     for (const s of shadowed) {
       const shown = EXERCISES.find((x) => x.name === s.name);
       expect(shown).toBeTruthy();
+    }
+  });
+});
+
+
+describe('suggestedAlternatives', () => {
+  it('优先给出同肌群同模式的 alternatives，最多 3 个', () => {
+    const ids = suggestedAlternatives('bb-squat', [], 3).map((e) => e.id);
+    expect(ids[0]).toBe('goblet-squat');
+    expect(ids[1]).toBe('leg-press');
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    for (const ex of suggestedAlternatives('bb-squat')) {
+      expect(ex.group).toBe('legs');
+      expect(ex.mode).toBe('load_reps');
+    }
+  });
+
+  it('排除跟踪模式不同的 alternatives（卧推不推荐俯卧撑）', () => {
+    const ids = suggestedAlternatives('bb-bench').map((e) => e.id);
+    expect(ids).toContain('db-bench');
+    expect(ids).not.toContain('pushup');
+    expect(ids).toHaveLength(3);
+  });
+
+  it('不建议本场已有的动作，也不包含自身', () => {
+    const ids = suggestedAlternatives('bb-squat', ['goblet-squat', 'leg-press']).map((e) => e.id);
+    expect(ids).not.toContain('bb-squat');
+    expect(ids).not.toContain('goblet-squat');
+    expect(ids).not.toContain('leg-press');
+    expect(ids.length).toBeGreaterThan(0);
+  });
+
+  it('只从可见动作库取条目，不用被去重的影子 id', () => {
+    const all = suggestedAlternatives('bb-squat', [], 20);
+    for (const ex of all) {
+      expect(EXERCISES.some((e) => e.id === ex.id)).toBe(true);
     }
   });
 });

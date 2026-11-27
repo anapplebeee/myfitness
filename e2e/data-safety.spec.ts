@@ -50,10 +50,11 @@ test('双存储写失败时录组不报成功，输入保留并可重试', async
   await page.locator('.set:not(.set--warmup) .set__check').first().click();
   await expect(page.locator('.save-error')).toContainText('保存失败');
   await expect(page.locator('.set:not(.set--warmup) .set__input').first()).toHaveValue('100');
-  await expect(page.locator('.toast', { hasText: '已保存本组' })).toHaveCount(0);
+  const savedToast = page.locator('.toast', { hasText: /已保存本组|新的最大负荷|同负荷新纪录|估算 1RM 新高/ });
+  await expect(savedToast).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __restorePersistence: () => void }).__restorePersistence());
   await page.locator('.set:not(.set--warmup) .set__check').first().click();
-  await expect(page.locator('.toast', { hasText: '已保存本组' })).toBeVisible();
+  await expect(savedToast).toBeVisible();
   const stored = await idbState(page);
   const sessions = stored?.sessions as {
     status: string;
