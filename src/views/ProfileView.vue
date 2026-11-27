@@ -433,7 +433,7 @@ function clearNutrition(): void {
             <strong>{{ goal ? goal.toFixed(1) : '—' }} kg</strong>
           </div>
         </div>
-        <Sparkline :points="points" :height="64" tone="lime" />
+        <Sparkline :points="points" :height="64" tone="progress" />
       </section>
 
       <section class="card bodydata">
@@ -637,7 +637,7 @@ function clearNutrition(): void {
         <div class="divider" />
         <div class="row between">
           <span class="small">本地保存</span>
-          <span class="chip chip--lime chip--sm">已启用</span>
+          <span class="chip chip--success chip--sm">已启用</span>
         </div>
         <button class="btn btn--primary btn--block" style="margin-top: 14px" @click="openData()">
           导出、导入与备份
@@ -817,7 +817,7 @@ function clearNutrition(): void {
         <div v-for="p in packInfo" :key="p.packageId" class="lic">
           <div class="lic__row">
             <span class="h3">{{ p.title }}</span>
-            <span class="chip chip--lime chip--sm">{{ p.license.id }}</span>
+            <span class="chip chip--action chip--sm">{{ p.license.id }}</span>
           </div>
           <p class="tiny">{{ p.exercises.length }} 个动作 · v{{ p.version }} · {{ p.license.url }}</p>
           <p class="tiny lic__note">{{ p.license.attribution }}</p>
@@ -866,7 +866,7 @@ function clearNutrition(): void {
             <input v-model="weightInput" class="input input--lg" inputmode="decimal" placeholder="78.4" />
             <p class="tiny">单位 kg，同一天再次记录会覆盖当天数值。</p>
           </div>
-          <button class="btn btn--lime btn--block btn--lg" style="margin-top: 16px" @click="saveWeight">保存</button>
+          <button class="btn btn--action btn--block btn--lg" style="margin-top: 16px" @click="saveWeight">保存</button>
         </div>
       </div>
     </Transition>
@@ -918,7 +918,7 @@ function clearNutrition(): void {
  * 没设目标体重时用中性灰：App 不知道你在增肌还是减脂。
  */
 .weight__delta.tone-good {
-  color: var(--lime);
+  color: var(--success);
 }
 
 .weight__delta.tone-bad {
@@ -1017,7 +1017,7 @@ function clearNutrition(): void {
 
 .bmi__seg--ok {
   flex: 32;
-  background: var(--lime-soft);
+  background: var(--success-soft);
 }
 
 .bmi__seg--warn {
@@ -1218,7 +1218,7 @@ function clearNutrition(): void {
 }
 
 .adaptive--ok {
-  color: var(--lime-ink);
+  color: var(--success-ink);
   font-weight: 500;
 }
 </style>

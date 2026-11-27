@@ -258,7 +258,7 @@ const groups = computed(() => [
                 : '进度按最近 4 周平均每周训练次数计算，不是只看本周。' }}
           </p>
 
-          <button class="btn btn--lime btn--block" style="margin-top: 16px" @click="submit">保存目标</button>
+          <button class="btn btn--action btn--block" style="margin-top: 16px" @click="submit">保存目标</button>
         </div>
       </div>
     </Transition>
@@ -358,7 +358,7 @@ const groups = computed(() => [
 }
 
 .goal__status.is-done {
-  color: var(--lime-ink);
+  color: var(--success-ink);
 }
 
 .goal__status.is-late {
@@ -386,7 +386,7 @@ const groups = computed(() => [
 }
 
 .goal__fill.is-done {
-  background: var(--lime);
+  background: var(--success);
 }
 
 .goal__foot {

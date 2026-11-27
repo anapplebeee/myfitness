@@ -36,7 +36,7 @@ const areaPath = computed(() => {
 });
 
 const stroke = computed(() => {
-  if (props.tone === 'lime') return 'var(--lime)';
+  if (props.tone === 'lime' || props.tone === 'progress') return 'var(--progress)';
   if (props.tone === 'clay') return 'var(--clay)';
   return 'var(--text)';
 });

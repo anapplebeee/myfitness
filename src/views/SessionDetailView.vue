@@ -286,7 +286,7 @@ function lastHint(exerciseId: string): string {
       -->
       <button
         v-if="!isDeleted && session.status === 'completed'"
-        class="btn btn--lime btn--sm"
+        class="btn btn--action btn--sm"
         :disabled="sharing"
         @click="doShare"
       >
@@ -302,7 +302,7 @@ function lastHint(exerciseId: string): string {
       >
         我确实练过
       </button>
-      <button v-if="isDeleted" class="btn btn--lime btn--sm" @click="doRestore">恢复</button>
+      <button v-if="isDeleted" class="btn btn--action btn--sm" @click="doRestore">恢复</button>
       <button v-else class="btn btn--danger btn--sm" @click="confirmDelete = true">删除</button>
     </div>
 
@@ -332,7 +332,7 @@ function lastHint(exerciseId: string): string {
             </span>
             <span v-if="set.kind === 'warmup'" class="chip chip--sm">热身</span>
             <span v-if="set.editedAt" class="chip chip--sm">已更正</span>
-            <span v-else-if="set.kind !== 'warmup'" class="chip chip--lime chip--sm">完成</span>
+            <span v-else-if="set.kind !== 'warmup'" class="chip chip--success chip--sm">完成</span>
           </template>
           <span v-else-if="set.status === 'skipped'" class="set__muted">跳过</span>
           <span v-else class="set__muted">未录入</span>
@@ -379,7 +379,7 @@ function lastHint(exerciseId: string): string {
           <p class="tiny" style="margin-top: 10px">
             移到其他周会同时解除与计划项目的关联，需要重新选择匹配项；受影响的两周会重算。
           </p>
-          <button class="btn btn--lime btn--block btn--lg" style="margin-top: 16px" @click="saveDate">保存日期</button>
+          <button class="btn btn--action btn--block btn--lg" style="margin-top: 16px" @click="saveDate">保存日期</button>
         </div>
       </div>
     </Transition>
@@ -405,7 +405,7 @@ function lastHint(exerciseId: string): string {
               <input v-model="editReps" class="input input--lg" inputmode="numeric" />
             </div>
           </div>
-          <button class="btn btn--lime btn--block btn--lg" style="margin-top: 16px" @click="saveEdit">保存更正</button>
+          <button class="btn btn--action btn--block btn--lg" style="margin-top: 16px" @click="saveEdit">保存更正</button>
         </div>
       </div>
     </Transition>
@@ -436,7 +436,7 @@ function lastHint(exerciseId: string): string {
                 <span class="h3">{{ o.title }}</span>
                 <span class="tiny">{{ shortDate(o.scheduledDate) }}</span>
               </span>
-              <span v-if="session.occurrenceId === o.id" class="chip chip--lime chip--sm">当前</span>
+              <span v-if="session.occurrenceId === o.id" class="chip chip--success chip--sm">当前</span>
             </button>
             <p v-if="!creditOptions.length" class="empty">本周没有可匹配的计划项。</p>
           </div>
@@ -571,7 +571,7 @@ function lastHint(exerciseId: string): string {
 }
 
 /* 热身组不计入容量，视觉上要与工作组区分 */
-.set--completed:has(.chip:not(.chip--lime)) {
+.set--completed:has(.chip:not(.chip--success)) {
   background: rgba(var(--ink-rgb), 0.045);
 }
 

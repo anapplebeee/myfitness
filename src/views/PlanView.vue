@@ -238,7 +238,7 @@ const stateLabel: Record<DayCell['primary'], string> = {
 };
 
 const tone: Record<WeekResult['status'], string> = {
-  achieved: 'chip--lime',
+  achieved: 'chip--success',
   notAchieved: 'chip--clay',
   ongoing: 'chip--sky',
   paused: '',
@@ -249,7 +249,7 @@ const tone: Record<WeekResult['status'], string> = {
 function occurrenceState(o: PlannedOccurrence): { text: string; cls: string } {
   if (o.disposition === 'excused') return { text: '豁免', cls: 'chip--sky' };
   if (o.disposition === 'cancelled') return { text: '已取消', cls: '' };
-  if (isSatisfied(o)) return { text: '已完成', cls: 'chip--lime' };
+  if (isSatisfied(o)) return { text: '已完成', cls: 'chip--success' };
   if (o.scheduledDate < today) return { text: '未完成', cls: 'chip--clay' };
   if (o.originalDate !== o.scheduledDate) return { text: `顺延至 ${shortDate(o.scheduledDate)}`, cls: '' };
   return { text: shortDate(o.scheduledDate), cls: '' };
@@ -553,7 +553,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
             <label class="tiny">原因（会写入调整记录）</label>
             <input v-model="targetReason" class="input" placeholder="如：这周出差，先保 2 次" />
           </div>
-          <button class="btn btn--lime btn--block btn--lg" style="margin-top: 16px" @click="saveTarget">保存目标</button>
+          <button class="btn btn--action btn--block btn--lg" style="margin-top: 16px" @click="saveTarget">保存目标</button>
         </div>
       </div>
     </Transition>
@@ -570,7 +570,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
             <button class="icon-btn" aria-label="关闭" @click="dayDetail = null">✕</button>
           </div>
           <div class="row gap-6 wrap">
-            <span class="chip chip--sm" :class="stateTone[dayDetail.primary] === 'is-done' ? 'chip--lime' : ''">
+            <span class="chip chip--sm" :class="stateTone[dayDetail.primary] === 'is-done' ? 'chip--success' : ''">
               {{ stateLabel[dayDetail.primary] }}
             </span>
             <span v-if="dayDetail.missedNote" class="chip chip--sm chip--clay">{{ dayDetail.missedNote }}</span>
@@ -783,7 +783,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 .day.is-done {
   background: var(--surface-ink);
   border-color: transparent;
-  color: var(--lime);
+  color: var(--success);
 }
 
 .day.is-done .day__label {
@@ -792,11 +792,11 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 
 .day.is-done .day__badge {
   background: rgba(201, 245, 63, 0.18);
-  color: var(--lime);
+  color: var(--success);
 }
 
 .day.is-live {
-  background: var(--lime);
+  background: var(--action);
   border-color: transparent;
 }
 

@@ -48,7 +48,7 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
           <span v-if="report.inProgress" class="wr__live">· 进行中</span>
         </p>
       </div>
-      <span v-if="report.prCount > 0" class="chip chip--lime chip--sm">
+      <span v-if="report.prCount > 0" class="chip chip--success chip--sm">
         {{ report.prCount }} 项新纪录
       </span>
     </div>
@@ -131,7 +131,7 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
 }
 
 .wr__delta.is-up {
-  color: var(--lime-ink);
+  color: var(--success-ink);
 }
 
 .wr__delta.is-down {
@@ -160,7 +160,7 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
   color: var(--text-2);
 }
 .wr__live {
-  color: var(--lime-ink);
+  color: var(--action-ink);
 }
 </style>
 

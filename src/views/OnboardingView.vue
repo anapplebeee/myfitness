@@ -108,7 +108,7 @@ function finish(): void {
             导出或清空时会一并处理。
           </p>
         </div>
-        <button class="btn btn--lime btn--block btn--lg" @click="step = 1">知道了，下一步</button>
+        <button class="btn btn--action btn--block btn--lg" @click="step = 1">知道了，下一步</button>
       </template>
 
       <template v-else-if="step === 1">
@@ -159,7 +159,7 @@ function finish(): void {
 
         <div class="row gap-10" style="margin-top: 16px">
           <button class="btn btn--ghost btn--block" @click="step = 0">上一步</button>
-          <button class="btn btn--lime btn--block" @click="step = 2">下一步</button>
+          <button class="btn btn--action btn--block" @click="step = 2">下一步</button>
         </div>
       </template>
 
@@ -183,7 +183,7 @@ function finish(): void {
 
         <div class="row gap-10" style="margin-top: 16px">
           <button class="btn btn--ghost btn--block" @click="step = 1">上一步</button>
-          <button class="btn btn--lime btn--block" @click="finish">开始使用</button>
+          <button class="btn btn--action btn--block" @click="finish">开始使用</button>
         </div>
       </template>
     </div>

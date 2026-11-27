@@ -101,7 +101,7 @@ const max = computed(() => rows.value[0]?.sets ?? 0);
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--lime);
+  background: var(--progress);
 }
 
 .mb__num {

@@ -448,7 +448,7 @@ useTabSwipe({
         <p class="label">错误信息</p>
         <p class="tiny">{{ crashMessage }}</p>
       </div>
-      <button class="btn btn--lime btn--block btn--lg" @click="recoverFromCrash">回到今日</button>
+      <button class="btn btn--action btn--block btn--lg" @click="recoverFromCrash">回到今日</button>
       <button class="btn btn--ghost btn--block" style="margin-top: 10px" @click="go('data')">
         打开数据与备份
       </button>
@@ -480,7 +480,7 @@ useTabSwipe({
             示例数据
           </span>
           <!-- 本地存储：点开数据页，导出 / 备份 / 导入都在那里 -->
-          <button class="chip chip--lime chip--sm chip--tap" type="button" aria-label="打开数据与备份" @click="go('data')">
+          <button class="chip chip--action chip--sm chip--tap" type="button" aria-label="打开数据与备份" @click="go('data')">
             <span class="dot" />
             本地存储
           </button>

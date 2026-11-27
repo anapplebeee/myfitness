@@ -4,6 +4,11 @@
 
 ## [未发布]
 
+### 优化（2026-11-27 语义色）
+- 从品牌色 `--lime` 拆出 `--action` / `--success` / `--progress`（及 soft/ink 配套）。默认仍指向酸橙，观感不变，但主按钮、已完成、进度环各用各的角色
+- 新增 `.btn--action`、`.chip--success`、`.chip--action`；旧的 `.btn--lime` / `.chip--lime` 保留为别名，避免漏改
+- `--lime` 只留给品牌点缀（Logo、引导页标记、选区高亮）
+
 ### 优化（2026-11-27 拆分应用状态）
 - 把原来约 1300 行的 `appStore.ts` 按领域拆成 `runtime.ts`（状态与落盘）、`sessionSlice.ts`、`foodSlice.ts`、`planSlice.ts`、`transferSlice.ts`
 - `appStore.ts` 仍作为门面导出原来的 `store` / `derived`，现有调用方不用改导入路径

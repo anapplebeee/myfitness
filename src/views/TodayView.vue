@@ -401,26 +401,26 @@ function goFood(): void {
       <div class="hero__actions">
         <button
           v-if="todayInfo.state === 'partial'"
-          class="btn btn--lime btn--lg"
+          class="btn btn--action btn--lg"
           @click="continueSession"
         >
           继续这场
         </button>
         <button
           v-else-if="todayInfo.state === 'done'"
-          class="btn btn--lime btn--lg"
+          class="btn btn--action btn--lg"
           @click="startWorkout"
         >
           查看这次训练
         </button>
         <button
           v-else-if="todayInfo.state === 'moved'"
-          class="btn btn--lime btn--lg"
+          class="btn btn--action btn--lg"
           @click="emit('navigate', { to: 'plan', from: 'today' })"
         >
           看本周安排
         </button>
-        <button v-else class="btn btn--lime btn--lg" @click="startWorkout">
+        <button v-else class="btn btn--action btn--lg" @click="startWorkout">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10" />
           </svg>
@@ -456,7 +456,7 @@ function goFood(): void {
           <p class="tiny week__narr">{{ adjustedHint }}</p>
         </div>
         <div class="week__badges">
-          <span class="chip chip--sm" :class="weekStatus === 'achieved' ? 'chip--lime' : weekStatus === 'notAchieved' ? 'chip--clay' : ''">
+          <span class="chip chip--sm" :class="weekStatus === 'achieved' ? 'chip--success' : weekStatus === 'notAchieved' ? 'chip--clay' : ''">
             {{ weekStatusText }}
           </span>
           <span class="chip chip--sm">{{ weekPct }}%</span>
@@ -581,7 +581,7 @@ function goFood(): void {
         <button class="btn btn--ghost btn--block" @click="emit('navigate', { to: 'food', from: 'today' })">
           记饮食
         </button>
-        <button class="btn btn--lime btn--block" @click="startWorkout">开始训练</button>
+        <button class="btn btn--action btn--block" @click="startWorkout">开始训练</button>
       </div>
     </section>
 
@@ -644,7 +644,7 @@ function goFood(): void {
             <span class="h3">{{ s.title }}</span>
             <span class="tiny">{{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), 'kg') }} 容量</span>
           </span>
-          <span class="chip chip--lime chip--sm">完成</span>
+          <span class="chip chip--success chip--sm">完成</span>
         </button>
         <p v-if="!recent.length" class="empty">还没有训练记录，从上面的「开始训练」开始。</p>
       </div>
@@ -788,7 +788,7 @@ function goFood(): void {
   padding: 11px 14px;
   border-radius: 14px;
   background: rgba(201, 245, 63, 0.12);
-  color: var(--lime);
+  color: var(--action);
   font-size: 13px;
   font-weight: 500;
 }
@@ -817,7 +817,7 @@ function goFood(): void {
 
 .hero__chip {
   background: rgba(201, 245, 63, 0.16);
-  color: var(--lime);
+  color: var(--action);
 }
 
 .hero__plan-title {
@@ -863,7 +863,7 @@ function goFood(): void {
   margin-top: 20px;
 }
 
-.hero__actions .btn--lime {
+.hero__actions .btn--action {
   flex: 1;
 }
 
@@ -909,7 +909,7 @@ function goFood(): void {
 
 .week__day.is-done {
   background: var(--surface-ink);
-  color: var(--lime);
+  color: var(--success);
 }
 
 .week__day.is-today {
@@ -941,7 +941,7 @@ function goFood(): void {
 }
 
 .week__day.is-done .week__dot {
-  background: var(--lime);
+  background: var(--success);
 }
 
 .quick__card {
@@ -952,7 +952,7 @@ function goFood(): void {
 }
 
 .down {
-  color: var(--lime-ink);
+  color: var(--success-ink);
 }
 
 .up {

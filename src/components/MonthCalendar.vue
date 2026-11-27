@@ -132,22 +132,22 @@ function dayNum(date: string): number {
 .mcal__cell.is-done {
   background: var(--surface-ink);
   border-color: transparent;
-  color: var(--lime);
+  color: var(--success);
 }
 
 .mcal__cell.is-done .mcal__dot {
-  background: var(--lime);
+  background: var(--success);
 }
 
 /* 进行中 */
 .mcal__cell.is-live {
-  background: var(--lime);
+  background: var(--action);
   border-color: transparent;
   color: var(--on-lime);
 }
 
 .mcal__cell.is-live .mcal__dot {
-  background: var(--lime-ink);
+  background: var(--action-ink);
 }
 
 /* 待训练 */

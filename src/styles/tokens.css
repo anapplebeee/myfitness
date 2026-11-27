@@ -129,6 +129,26 @@
   --shadow-float: 0 10px 24px -8px rgba(17, 20, 17, 0.24), 0 30px 60px -30px rgba(17, 20, 17, 0.4);
   --shadow-lime: 0 10px 24px -12px rgba(150, 196, 20, 0.9);
 
+  /*
+   * 语义色角色。取值目前都指向品牌酸橙，所以观感不变；
+   * 把"行动 / 成功 / 进度"从 --lime 拆开后，以后改一种语义不会误伤另外两种。
+   *   --action    主按钮、可点强调、选中态
+   *   --success   已完成、已达标、已保存
+   *   --progress  进度环、进度条、趋势
+   * --lime 继续只表示品牌色（Logo、引导页点缀）。
+   */
+  --action: var(--lime);
+  --action-soft: var(--lime-soft);
+  --action-ink: var(--lime-ink);
+  --on-action: var(--on-lime);
+  --success: var(--lime);
+  --success-soft: var(--lime-soft);
+  --success-ink: var(--lime-ink);
+  --progress: var(--lime);
+  --progress-soft: var(--lime-soft);
+  --progress-ink: var(--lime-ink);
+  --shadow-action: var(--shadow-lime);
+
   --font: "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", system-ui,
     -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;

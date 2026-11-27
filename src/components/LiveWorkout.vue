@@ -115,7 +115,7 @@ const saveState = computed(() => {
   const t = new Date(store.savedAt.value);
   const hh = String(t.getHours()).padStart(2, '0');
   const mm = String(t.getMinutes()).padStart(2, '0');
-  return { text: `已保存 ${hh}:${mm}`, cls: 'chip--lime' };
+  return { text: `已保存 ${hh}:${mm}`, cls: 'chip--success' };
 });
 
 /** 已完成 / 跳过 / 未记录：只数工作组，热身组单独用行标记，不混进完成度。 */
@@ -715,7 +715,7 @@ const progress = computed(() => {
         </div>
         <div class="row gap-6">
           <button class="btn btn--ghost btn--sm rest__btn" @click="rest.add(30); syncRestPersist(); armRestNotification(rest.endsAtMs())">+30s</button>
-<button class="btn btn--lime btn--sm" @click="rest.stop(); syncRestPersist(); disarmRestNotification()">跳过</button>
+<button class="btn btn--action btn--sm" @click="rest.stop(); syncRestPersist(); disarmRestNotification()">跳过</button>
         </div>
       </div>
     </Transition>
@@ -746,7 +746,7 @@ const progress = computed(() => {
       >
         {{ exerciseName(ex.exerciseId) }}
       </button>
-      <button class="chip chip--lime" @click="showPicker = true">
+      <button class="chip chip--action" @click="showPicker = true">
         {{ session.exercises.length ? '换动作' : '加动作' }}
       </button>
     </div>
@@ -1100,7 +1100,7 @@ const progress = computed(() => {
 
           <div class="row gap-10" style="margin-top: 18px">
             <button class="btn btn--ghost btn--block" @click="finishing = false">继续练</button>
-            <button class="btn btn--lime btn--block" :disabled="saving" @click="confirmFinish">确认结束</button>
+            <button class="btn btn--action btn--block" :disabled="saving" @click="confirmFinish">确认结束</button>
           </div>
         </div>
       </div>
@@ -1172,7 +1172,7 @@ const progress = computed(() => {
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--lime);
+  color: var(--progress);
   line-height: 1.05;
 }
 
@@ -1294,7 +1294,7 @@ const progress = computed(() => {
 
 /* 正在做的组：荧光条描边，一眼找到下一步 */
 .set.is-current {
-  box-shadow: inset 0 0 0 1.5px var(--lime), inset 4px 0 0 var(--lime);
+  box-shadow: inset 0 0 0 1.5px var(--action), inset 4px 0 0 var(--action);
 }
 
 .set--skipped {
@@ -1418,8 +1418,8 @@ const progress = computed(() => {
 
 /* 已完成的组整行染绿（对齐标杆产品的"扫一眼就知道进度"） */
 .set--completed .set__check {
-  background: var(--lime);
-  border-color: var(--lime);
+  background: var(--success);
+  border-color: var(--success);
   color: var(--on-lime);
 }
 
@@ -1690,7 +1690,7 @@ const progress = computed(() => {
 }
 
 .cmp__delta.up {
-  color: var(--lime-ink);
+  color: var(--success-ink);
 }
 
 .cmp__delta.down {
@@ -1702,7 +1702,7 @@ const progress = computed(() => {
   color: var(--text-2);
 }
 .live__plates {
-  color: var(--lime-ink);
+  color: var(--action-ink);
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }

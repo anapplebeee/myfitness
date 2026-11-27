@@ -218,7 +218,7 @@ function doMissed(action: 'makeup' | 'extra'): void {
 
 function dayChip(dayId: string): { text: string; cls: string } | null {
   const info = store.planStateForDay(dayId);
-  if (info.status === 'done') return { text: '已完成', cls: 'chip--lime' };
+  if (info.status === 'done') return { text: '已完成', cls: 'chip--success' };
   if (info.status === 'moved') return { text: `顺延至 ${shortDate(info.movedTo ?? '')}`, cls: '' };
   // 今天 = 可执行、要去点它，用主色；已豁免 = 本周不做了，用中性灰。
     // 两者原来都用 chip--sky，颜色一样语义相反，用户分不出哪个该动。
@@ -426,7 +426,7 @@ function loadMoreHistory(): void {
             {{ todayInfo.credited ? '已计入本周目标' : '未计入周目标，只记次数' }}
           </span>
         </span>
-        <span class="chip chip--lime chip--sm">查看</span>
+        <span class="chip chip--action chip--sm">查看</span>
       </button>
 
       <div v-else-if="todayInfo.state === 'moved'" class="card todaybar todaybar--moved">
@@ -570,7 +570,7 @@ function loadMoreHistory(): void {
           <p class="small" style="margin-top: 8px">
             每场训练会记下动作、组数、重量与时长。之后可以按日期回看，也能看到同一动作的变化。
           </p>
-          <button class="btn btn--lime btn--block" style="margin-top: 16px" @click="mode = 'plan'">
+          <button class="btn btn--action btn--block" style="margin-top: 16px" @click="mode = 'plan'">
             去计划页开始
           </button>
         </div>
@@ -728,7 +728,7 @@ function loadMoreHistory(): void {
             </div>
           </template>
 
-          <button class="btn btn--lime btn--block btn--lg" style="margin-top: 16px" @click="submitBackfill">
+          <button class="btn btn--action btn--block btn--lg" style="margin-top: 16px" @click="submitBackfill">
             保存补录
           </button>
         </div>
@@ -750,7 +750,7 @@ function loadMoreHistory(): void {
             这一项排在那天但没完成。补做会把它顺延到今天，计入本周目标；只加练不改计划。
           </p>
           <div class="stack gap-8" style="margin-top: 14px">
-            <button class="btn btn--lime btn--block btn--lg" @click="doMissed('makeup')">
+            <button class="btn btn--action btn--block btn--lg" @click="doMissed('makeup')">
               补做这一项（顺延到今天）
             </button>
             <button class="btn btn--ghost btn--block" @click="doMissed('extra')">
@@ -812,7 +812,7 @@ function loadMoreHistory(): void {
   display: grid;
   place-items: center;
   background: var(--surface-ink);
-  color: var(--lime);
+  color: var(--action);
   font-size: 14px;
   font-weight: 700;
   flex: none;
@@ -880,7 +880,7 @@ function loadMoreHistory(): void {
   height: 34px;
   border-radius: 12px;
   background: var(--surface-ink);
-  color: var(--lime);
+  color: var(--action);
   display: grid;
   place-items: center;
   font-size: 13px;

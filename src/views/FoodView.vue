@@ -467,7 +467,7 @@ function removeEntry(id: string): void {
             </div>
           </div>
           <div class="meal__actions">
-            <span v-if="slotEntries(slot.id).length" class="chip chip--sm chip--lime">✓ 已完成</span>
+            <span v-if="slotEntries(slot.id).length" class="chip chip--sm chip--success">✓ 已完成</span>
             <button v-else-if="slotPlan(slot.id)" class="btn btn--ghost btn--sm" @click="completeByPlan(slot.id)">
               按计划完成
             </button>
@@ -649,7 +649,7 @@ function removeEntry(id: string): void {
             </div>
             <div class="row gap-10" style="margin-top: 18px">
               <button class="btn btn--ghost btn--block" @click="selected = null">返回</button>
-              <button class="btn btn--lime btn--block" @click="addFromFood">记录</button>
+              <button class="btn btn--action btn--block" @click="addFromFood">记录</button>
             </div>
           </template>
         </div>
@@ -1044,11 +1044,11 @@ function removeEntry(id: string): void {
 
 .fcal__cell.is-on {
   background: var(--ink);
-  color: var(--lime, #c9f24d);
+  color: var(--action, #c9f24d);
 }
 
 .fcal__cell.is-on .fcal__dot {
-  background: var(--lime, #c9f24d);
+  background: var(--action, #c9f24d);
 }
 
 .fcal__cell.is-future {

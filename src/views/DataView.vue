@@ -136,7 +136,7 @@ const totalRecords = computed(() => {
         生成一个 JSON 文件，包含训练、饮食、体重、计划与自建模板。密钥与设备偏好不会被导出。
       </p>
       <div class="row gap-8" style="margin-top: 14px">
-        <button class="btn btn--lime btn--block" @click="download">下载备份文件</button>
+        <button class="btn btn--action btn--block" @click="download">下载备份文件</button>
         <button class="btn btn--ghost btn--sm" @click="copyExport">复制</button>
       </div>
     </section>
@@ -209,7 +209,7 @@ const totalRecords = computed(() => {
           </label>
 
           <button
-            class="btn btn--lime btn--block"
+            class="btn btn--action btn--block"
             style="margin-top: 14px"
             :disabled="mode === 'replace' && !confirmReplace"
             @click="doImport"

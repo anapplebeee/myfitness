@@ -197,7 +197,7 @@ function groupOf(id: string): string {
         教练会用你实际完成的组做比较：同一个动作这次比上次重了多少、多了几次。
         没有记录之前，这里的任何数字都没有意义，所以先不显示。
       </p>
-      <button class="btn btn--lime btn--block" style="margin-top: 16px" @click="emit('navigate', { to: 'today', from: 'coach' })">
+      <button class="btn btn--action btn--block" style="margin-top: 16px" @click="emit('navigate', { to: 'today', from: 'coach' })">
         去记第一组
       </button>
     </section>
@@ -410,7 +410,7 @@ function groupOf(id: string): string {
 }
 
 .coach__unit .seg__item.is-on {
-  background: var(--lime);
+  background: var(--action);
   color: var(--on-lime);
 }
 
@@ -467,7 +467,7 @@ function groupOf(id: string): string {
 }
 
 .lift__change.is-up {
-  color: var(--lime-ink);
+  color: var(--success-ink);
 }
 
 .lift__change.is-down {

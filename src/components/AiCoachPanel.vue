@@ -258,7 +258,7 @@ onBeforeUnmount(() => controller?.abort());
       <p class="tiny ai__note">
         Key 只存在这台设备，不会同步、不会导出。你可以随时清除。
       </p>
-      <button class="btn btn--lime btn--block" style="margin-top: 10px" @click="openConfig">
+      <button class="btn btn--action btn--block" style="margin-top: 10px" @click="openConfig">
         配置模型
       </button>
     </div>
@@ -277,7 +277,7 @@ onBeforeUnmount(() => controller?.abort());
       />
 
       <div class="row gap-8" style="margin-top: 10px">
-        <button v-if="!busy" class="btn btn--lime btn--sm" :disabled="!question.trim()" @click="ask">
+        <button v-if="!busy" class="btn btn--action btn--sm" :disabled="!question.trim()" @click="ask">
           问教练
         </button>
         <button v-else class="btn btn--ghost btn--sm" @click="cancelAsk">取消</button>
@@ -362,7 +362,7 @@ onBeforeUnmount(() => controller?.abort());
         </p>
 
         <button
-          class="btn btn--lime btn--block"
+          class="btn btn--action btn--block"
           style="margin-top: 10px"
           :disabled="!canAdoptNow"
           @click="adopt"
@@ -419,11 +419,11 @@ onBeforeUnmount(() => controller?.abort());
             </p>
             <div class="row gap-8" style="margin-top: 10px">
               <button class="btn btn--ghost btn--sm" @click="confirmingEgress = false">取消</button>
-              <button class="btn btn--lime btn--sm" @click="confirmAndSave">确认并保存</button>
+              <button class="btn btn--action btn--sm" @click="confirmAndSave">确认并保存</button>
             </div>
           </div>
 
-          <button v-else class="btn btn--lime btn--block" style="margin-top: 16px" @click="confirmAndSave">
+          <button v-else class="btn btn--action btn--block" style="margin-top: 16px" @click="confirmAndSave">
             保存配置
           </button>
 

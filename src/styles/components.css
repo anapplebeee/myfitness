@@ -241,9 +241,10 @@
   border-color: transparent;
 }
 
+.card--action,
 .card--lime {
-  background: var(--lime);
-  color: var(--on-lime);
+  background: var(--action);
+  color: var(--on-action);
   border-color: transparent;
 }
 
@@ -294,7 +295,7 @@
 
 .btn--primary {
   background: var(--surface-ink);
-  color: var(--lime);
+  color: var(--action);
   box-shadow: var(--shadow-card);
 }
 
@@ -310,18 +311,19 @@
  * 深色下改成酸橙底 + 墨字，按钮边界立刻可辨。
  */
 [data-theme='dark'] .btn--primary {
-  background: var(--lime);
-  color: var(--on-lime);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 [data-theme='dark'] .btn--primary:hover {
   background: #d6f96b;
 }
 
+.btn--action,
 .btn--lime {
-  background: var(--lime);
-  color: var(--on-lime);
-  box-shadow: var(--shadow-lime);
+  background: var(--action);
+  color: var(--on-action);
+  box-shadow: var(--shadow-action);
 }
 
 .btn--ghost {
@@ -423,12 +425,18 @@
 
 .chip--on {
   background: var(--surface-ink);
-  color: var(--lime);
+  color: var(--action);
 }
 
+.chip--success,
 .chip--lime {
-  background: var(--lime-soft);
-  color: var(--lime-ink);
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.chip--action {
+  background: var(--action-soft);
+  color: var(--action-ink);
 }
 
 .chip--clay {
@@ -532,8 +540,8 @@
 }
 
 .tabbar__item.is-active {
-  background: var(--lime);
-  color: var(--on-lime);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 .tabbar__label {
@@ -616,7 +624,7 @@
 }
 
 .card--ink .bar__fill {
-  background: var(--lime);
+  background: var(--progress);
 }
 
 /*
@@ -647,7 +655,7 @@
   place-items: center;
   background:
     radial-gradient(closest-side, var(--surface-ink) 78%, transparent 79% 100%),
-    conic-gradient(var(--lime) calc(var(--pct) * 1%), rgba(var(--inv-rgb), 0.14) 0);
+    conic-gradient(var(--progress) calc(var(--pct) * 1%), rgba(var(--inv-rgb), 0.14) 0);
   transition: --pct 0.6s var(--ease-out);
 }
 
@@ -838,7 +846,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--lime);
+  background: var(--action);
   box-shadow: 0 0 0 3px rgba(201, 245, 63, 0.24);
 }
 

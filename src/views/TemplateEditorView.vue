@@ -193,7 +193,7 @@ const filteredGroups = computed(() => {
         <p class="label label--plain">模板 v{{ draft.version }}</p>
         <p class="h3">{{ draft.title || '未命名模板' }}</p>
       </div>
-      <button class="btn btn--lime btn--sm" :disabled="!changed && !errors.length" @click="save">保存</button>
+      <button class="btn btn--action btn--sm" :disabled="!changed && !errors.length" @click="save">保存</button>
     </header>
 
     <div v-if="errors.length" class="editor__errors">
@@ -394,7 +394,7 @@ const filteredGroups = computed(() => {
           <div class="divider" />
           <div class="row gap-10">
             <button class="btn btn--ghost btn--block" @click="confirmation = false">再想想</button>
-            <button class="btn btn--lime btn--block" @click="commit">确认保存</button>
+            <button class="btn btn--action btn--block" @click="commit">确认保存</button>
           </div>
         </div>
       </div>

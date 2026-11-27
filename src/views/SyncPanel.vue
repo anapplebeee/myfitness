@@ -309,7 +309,7 @@ async function restoreRemote(id: string): Promise<void> {
     <div class="row gap-8" style="margin-top: 12px">
       <button class="btn btn--ghost btn--sm" :disabled="busy" @click="saveConfig">保存</button>
       <button class="btn btn--ghost btn--sm" :disabled="busy" @click="testConnection">测试连接</button>
-      <button class="btn btn--lime btn--sm" :disabled="busy || !configured" @click="syncNow()">
+      <button class="btn btn--action btn--sm" :disabled="busy || !configured" @click="syncNow()">
         {{ busy ? '同步中…' : '立即同步' }}
       </button>
     </div>
@@ -331,7 +331,7 @@ async function restoreRemote(id: string): Promise<void> {
       </p>
       <div class="row gap-8" style="margin-top: 10px">
         <button class="btn btn--ghost btn--sm" :disabled="busy" @click="keepRemote">保留远端</button>
-        <button class="btn btn--lime btn--sm" :disabled="busy" @click="keepLocal">保留本地</button>
+        <button class="btn btn--action btn--sm" :disabled="busy" @click="keepLocal">保留本地</button>
       </div>
     </div>
 
