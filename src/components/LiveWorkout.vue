@@ -19,6 +19,15 @@ import ExerciseDemo from './ExerciseDemo.vue';
 import { setSummary } from '../domain/tracking';
 import { diffSessions, previousComparableSession, summarizeSession } from '../domain/goals';
 import type { SetRecord, TrackingMode } from '../domain/types';
+import {
+  canToggleSuperset,
+  isInSuperset,
+  nextExerciseIndexAfterSet,
+  restSecondsAfterSet,
+  shouldStartRestAfterSet,
+  supersetHint,
+  supersetLetters,
+} from '../domain/supersets';
 import { setImmersive } from '../composables/useImmersive';
 import { mondayOf } from '../domain/plan';
 import { computeWeek } from '../domain/week';
@@ -330,6 +339,46 @@ function onCustomSaved(exercise: Exercise): void {
   pickExercise(exercise.id);
 }
 
+const letters = computed(() => supersetLetters(session.value?.exercises ?? []));
+const activeInSuperset = computed(() => isInSuperset(session.value?.exercises ?? [], activeExercise.value ?? undefined));
+const canToggleActiveSuperset = computed(() => canToggleSuperset(session.value?.exercises ?? [], activeExIndex.value));
+const pairHint = computed(() => supersetHint(session.value?.exercises ?? [], activeExIndex.value));
+
+function toggleSuperset(): void {
+  const ex = activeExercise.value;
+  if (!ex) return;
+  store.toggleSessionSuperset(props.sessionId, ex.id);
+}
+
+function applyPairRest(set: SetRecord, from: 'complete' | 'skip'): 'rest' | 'advance' | 'none' {
+  const ex = activeExercise.value;
+  const list = session.value?.exercises ?? [];
+  if (!ex) return 'none';
+  const inGroup = isInSuperset(list, ex);
+  const startRest =
+    from === 'complete'
+      ? shouldStartRestAfterSet(list, ex.exerciseId, set.id)
+      : inGroup && shouldStartRestAfterSet(list, ex.exerciseId, set.id);
+  if (startRest) {
+    rest.start(restSecondsAfterSet(list, ex.exerciseId, set.id));
+    void armRestNotification(rest.endsAtMs());
+    syncRestPersist();
+    const next = nextExerciseIndexAfterSet(list, activeExIndex.value);
+    if (next !== activeExIndex.value) activeExIndex.value = next;
+    return 'rest';
+  }
+  if (inGroup && set.kind === 'work') {
+    rest.stop();
+    syncRestPersist();
+    void disarmRestNotification();
+    const next = nextExerciseIndexAfterSet(list, activeExIndex.value);
+    if (next !== activeExIndex.value) activeExIndex.value = next;
+    return 'advance';
+  }
+  return 'none';
+}
+
+
 
 const swapSuggestions = computed(() => {
   const ex = activeExercise.value;
@@ -447,10 +496,9 @@ async function complete(exId: string, set: SetRecord): Promise<void> {
   }
   // 网页/PWA 的休息通知需要一次性授权；第一次记录时顺手申请，不打断流程
   void ensureRestNotifyPermission();
+  let restKind: 'rest' | 'advance' | 'none' = 'none';
   if (ex) {
-    rest.start(ex.restSeconds);
-    void armRestNotification(rest.endsAtMs());
-    syncRestPersist();
+    restKind = applyPairRest(set, 'complete');
     carryForward(ex, set.id);
   }
   const pr = evaluatePersonalRecord({
@@ -462,6 +510,9 @@ async function complete(exId: string, set: SetRecord): Promise<void> {
   if (pr) {
     push(formatPersonalRecordToast(pr, unit.value), 'success');
     navigator.vibrate?.([12]);
+  } else if (restKind === 'advance') {
+    const next = session.value?.exercises[activeExIndex.value];
+    push(next ? `已保存，继续 ${exerciseName(next.exerciseId)}` : '已保存本组', 'success');
   } else {
     push('已保存本组', 'success');
   }
@@ -539,7 +590,15 @@ function addSet(): void {
 function skip(setId: string): void {
   const ex = activeExercise.value;
   if (!ex) return;
+  const set = ex.sets.find((item) => item.id === setId);
   store.skipSet(props.sessionId, ex.exerciseId, setId);
+  if (set) {
+    const kind = applyPairRest(set, 'skip');
+    if (kind === 'advance') {
+      const next = session.value?.exercises[activeExIndex.value];
+      if (next) push(`继续 ${exerciseName(next.exerciseId)}`, 'success');
+    }
+  }
 }
 
 function lastHint(exId: string): string {
@@ -683,7 +742,8 @@ function askDiscard(): void {
 
 function pickExercise(exerciseId: string): void {
   const ex = activeExercise.value;
-  if (!ex) {
+  const swapping = pickerMode.value === 'swap' && Boolean(ex);
+  if (!swapping) {
     const def = lookupExercise(exerciseId);
     // 必须带出可录入的组：空数组会让本动作一个输入框都没有
     const sets = Array.from({ length: 3 }, () => ({
@@ -709,7 +769,10 @@ function pickExercise(exerciseId: string): void {
       incrementGrams: 2500,
       sets,
     });
-  } else {
+    const list = store.findSession(props.sessionId)?.exercises ?? [];
+    const at = list.findIndex((x) => x.exerciseId === exerciseId);
+    if (at >= 0) activeExIndex.value = at;
+  } else if (ex) {
     store.replaceExerciseInSession(props.sessionId, ex.exerciseId, exerciseId);
     // 新动作插在原动作之后，自动切过去，否则用户看到的是已跳过的旧动作
     const list = store.findSession(props.sessionId)?.exercises ?? [];
@@ -717,7 +780,7 @@ function pickExercise(exerciseId: string): void {
     if (at >= 0) activeExIndex.value = at;
   }
   showPicker.value = false;
-  push('已更新本场动作，仅影响本次');
+  push(swapping ? '已更新本场动作，仅影响本次' : '已加入本场，仅影响本次');
 }
 
 const progress = computed(() => {
@@ -770,10 +833,10 @@ const progress = computed(() => {
         :class="{ 'chip--on': i === activeExIndex }"
         @click="activeExIndex = i"
       >
-        {{ exerciseName(ex.exerciseId) }}
+        <template v-if="ex.supersetId && letters.get(ex.supersetId)">{{ letters.get(ex.supersetId) }} </template>{{ exerciseName(ex.exerciseId) }}
       </button>
-      <button class="chip chip--action" @click="openLibraryPicker">
-        {{ session.exercises.length ? '换动作' : '加动作' }}
+      <button class="chip chip--action" data-testid="live-add-exercise" @click="openLibraryPicker">
+        加动作
       </button>
     </div>
 
@@ -787,6 +850,7 @@ const progress = computed(() => {
             <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
           </div>
           <p class="tiny">{{ lastHint(activeExercise.exerciseId) }} · {{ targetHint(activeExercise) }}</p>
+          <p v-if="pairHint" class="tiny" data-testid="superset-hint">{{ pairHint }}</p>
           <!-- 杠铃片：每边挂多少 -->
           <p v-if="plateHint" class="tiny live__plates">
             每边 {{ plateHint.perSide }}
@@ -807,6 +871,16 @@ const progress = computed(() => {
             <button class="seg__item" :class="{ 'is-on': unit === 'kg' }" @click="switchUnit('kg')">kg</button>
             <button class="seg__item" :class="{ 'is-on': unit === 'lb' }" @click="switchUnit('lb')">lb</button>
           </div>
+          <button
+            class="chip chip--sm"
+            type="button"
+            data-testid="superset-toggle"
+            :class="{ 'chip--on': activeInSuperset }"
+            :disabled="!canToggleActiveSuperset"
+            @click="toggleSuperset"
+          >
+            超级组
+          </button>
           <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">
             要领
           </button>

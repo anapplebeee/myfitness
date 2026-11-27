@@ -22,6 +22,8 @@ export interface PlanExercise {
   repMax: number;
   restSeconds: number;
   incrementGrams: number;
+  /** 超级组编号；缺省为独立动作。同一训练日里至少两个动作共享才生效。 */
+  supersetId?: string;
 }
 
 export interface PlanDay {

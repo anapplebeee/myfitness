@@ -15,6 +15,7 @@ import {
   type BackfillInput,
 } from '../domain/amend';
 import { isValidCompletedSession } from '../domain/week';
+import { allocateSupersetId, pruneSupersets, toggleSupersetWithNeighbor } from '../domain/supersets';
 import { mondayOf } from '../domain/plan';
 import {
   state,
@@ -93,6 +94,7 @@ export const sessionSlice = {
           repMax: pe.repMax,
           restSeconds: pe.restSeconds,
           incrementGrams: pe.incrementGrams,
+          ...(pe.supersetId ? { supersetId: pe.supersetId } : {}),
           sets: [
           // 热身组在前，标 kind: warmup——不计入容量与工作组的统计
           ...warm.map((w) => ({
@@ -176,6 +178,8 @@ export const sessionSlice = {
 
     // 新动作：全新一组计划组
     const targetSets = Math.max(1, target.targetSets);
+    const groupId = target.supersetId;
+    if (target.supersetId) delete target.supersetId;
     const next: typeof target = {
       id: uid('se'),
       exerciseId: nextExerciseId,
@@ -185,6 +189,7 @@ export const sessionSlice = {
       repMax: target.repMax,
       restSeconds: target.restSeconds,
       incrementGrams: target.incrementGrams,
+      ...(groupId ? { supersetId: groupId } : {}),
       sets: Array.from({ length: targetSets }, () => ({
         id: uid('set'),
         kind: 'work' as const,
@@ -200,6 +205,7 @@ export const sessionSlice = {
     // 插到旧动作之后，并重排 order
     const at = s.exercises.indexOf(target);
     s.exercises.splice(at + 1, 0, next);
+    s.exercises = pruneSupersets(s.exercises);
     s.exercises.forEach((x, i) => {
       x.order = i;
     });
@@ -209,7 +215,21 @@ export const sessionSlice = {
   removeExerciseFromSession(sessionId: string, exerciseId: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s) return;
-    s.exercises = s.exercises.filter((x) => x.exerciseId !== exerciseId);
+    s.exercises = pruneSupersets(s.exercises.filter((x) => x.exerciseId !== exerciseId));
+    s.exercises.forEach((x, i) => {
+      x.order = i;
+    });
+    schedulePersist();
+  },
+
+  /** 与相邻动作组成或退出超级组。 */
+  toggleSessionSuperset(sessionId: string, sessionExerciseId: string): void {
+    const s = state.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    const index = s.exercises.findIndex((x) => x.id === sessionExerciseId);
+    if (index < 0) return;
+    const used = s.exercises.map((x) => x.supersetId).filter((id): id is string => Boolean(id));
+    s.exercises = toggleSupersetWithNeighbor(s.exercises, index, allocateSupersetId(used));
     s.exercises.forEach((x, i) => {
       x.order = i;
     });

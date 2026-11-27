@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName, MUSCLES, lookupExercise } from '../content/exercises';
+import { isInSuperset, supersetHint, supersetLetters } from '../domain/supersets';
 import { formatDuration, formatLoad, formatVolume, shortDate, weekdayLabel } from '../domain/units';
 import {
   completedWorkingSets,
@@ -310,8 +311,11 @@ function lastHint(exerciseId: string): string {
       <div class="ex__head">
         <div>
           <p class="label">{{ groupLabel(ex.exerciseId) }}</p>
-          <p class="h3">{{ exerciseName(ex.exerciseId) }}</p>
+          <p class="h3">
+            <template v-if="ex.supersetId && supersetLetters(session.exercises).get(ex.supersetId)">{{ supersetLetters(session.exercises).get(ex.supersetId) }} </template>{{ exerciseName(ex.exerciseId) }}
+          </p>
           <p v-if="lastHint(ex.exerciseId)" class="tiny">{{ lastHint(ex.exerciseId) }}</p>
+          <p v-if="isInSuperset(session.exercises, ex)" class="tiny">{{ supersetHint(session.exercises, session.exercises.indexOf(ex)) }}</p>
         </div>
         <span class="tiny">目标 {{ ex.targetSets }} 组 × {{ ex.repMin }}–{{ ex.repMax }}</span>
       </div>

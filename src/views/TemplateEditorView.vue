@@ -15,10 +15,12 @@ import {
   removeDay,
   removeExercise,
   templateSummary,
+  toggleDaySuperset,
   updateDay,
   updateExercise,
   validateTemplate,
 } from '../domain/template';
+import { canToggleSuperset, isInSuperset, supersetHint, supersetLetters } from '../domain/supersets';
 import { useToast } from '../composables/useToast';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 
@@ -133,6 +135,11 @@ function onRemoveExercise(index: number): void {
 function onMove(index: number, delta: number): void {
   if (!draft.value || !activeDay.value) return;
   draft.value = moveExercise(draft.value, activeDay.value.id, index, delta);
+}
+
+function onToggleSuperset(index: number): void {
+  if (!draft.value || !activeDay.value) return;
+  draft.value = toggleDaySuperset(draft.value, activeDay.value.id, index);
 }
 
 function save(): void {
@@ -280,8 +287,20 @@ const filteredGroups = computed(() => {
       <div class="stack gap-8" style="margin-top: 12px">
         <div v-for="(ex, i) in activeDay.exercises" :key="`${ex.exerciseId}-${i}`" class="card ex">
           <div class="ex__head">
-            <span class="h3">{{ exerciseName(ex.exerciseId) }}</span>
+            <span class="h3">
+              <template v-if="ex.supersetId && supersetLetters(activeDay.exercises).get(ex.supersetId)">{{ supersetLetters(activeDay.exercises).get(ex.supersetId) }} </template>{{ exerciseName(ex.exerciseId) }}
+            </span>
             <div class="row gap-4">
+              <button
+                class="btn btn--ghost btn--sm"
+                type="button"
+                data-testid="superset-toggle"
+                :aria-pressed="isInSuperset(activeDay.exercises, ex)"
+                :disabled="!canToggleSuperset(activeDay.exercises, i)"
+                @click="onToggleSuperset(i)"
+              >
+                {{ isInSuperset(activeDay.exercises, ex) ? '取消超级组' : '超级组' }}
+              </button>
               <button class="icon-btn ex__btn" aria-label="上移" @click="onMove(i, -1)">↑</button>
               <button class="icon-btn ex__btn" aria-label="下移" @click="onMove(i, 1)">↓</button>
               <button class="icon-btn ex__btn" aria-label="删除" @click="onRemoveExercise(i)">✕</button>
@@ -334,6 +353,7 @@ const filteredGroups = computed(() => {
               />
             </label>
           </div>
+          <p v-if="supersetHint(activeDay.exercises, i)" class="tiny" style="margin-top: 8px">{{ supersetHint(activeDay.exercises, i) }}</p>
         </div>
 
         <button class="addset" @click="pickerOpen = true">+ 添加动作</button>

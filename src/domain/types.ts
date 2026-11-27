@@ -58,6 +58,11 @@ export interface SessionExercise {
   restSeconds: number;
   incrementGrams: number;
   sets: SetRecord[];
+  /**
+   * 超级组编号。同一场里至少两个动作共享同一编号才生效。
+   * 缺省表示独立动作，旧会话没有此字段。
+   */
+  supersetId?: string;
 }
 
 export type SessionStatus = 'active' | 'paused' | 'completed' | 'discarded';

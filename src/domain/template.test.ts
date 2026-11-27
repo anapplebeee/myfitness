@@ -11,6 +11,7 @@ import {
   removeDay,
   removeExercise,
   templateSummary,
+  toggleDaySuperset,
   updateDay,
   updateExercise,
   validateTemplate,
@@ -181,5 +182,25 @@ describe('blankTemplate 与摘要', () => {
 
   it('摘要显示天数与动作数', () => {
     expect(templateSummary(tpl())).toBe('2 天 · 2 个动作');
+  });
+});
+
+
+describe('模板超级组', () => {
+  it('标记会随克隆保留，退出或删到只剩一个时清掉编号', () => {
+    let t = addExercise(tpl(), 'd0', defaultPlanExercise('rdl'));
+    t = toggleDaySuperset(t, 'd0', 1);
+    const id = t.days[0]!.exercises[0]!.supersetId;
+    expect(id).toBeTruthy();
+    expect(t.days[0]!.exercises[1]!.supersetId).toBe(id);
+    expect(isSameTemplate(t, cloneTemplate(t))).toBe(true);
+    expect(validateTemplate(t)).toHaveLength(0);
+
+    const copied = cloneTemplate(t);
+    expect(copied.days[0]!.exercises[0]!.supersetId).toBe(id);
+
+    t = removeExercise(t, 'd0', 1);
+    expect(t.days[0]!.exercises).toHaveLength(1);
+    expect(t.days[0]!.exercises[0]!.supersetId).toBeUndefined();
   });
 });

@@ -9,6 +9,7 @@
 
 import type { PlanDay, PlanExercise, Template } from '../content/types';
 import { lookupExercise } from '../content/exercises';
+import { allocateSupersetId, pruneSupersets, toggleSupersetWithNeighbor } from './supersets';
 
 export interface TemplateIssue {
   path: string;
@@ -138,7 +139,10 @@ export function addExercise(t: Template, dayId: string, ex: PlanExercise): Templ
 export function removeExercise(t: Template, dayId: string, index: number): Template {
   const next = cloneTemplate(t);
   const day = next.days.find((d) => d.id === dayId);
-  if (day && index >= 0 && index < day.exercises.length) day.exercises.splice(index, 1);
+  if (day && index >= 0 && index < day.exercises.length) {
+    day.exercises.splice(index, 1);
+    day.exercises = pruneSupersets(day.exercises);
+  }
   return next;
 }
 
@@ -166,7 +170,17 @@ export function moveExercise(t: Template, dayId: string, index: number, delta: n
   return next;
 }
 
+export function toggleDaySuperset(t: Template, dayId: string, index: number): Template {
+  const next = cloneTemplate(t);
+  const day = next.days.find((d) => d.id === dayId);
+  if (!day) return next;
+  const used = day.exercises.map((e) => e.supersetId).filter((id): id is string => Boolean(id));
+  day.exercises = toggleSupersetWithNeighbor(day.exercises, index, allocateSupersetId(used));
+  return next;
+}
+
 export function defaultPlanExercise(exerciseId: string): PlanExercise {
+
   return {
     exerciseId,
     sets: 3,
