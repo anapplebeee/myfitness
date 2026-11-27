@@ -109,6 +109,20 @@ test.describe('走查修复', () => {
     const unset = page.locator('label', { hasText: '日常活动量' }).locator('select');
     await expect(unset).toHaveValue('');
     await expect(unset.locator('option:checked')).toHaveText('未设置');
+
+    // 旧种子 1.5 不在选项里，硬刷新后必须显示「中度」而不是空白
+    await writeState(page, (s) => {
+      const profile = (s.profile ?? {}) as Record<string, unknown>;
+      profile.activity = 1.5;
+      s.profile = profile;
+    });
+    await goTab(page, '我的');
+    await goSeg(page, '身体');
+    const legacy = page.locator('label', { hasText: '日常活动量' }).locator('select');
+    await expect(legacy).toHaveValue('1.55');
+    await expect(legacy.locator('option:checked')).toContainText('中度');
+    const migrated = await readState(page);
+    expect((migrated?.profile as { activity?: number } | undefined)?.activity).toBe(1.55);
   });
 
   test('周目标和饮食月历使用「周一」到「周日」', async ({ page }) => {
@@ -138,16 +152,21 @@ test.describe('走查修复', () => {
     await writeState(page, (s) => {
       s.targetKcal = null;
     });
+    // 矮视口下营养目标在首屏以下，才能抓住「切页回顶盖掉滚动」的竞态
+    await page.setViewportSize({ width: 430, height: 700 });
     await goTab(page, '饮食');
     await expect(page.getByRole('button', { name: '去设置目标' })).toBeVisible();
     await page.getByRole('button', { name: '去设置目标' }).click();
-    await page.waitForTimeout(800);
     const goals = page.locator('#nutrition-goals');
     await expect(goals).toBeVisible();
-    const box = await goals.boundingBox();
-    expect(box).toBeTruthy();
-    expect(box!.y).toBeGreaterThan(0);
-    expect(box!.y).toBeLessThan(500);
+    await expect
+      .poll(async () => goals.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const tabTop = document.querySelector('.tabbar')?.getBoundingClientRect().top ?? window.innerHeight;
+        const headerBottom = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+        return r.top >= headerBottom - 8 && r.top < tabTop && r.bottom > headerBottom + 48;
+      }), { timeout: 3000 })
+      .toBe(true);
     await expect(goals.getByText('营养目标')).toBeVisible();
   });
 
@@ -201,5 +220,24 @@ test.describe('走查修复', () => {
     });
     expect(foodDelHit.height).toBeGreaterThanOrEqual(43);
     expect(foodDelHit.width).toBeGreaterThanOrEqual(43);
+
+    await goTab(page, '我的');
+    await goSeg(page, '身体');
+    const weightDel = page.locator('.meal__del').first();
+    await expect(weightDel).toBeVisible();
+    const weightDelHit = await weightDel.evaluate((el) => {
+      const cs = getComputedStyle(el, '::after');
+      const r = el.getBoundingClientRect();
+      const insetTop = Number.parseFloat(cs.top) || 0;
+      const insetBottom = Number.parseFloat(cs.bottom) || 0;
+      const insetLeft = Number.parseFloat(cs.left) || 0;
+      const insetRight = Number.parseFloat(cs.right) || 0;
+      return {
+        width: r.width + Math.abs(insetLeft) + Math.abs(insetRight),
+        height: r.height + Math.abs(insetTop) + Math.abs(insetBottom),
+      };
+    });
+    expect(weightDelHit.height).toBeGreaterThanOrEqual(43);
+    expect(weightDelHit.width).toBeGreaterThanOrEqual(43);
   });
 });

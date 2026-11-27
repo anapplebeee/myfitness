@@ -5,6 +5,7 @@ import { validateGoal, type Goal } from '../domain/goals';
 import { stateFingerprint } from '../domain/ai-adopt';
 import { loadState } from './repository';
 import { seedState } from './seed';
+import { normalizeActivityFactor } from '../domain/nutrition-policy';
 import { businessDate } from '../domain/units';
 import {
   state,
@@ -69,7 +70,13 @@ export const store = {
         restored.occurrences ??= [];
         restored.weekGoals ??= [];
         restored.goals ??= [];
+        const loadedActivity = restored.profile.activity;
+        restored.profile.activity = normalizeActivityFactor(loadedActivity);
         Object.assign(state, restored);
+        // 旧种子 1.5 等非法档位要写回，硬刷新后下拉框才能对上「中度」。
+        if (restored.profile.activity !== loadedActivity) {
+          await persist();
+        }
       } else {
         Object.assign(state, seedState());
         await persist();
@@ -108,7 +115,7 @@ export const store = {
       /*
        * 身体档案也要清。
        *
-       * seedState() 给了一套假数据（176cm / 男 / 1994 年 / 活动系数 1.5），
+       * seedState() 给了一套假数据（176cm / 男 / 1994 年 / 活动系数 1.55），
        * 而引导从头到尾只问每周练几次。不清的话，选了"从空白开始"的人
        * 会看到一个按陌生人身体算出来的 BMI 和热量目标——
        * 而这恰恰是本产品最不该做的事：编数据。
@@ -215,6 +222,9 @@ export const store = {
 
   updateProfile(patch: Partial<Profile>): void {
     Object.assign(state.profile, patch);
+    if (patch.activity !== undefined) {
+      state.profile.activity = normalizeActivityFactor(patch.activity);
+    }
     if (patch.weeklyTarget !== undefined) state.weeklyGoal = patch.weeklyTarget;
     schedulePersist();
   },

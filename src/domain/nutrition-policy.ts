@@ -27,6 +27,28 @@ export const ACTIVITY_FACTORS: ActivityFactor[] = [
   { level: 5, label: '很高', description: '每日训练或体力工作', factor: 1.9 },
 ];
 
+/**
+ * 把档案里的活动系数对齐到 ACTIVITY_FACTORS。
+ *
+ * 旧种子曾写入 1.5，不在当前选项里，下拉框会变成空白（既不是「中度」也不是「未设置」）。
+ * 没有值则保持未设置；已是某档则原样返回；其余（含 1.5）吸附到最近的一档。
+ */
+export function normalizeActivityFactor(value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  const exact = ACTIVITY_FACTORS.find((a) => Math.abs(a.factor - value) < 1e-6);
+  if (exact) return exact.factor;
+  let best = ACTIVITY_FACTORS[0]!;
+  let bestDist = Math.abs(best.factor - value);
+  for (const option of ACTIVITY_FACTORS.slice(1)) {
+    const dist = Math.abs(option.factor - value);
+    if (dist < bestDist) {
+      best = option;
+      bestDist = dist;
+    }
+  }
+  return best.factor;
+}
+
 export interface PolicyParams {
   /** 每公斤体重蛋白推荐区间（g/kg）。 */
   proteinPerKgMin: number;

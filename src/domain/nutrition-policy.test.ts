@@ -6,6 +6,7 @@ import {
   POLICY_EXCLUSIONS,
   checkGoalPace,
   computeTargets,
+  normalizeActivityFactor,
 } from './nutrition-policy';
 
 describe('AC-N06 · 活动系数表', () => {
@@ -25,6 +26,33 @@ describe('AC-N06 · 活动系数表', () => {
 
   it('每档都有说明', () => {
     expect(ACTIVITY_FACTORS.every((a) => a.description.length > 0)).toBe(true);
+  });
+});
+
+describe('normalizeActivityFactor', () => {
+  it('未设置或非法值保持未设置', () => {
+    expect(normalizeActivityFactor(null)).toBeNull();
+    expect(normalizeActivityFactor(undefined)).toBeNull();
+    expect(normalizeActivityFactor(0)).toBeNull();
+    expect(normalizeActivityFactor(-1)).toBeNull();
+    expect(normalizeActivityFactor(Number.NaN)).toBeNull();
+  });
+
+  it('已是选项表中的系数则原样返回', () => {
+    for (const a of ACTIVITY_FACTORS) {
+      expect(normalizeActivityFactor(a.factor)).toBe(a.factor);
+    }
+  });
+
+  it('旧种子 1.5 吸附为中度 1.55', () => {
+    expect(normalizeActivityFactor(1.5)).toBe(1.55);
+  });
+
+  it('未知系数吸附到最近的一档', () => {
+    expect(normalizeActivityFactor(1.4)).toBe(1.375);
+    expect(normalizeActivityFactor(1.6)).toBe(1.55);
+    expect(normalizeActivityFactor(1.0)).toBe(1.2);
+    expect(normalizeActivityFactor(2.0)).toBe(1.9);
   });
 });
 

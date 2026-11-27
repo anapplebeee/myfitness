@@ -7,7 +7,7 @@ import ProfileWeightCard from './ProfileWeightCard.vue';
 import { formatWeightChange, weightTrendTone } from '../domain/weight';
 import { ageFromBirthYear, mifflinStJeor } from '../domain/bmr';
 import { computeTargets } from '../domain/nutrition-policy';
-import { ACTIVITY_FACTORS } from '../domain/nutrition-policy';
+import { ACTIVITY_FACTORS, normalizeActivityFactor } from '../domain/nutrition-policy';
 import { shortDate, weekdayLabel, businessDate } from '../domain/units';
 import { trainingCount } from '../domain/metrics';
 import { useToast } from '../composables/useToast';
@@ -245,12 +245,22 @@ async function focusGoal(): Promise<void> {
  * 「去设置目标」从饮食页跳过来时，要落到营养目标分区，
  * 而不是停在身体页顶部的体重卡。KeepAlive 二次进入只走 onActivated。
  */
+function scrollNutritionGoalsIntoView(): void {
+  document.getElementById('nutrition-goals')?.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
+
 async function consumeIntent(): Promise<void> {
   const it = takeIntent();
   if (it?.focus?.kind !== 'nutrition') return;
   tab.value = 'body';
   await nextTick();
-  document.getElementById('nutrition-goals')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  /*
+   * App.go 切页会先 window.scrollTo(0)，随后还有 0.24s 横向过渡。
+   * 在过渡里立刻 smooth scroll 会被那次回顶盖掉，结果停在体重卡。
+   * 等过渡结束后用瞬间滚动，并再补一次，确保营养目标留在视口里。
+   */
+  window.setTimeout(scrollNutritionGoalsIntoView, 280);
+  window.setTimeout(scrollNutritionGoalsIntoView, 450);
 }
 onMounted(consumeIntent);
 onActivated(consumeIntent);
@@ -602,7 +612,7 @@ function clearNutrition(): void {
             <span class="tiny">日常活动量</span>
             <select
               class="input"
-              :value="store.state.profile.activity ?? ''"
+              :value="normalizeActivityFactor(store.state.profile.activity) ?? ''"
               @change="saveActivity(($event.target as HTMLSelectElement).value)"
             >
               <option value="">未设置</option>
@@ -1200,11 +1210,19 @@ function clearNutrition(): void {
 }
 
 .meal__del {
+  position: relative;
   width: 26px;
   height: 26px;
   border-radius: 9px;
   color: var(--text-3);
   font-size: 12px;
+}
+
+/* 视觉保持 26px，触控区扩到 44×44，与饮食条目删除按钮同一做法 */
+.meal__del::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
 }
 
 .meal__del:hover {
@@ -1367,7 +1385,7 @@ function clearNutrition(): void {
 }
 
 #nutrition-goals {
-  scroll-margin-top: 24px;
+  scroll-margin-top: 72px;
   scroll-margin-bottom: max(168px, var(--tabbar-clearance));
 }
 </style>
