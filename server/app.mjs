@@ -13,6 +13,7 @@ import { createSessionTouchBuffer, authenticate } from './auth/sessions.mjs';
 import { logEvent } from './audit.mjs';
 import { CloudError, fail } from './domain/errors.mjs';
 import { bearerToken, clientAddress, readJson, sendError, sendJson } from './http/io.mjs';
+import { applyCors } from './http/cors.mjs';
 import { createRouter } from './http/router.mjs';
 import { createRateLimiter } from './rate.mjs';
 import { registerAccountRoutes } from './routes/account.mjs';
@@ -48,6 +49,8 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
 
     res.setHeader('X-Request-Id', requestId);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const corsAllowed = applyCors(req, res, config.corsOrigins ?? []);
 
     /** @type {Promise<any> | null} */
     let bodyPromise = null;
@@ -85,8 +88,9 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
       // 预检放最前：没有匹配路由的 OPTIONS 也应该回 Allow，而不是 405
       if (req.method === 'OPTIONS') {
         const allowed = router.methodsFor(pathname);
-        if (!allowed.length) throw fail.notFound();
-        res.writeHead(204, { Allow: [...allowed, 'OPTIONS'].join(','), 'Cache-Control': 'no-store' });
+        if (!allowed.length && !corsAllowed) throw fail.notFound();
+        const headers = { Allow: [...new Set([...allowed, 'OPTIONS'])].join(','), 'Cache-Control': 'no-store' };
+        res.writeHead(204, headers);
         res.end();
         return;
       }

@@ -6,6 +6,7 @@
  * 开发环境允许派生开发密钥，但会在 stderr 明确告警。
  */
 import { join } from 'node:path';
+import { parseCorsOrigins } from './http/cors.mjs';
 
 export class ConfigError extends Error {
   constructor(message) {
@@ -90,6 +91,7 @@ export function loadConfig(env = process.env) {
     devMailFile: env.CLOUD_DEV_MAIL_FILE ?? join(process.cwd(), '.tmp', 'cloud-mail.jsonl'),
     /** 只有显式设置才信任反向代理的 X-Forwarded-For，否则可被伪造绕过限流。 */
     trustProxy: env.CLOUD_TRUST_PROXY === '1',
+    corsOrigins: parseCorsOrigins(env.CLOUD_CORS_ORIGINS ?? ''),
     warnings,
   });
 }
