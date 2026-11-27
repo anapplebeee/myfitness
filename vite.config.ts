@@ -19,6 +19,10 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    environmentMatchGlobs: [
+      ['src/components/**/*.test.ts', 'happy-dom'],
+      ['src/views/**/*.test.ts', 'happy-dom'],
+    ],
     include: ['src/**/*.test.ts'],
     /*
      * 串行执行测试文件。

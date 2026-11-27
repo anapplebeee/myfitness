@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
 import { store } from '../store/appStore';
+import { trainDayChip } from './trainStatus';
 import { displayToKg, useLoadUnit } from '../composables/useLoadUnit';
 import { EXERCISES, exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
 import { businessDate, formatDuration, formatVolume, shortDate } from '../domain/units';
@@ -217,24 +218,7 @@ function doMissed(action: 'makeup' | 'extra'): void {
 }
 
 function dayChip(dayId: string): { text: string; cls: string } | null {
-  const info = store.planStateForDay(dayId);
-  if (info.status === 'done') return { text: '已完成', cls: 'chip--success' };
-  if (info.status === 'moved') return { text: `顺延至 ${shortDate(info.movedTo ?? '')}`, cls: '' };
-  // 今天 = 可执行、要去点它，用主色；已豁免 = 本周不做了，用中性灰。
-    // 两者原来都用 chip--sky，颜色一样语义相反，用户分不出哪个该动。
-    if (info.status === 'open') return { text: '今天', cls: 'chip--on' };
-  /*
-   * 排在过去且没完成的，写"未完成"而不是只写个日期——
-   * 周目标页对同一天说的是"未达标"，两处说法不一致会让人以为漏记了。
-   */
-  if (info.status === 'later') {
-    const when = info.movedTo ?? '';
-    if (when && when < today) return { text: '未完成', cls: 'chip--warn' };
-    return { text: shortDate(when), cls: '' };
-  }
-  if (info.status === 'excused') return { text: '已豁免', cls: '' };
-  if (info.status === 'cancelled') return { text: '已取消', cls: '' };
-  return null;
+  return trainDayChip(store.planStateForDay(dayId), today, shortDate);
 }
 
 function startBlank(): void {

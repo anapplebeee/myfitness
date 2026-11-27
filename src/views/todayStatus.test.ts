@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { todayHeroPrimaryLabel, todayHeroSecondaryLabel, todayHeroTitle } from './todayStatus';
+
+describe('todayHeroTitle', () => {
+  it('按训练状态给出明确标题，而不是一律「开始训练」', () => {
+    expect(todayHeroTitle('done')).toBe('今天已经练完了');
+    expect(todayHeroTitle('partial')).toBe('今天只练了一半');
+    expect(todayHeroTitle('live')).toBe('训练进行中');
+    expect(todayHeroTitle('moved')).toBe('今天这项已顺延');
+    expect(todayHeroTitle('rest')).toBe('今天没有安排');
+    expect(todayHeroTitle('planned')).toBe('把这一组，记下来');
+  });
+});
+
+describe('todayHeroPrimaryLabel', () => {
+  it('已完成不再显示开始训练，部分完成是继续这场', () => {
+    expect(todayHeroPrimaryLabel('done')).toBe('查看这次训练');
+    expect(todayHeroPrimaryLabel('partial')).toBe('继续这场');
+    expect(todayHeroPrimaryLabel('live')).toBe('继续训练');
+    expect(todayHeroPrimaryLabel('rest')).toBe('自由训练');
+    expect(todayHeroPrimaryLabel('moved')).toBe('看本周安排');
+    expect(todayHeroPrimaryLabel('planned')).toBe('开始训练');
+  });
+
+  it('次按钮在已练过时是再练一场，否则是空白训练', () => {
+    expect(todayHeroSecondaryLabel('done')).toBe('再练一场');
+    expect(todayHeroSecondaryLabel('partial')).toBe('再练一场');
+    expect(todayHeroSecondaryLabel('planned')).toBe('空白训练');
+  });
+});

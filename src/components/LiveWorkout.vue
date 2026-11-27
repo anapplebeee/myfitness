@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
+import LiveRestBar from './LiveRestBar.vue';
 import { exerciseName, EXERCISES, MUSCLES } from '../content/exercises';
 import { formatLoad, formatRest, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { formatPlates, solvePlates } from '../domain/plates';
@@ -706,34 +707,16 @@ const progress = computed(() => {
 
     <div class="bar live__progress"><div class="bar__fill" :style="{ width: `${progress}%` }" /></div>
 
-    <!-- rest timer -->
-    <Transition name="rise">
-      <div v-if="rest.running.value" class="rest card card--ink">
-        <div>
-          <p class="label">休息</p>
-          <p class="rest__time mono">{{ formatRest(rest.remaining.value) }}</p>
-        </div>
-        <div class="row gap-6">
-          <button class="btn btn--ghost btn--sm rest__btn" @click="rest.add(30); syncRestPersist(); armRestNotification(rest.endsAtMs())">+30s</button>
-<button class="btn btn--action btn--sm" @click="rest.stop(); syncRestPersist(); disarmRestNotification()">跳过</button>
-        </div>
-      </div>
-    </Transition>
+    <!-- rest timer + 结束后的停留提示（抽到 LiveRestBar） -->
+    <LiveRestBar
+      :running="rest.running.value"
+      :finished="rest.finished.value"
+      :remaining-text="formatRest(rest.remaining.value)"
+      @add30="rest.add(30); syncRestPersist(); armRestNotification(rest.endsAtMs())"
+      @skip="rest.stop(); syncRestPersist(); disarmRestNotification()"
+      @dismiss="rest.stop(); syncRestPersist()"
+    />
 
-    <!--
-      休息结束后的停留提示。
-      原来倒计时一到 0，整条休息卡直接消失：刚放下手机的人抬头看不到任何变化，
-      不知道是"还没到点"还是"已经过点了"，下一组的时间点就靠猜。
-    -->
-    <Transition name="rise">
-      <div v-if="!rest.running.value && rest.finished.value" class="rest rest--done card" role="status">
-        <div>
-          <p class="label">休息结束</p>
-          <p class="rest__done-text">可以开始下一组</p>
-        </div>
-        <button class="btn btn--ghost btn--sm" @click="rest.stop(); syncRestPersist()">知道了</button>
-      </div>
-    </Transition>
 
     <!-- exercise tabs -->
     <div class="scroll-x live__exlist">
@@ -1160,38 +1143,7 @@ const progress = computed(() => {
   margin-top: -2px;
 }
 
-.rest {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-}
-
-.rest__time {
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: var(--progress);
-  line-height: 1.05;
-}
-
-.rest__btn {
-  background: rgba(var(--inv-rgb), 0.1);
-  color: var(--text-inverse);
-}
-
 /* 休息结束提示：浅绿底，和"正在计时"的深色卡形成区分 */
-.rest--done {
-  border: 1px solid rgba(201, 245, 63, 0.5);
-  background: rgba(201, 245, 63, 0.16);
-}
-
-.rest__done-text {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--text);
-}
 
 .live__exlist {
   padding: 2px 0;
@@ -1712,40 +1664,6 @@ const progress = computed(() => {
 }
 </style>
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* 热身组：弱化但不隐藏——用户要能看到"先做这些再加重量" */
 .set--warmup {
   opacity: 0.85;
@@ -1758,7 +1676,4 @@ const progress = computed(() => {
   font-size: 11px;
   letter-spacing: 0;
 }
-
-
-
 

@@ -5,7 +5,7 @@ const props = withDefaults(
   defineProps<{
     points: number[];
     height?: number;
-    tone?: 'ink' | 'lime' | 'clay';
+    tone?: 'ink' | 'lime' | 'clay' | 'progress';
     fill?: boolean;
   }>(),
   { height: 44, tone: 'ink', fill: true },

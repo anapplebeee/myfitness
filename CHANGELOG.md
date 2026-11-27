@@ -4,6 +4,23 @@
 
 ## [未发布]
 
+### 新增（2026-11-27 商业云客户端，内测）
+- 在仓库内接入 `/api/cloud/v1` 客户端：`src/domain/cloud-client.ts`（条件写 `If-Match` / `If-None-Match`、幂等键、401 刷新）、`cloud-sync.ts`（绑定预览、412 后重新取远端、网络失败保留同一幂等键）
+- 令牌与检查点存在设备级存储（`cloudAuthStore.ts`），**不进入**业务快照或导出
+- 数据页增加「商业云（内测）」面板：用户自填服务地址（默认 `127.0.0.1:8787`），登录后可预览并显式选择保留本机或使用云端。两边都有改动时不会自动覆盖
+- 没有官方生产地址；服务端灾备/台账复制、字段清单冻结、容量压测与真机运维门禁仍未完成，不能宣传为已上线的云备份
+
+### 优化（2026-11-27 服务端 CORS 与幂等边界）
+- 新增可选 CORS 白名单 `CLOUD_CORS_ORIGINS`（精确匹配、禁止 `*`）。默认不发任何 `Access-Control-Allow-Origin`，与「默认同源」约定一致
+- 为 CB-A10 补上幂等回执 7 天过期的契约测试：过期后同键不再回放，而是按条件写重新判定
+- 响应增加 `Referrer-Policy: no-referrer`（与已有的 `X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 一起下发）
+
+### 优化（2026-11-27 拆分过大视图并补组件测试）
+- 从今日 / 训练 / 饮食 / 我的 / 训练现场抽出 `TodayHero`、`trainDayChip`、`FoodWaterCard`、`ProfileWeightCard`、`LiveRestBar`，并在 `src/views/**` 与 `src/components/**` 增加组件与纯函数测试，减少只靠 E2E 才能发现状态和文案对不上的问题
+- 增加 `@vue/test-utils` 与 `happy-dom`，Vitest 仅对这些组件测试启用 DOM 环境
+- 商业云面板改为数据页异步块，避免把云客户端打进数据页的同步路径
+- `Sparkline` 的 `tone` 补上 `progress`（语义色拆分后体重趋势已在使用）
+
 ### 优化（2026-11-27 语义色）
 - 从品牌色 `--lime` 拆出 `--action` / `--success` / `--progress`（及 soft/ink 配套）。默认仍指向酸橙，观感不变，但主按钮、已完成、进度环各用各的角色
 - 新增 `.btn--action`、`.chip--success`、`.chip--action`；旧的 `.btn--lime` / `.chip--lime` 保留为别名，避免漏改
