@@ -90,10 +90,15 @@ export function seedState(): AppState {
     };
   }).reverse();
 
+  /*
+   * 示例餐必须带齐碳水/脂肪。
+   * 只写热量和蛋白时，合计会把缺省当成 0g，演示数据自己和热量对不上。
+   * 宏量按常见份量取整，并与 Atwater（蛋白/碳水×4 + 脂肪×9）大致对齐。
+   */
   const foods = [
-    { slot: 'breakfast' as const, label: '燕麦片 + 牛奶', kcal: 420, protein: 24 },
-    { slot: 'lunch' as const, label: '鸡胸肉饭 + 西兰花', kcal: 720, protein: 52 },
-    { slot: 'snack' as const, label: '乳清蛋白粉', kcal: 150, protein: 28 },
+    { slot: 'breakfast' as const, label: '燕麦片 + 牛奶', kcal: 420, protein: 24, carb: 54, fat: 12 },
+    { slot: 'lunch' as const, label: '鸡胸肉饭 + 西兰花', kcal: 720, protein: 52, carb: 80, fat: 21 },
+    { slot: 'snack' as const, label: '乳清蛋白粉', kcal: 150, protein: 28, carb: 4, fat: 2 },
   ].map((f, i) => ({
     id: uid('f'),
     date: today,
@@ -101,6 +106,8 @@ export function seedState(): AppState {
     label: f.label,
     kcal: f.kcal,
     protein: f.protein,
+    carb: f.carb,
+    fat: f.fat,
     createdAt: new Date(`${today}T${String(8 + i * 3).padStart(2, '0')}:00:00`).toISOString(),
   }));
 

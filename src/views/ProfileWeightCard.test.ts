@@ -7,8 +7,7 @@ describe('ProfileWeightCard', () => {
     const wrapper = mount(ProfileWeightCard, {
       props: {
         latestKg: null,
-        deltaKg: 0,
-        recordCount: 0,
+        changeLabel: '',
         goalKg: null,
         tone: 'neutral',
         points: [],
@@ -23,8 +22,7 @@ describe('ProfileWeightCard', () => {
     const wrapper = mount(ProfileWeightCard, {
       props: {
         latestKg: 72.4,
-        deltaKg: -0.6,
-        recordCount: 5,
+        changeLabel: '较 7 天前 -0.6 kg',
         goalKg: 70,
         tone: 'good',
         points: [73, 72.8, 72.4],
@@ -34,8 +32,21 @@ describe('ProfileWeightCard', () => {
     });
     expect(wrapper.find('.weight__value').text()).toContain('72.4');
     expect(wrapper.find('.weight__delta').classes()).toContain('tone-good');
-    expect(wrapper.find('.weight__delta').text()).toContain('-0.6');
+    expect(wrapper.find('.weight__delta').text()).toBe('较 7 天前 -0.6 kg');
     expect(wrapper.find('.weight__dates').text()).toContain('10月1日');
     expect(wrapper.find('.weight__dates').text()).toContain('11月27日');
+  });
+
+  it('不足两条记录时不展示涨跌文案', () => {
+    const wrapper = mount(ProfileWeightCard, {
+      props: {
+        latestKg: 72.4,
+        changeLabel: '',
+        goalKg: 70,
+        tone: 'neutral',
+        points: [72.4],
+      },
+    });
+    expect(wrapper.find('.weight__delta').exists()).toBe(false);
   });
 });

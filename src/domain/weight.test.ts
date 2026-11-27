@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { weightTrendHint, weightTrendTone } from './weight';
+import { formatWeightChange, weightTrendHint, weightTrendTone } from './weight';
 
 /**
  * 体重涨跌的评价规则。
@@ -72,5 +72,19 @@ describe('提示语', () => {
 
   it('与目标相反', () => {
     expect(weightTrendHint('bad', 72)).toContain('相反');
+  });
+});
+
+describe('formatWeightChange', () => {
+  it('用首末日期相隔的整天数，而不是记录次数', () => {
+    expect(formatWeightChange(1.1, '2026-10-19', '2026-11-27')).toBe('较 39 天前 +1.1 kg');
+  });
+
+  it('下降不加正号', () => {
+    expect(formatWeightChange(-0.6, '2026-11-20', '2026-11-27')).toBe('较 7 天前 -0.6 kg');
+  });
+
+  it('同一天只显示变化量', () => {
+    expect(formatWeightChange(0.0, '2026-11-27', '2026-11-27')).toBe('0.0 kg');
   });
 });

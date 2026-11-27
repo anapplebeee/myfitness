@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { weightTrendTone } from '../domain/weight';
+import { formatWeightChange, weightTrendTone } from '../domain/weight';
 import { computed } from 'vue';
 import { store, derived } from '../store/appStore';
 import {
@@ -158,17 +158,11 @@ const weightDelta = computed(() => {
   return (last.grams - first.grams) / 1000;
 });
 
-/** "近 6 周"只在真的有 6 周数据时才成立。 */
-const weightSpanLabel = computed(() => {
+/** 与身体页同一口径：较这段窗口的第一天，涨跌了多少。 */
+const weightChangeLabel = computed(() => {
   const series = weightWindow.value;
   if (series.length < 2) return '';
-  const days =
-    Math.round(
-      (new Date(`${series[series.length - 1]!.date}T12:00:00`).getTime() -
-        new Date(`${series[0]!.date}T12:00:00`).getTime()) /
-        86_400_000,
-    ) + 1;
-  return days >= 42 ? '近 6 周' : `近 ${days} 天`;
+  return formatWeightChange(weightDelta.value, series[0]!.date, series[series.length - 1]!.date);
 });
 
 const caloriesToday = computed(() => {
@@ -208,7 +202,7 @@ const weekDays = computed(() => {
     isFuture: cell.date > today,
     isPlanDay: cell.openCount > 0,
     note: cell.missedNote,
-    label: weekdayLabel(cell.date).replace('周', ''),
+    label: weekdayLabel(cell.date),
   }));
 });
 
@@ -386,8 +380,8 @@ function goFood(): void {
         <p class="stat__value">
           {{ latestWeight ? (latestWeight.grams / 1000).toFixed(1) : '—' }}<span class="stat__unit">kg</span>
         </p>
-        <p class="tiny" :class="`tone-${weightTone}`">
-          {{ weightDelta > 0 ? '+' : '' }}{{ weightDelta.toFixed(1) }} kg · {{ weightSpanLabel }}
+        <p v-if="weightChangeLabel" class="tiny" :class="`tone-${weightTone}`">
+          {{ weightChangeLabel }}
         </p>
         <Sparkline :points="weightTrend" :height="36" tone="clay" />
       </article>
@@ -633,7 +627,10 @@ function goFood(): void {
 .week__label {
   font-size: 11px;
   color: var(--text-3);
-  font-weight: 500;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .week__day.is-done .week__label {

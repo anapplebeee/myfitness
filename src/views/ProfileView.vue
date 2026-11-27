@@ -4,7 +4,7 @@ import { store, derived } from '../store/appStore';
 import { EXERCISE_PACKS, packSummary } from '../content/packs';
 import GoalsPanel from '../components/GoalsPanel.vue';
 import ProfileWeightCard from './ProfileWeightCard.vue';
-import { weightTrendTone } from '../domain/weight';
+import { formatWeightChange, weightTrendTone } from '../domain/weight';
 import { ageFromBirthYear, mifflinStJeor } from '../domain/bmr';
 import { computeTargets } from '../domain/nutrition-policy';
 import { ACTIVITY_FACTORS } from '../domain/nutrition-policy';
@@ -225,6 +225,12 @@ const delta = computed(() => {
   const a = series.value[0]!;
   const b = series.value[series.value.length - 1]!;
   return (b.grams - a.grams) / 1000;
+});
+
+/** 与今日页同一口径：较第一条记录的日期，而不是「近 N 次记录」。 */
+const weightChangeLabel = computed(() => {
+  if (series.value.length < 2) return '';
+  return formatWeightChange(delta.value, series.value[0]!.date, series.value[series.value.length - 1]!.date);
 });
 
 /* 体重变化只相对目标方向评价；没设目标时不给颜色 */
@@ -483,8 +489,7 @@ function clearNutrition(): void {
     <template v-if="tab === 'body'">
       <ProfileWeightCard
         :latest-kg="latest ? latest.grams / 1000 : null"
-        :delta-kg="delta"
-        :record-count="series.length"
+        :change-label="weightChangeLabel"
         :goal-kg="goal || null"
         :tone="weightTone"
         :points="points"

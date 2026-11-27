@@ -4,6 +4,7 @@ import { store } from '../store/appStore';
 import FoodWaterCard from '../components/FoodWaterCard.vue';
 import { FOOD_GROUPS, nutritionFor, portionText, searchFoods, unitOf, type Food } from '../content/foods';
 import { entriesToCopy, frequentFoods } from '../domain/food-log';
+import { dayMacroSummary, formatMacroGrams, macroPartialHint } from '../domain/food-macros';
 import { addDays, businessDate, shortDate } from '../domain/units';
 import {
   DEFAULT_WATER_GOAL_ML,
@@ -169,13 +170,7 @@ function closeSheet(): void {
 useSheetBack(computed(() => sheet.value !== null), closeSheet);
 
 const foodsOnDate = computed(() => store.state.foods.filter((f) => f.date === selectedDate.value));
-const totals = computed(() => ({
-  kcal: foodsOnDate.value.reduce((s, f) => s + f.kcal, 0),
-  protein: foodsOnDate.value.reduce((s, f) => s + f.protein, 0),
-  // carb/fat 一直在采集，但之前界面只显示热量与蛋白，等于白采（PM 评审 §3.7）
-  carb: foodsOnDate.value.reduce((s, f) => s + (f.carb ?? 0), 0),
-  fat: foodsOnDate.value.reduce((s, f) => s + (f.fat ?? 0), 0),
-}));
+const macros = computed(() => dayMacroSummary(foodsOnDate.value));
 
 
 /*
@@ -233,7 +228,7 @@ const targetProtein = computed(() => store.state.targetProtein);
 
 const kcalPct = computed(() =>
   targetKcal.value && targetKcal.value > 0
-    ? Math.min(100, Math.round((totals.value.kcal / targetKcal.value) * 100))
+    ? Math.min(100, Math.round((macros.value.kcal / targetKcal.value) * 100))
     : null,
 );
 
@@ -528,7 +523,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
         <div>
           <p class="label">{{ isToday ? '今日摄入' : '当日摄入' }}</p>
           <p class="nutrition__kcal">
-            {{ totals.kcal }}<span v-if="targetKcal">/ {{ targetKcal }} kcal</span><span v-else> kcal</span>
+            {{ macros.kcal }}<span v-if="targetKcal">/ {{ targetKcal }} kcal</span><span v-else> kcal</span>
           </p>
           <button
             v-if="!targetKcal"
@@ -549,22 +544,26 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
       <div class="nutrition__macro">
         <div>
           <span class="tiny">蛋白质</span>
-          <strong>
-            {{ Math.round(totals.protein) }}<template v-if="targetProtein"> / {{ targetProtein }}</template> g
+          <strong v-if="macros.entryCount">
+            {{ Math.round(macros.protein) }}<template v-if="targetProtein"> / {{ targetProtein }}</template> g
           </strong>
+          <strong v-else>未计</strong>
         </div>
         <div>
           <span class="tiny">碳水</span>
           <!--
-            没记录过碳水就显示"—"，不要显示 0 g。
+            没记录过碳水就显示「未计」，不要显示 0 g。
             "0 g" 会让用户以为碳水真的是 0，而热量却有一千多，
             数字自己算不平，信任从这一处开始崩。
+            部分条目有、部分没有时，合计已记录的并标明「部分未计」。
           -->
-          <strong>{{ foodsOnDate.length ? `${Math.round(totals.carb)} g` : '—' }}</strong>
+          <strong>{{ formatMacroGrams(macros.carb) }}</strong>
+          <span v-if="macroPartialHint(macros.carb)" class="tiny nutrition__partial">部分未计</span>
         </div>
         <div>
           <span class="tiny">脂肪</span>
-          <strong>{{ foodsOnDate.length ? `${Math.round(totals.fat)} g` : '—' }}</strong>
+          <strong>{{ formatMacroGrams(macros.fat) }}</strong>
+          <span v-if="macroPartialHint(macros.fat)" class="tiny nutrition__partial">部分未计</span>
         </div>
       </div>
     </section>
@@ -985,6 +984,12 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   display: block;
   font-size: 15px;
   margin: 5px 0 7px;
+}
+
+.nutrition__partial {
+  display: block;
+  margin-top: -4px;
+  color: rgba(var(--inv-rgb), 0.58);
 }
 
 .ring {

@@ -11,6 +11,8 @@
  * - 目标高于当前 → 在增肌，上升为好
  */
 
+import { parseBusinessDate } from './units';
+
 export type WeightTone = 'good' | 'bad' | 'neutral';
 
 /** 小于这个幅度视为持平，不给评价（日常水分波动比这大）。 */
@@ -36,4 +38,19 @@ export function weightTrendHint(tone: WeightTone, goalKg: number | null): string
   if (tone === 'good') return '朝目标方向';
   if (tone === 'bad') return '与目标方向相反';
   return '基本持平';
+}
+
+/**
+ * 体重变化的统一口径：较这段记录的第一天，涨跌了多少。
+ *
+ * 今日页曾写「近 40 天」，身体页写「近 14 次记录」——同一段变化混用天数和次数。
+ * 两边都用「较 N 天前 ±X.X kg」，N 是首末两条记录相隔的整天数。
+ */
+export function formatWeightChange(deltaKg: number, startDate: string, endDate: string): string {
+  const days = Math.round(
+    (parseBusinessDate(endDate).getTime() - parseBusinessDate(startDate).getTime()) / 86_400_000,
+  );
+  const delta = `${deltaKg > 0 ? '+' : ''}${deltaKg.toFixed(1)} kg`;
+  if (!Number.isFinite(days) || days <= 0) return delta;
+  return `较 ${days} 天前 ${delta}`;
 }

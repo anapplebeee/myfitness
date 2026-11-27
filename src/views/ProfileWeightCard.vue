@@ -6,8 +6,7 @@ import Sparkline from '../components/Sparkline.vue';
 
 const props = defineProps<{
   latestKg: number | null;
-  deltaKg: number;
-  recordCount: number;
+  changeLabel: string;
   goalKg: number | null;
   tone: string;
   points: number[];
@@ -27,8 +26,8 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
         <p class="weight__value">
           {{ latestKg !== null ? latestKg.toFixed(1) : '—' }}<span>kg</span>
         </p>
-        <p class="weight__delta" :class="`tone-${tone}`">
-          {{ deltaKg > 0 ? '+' : '' }}{{ deltaKg.toFixed(1) }} kg · 近 {{ recordCount }} 次记录
+        <p v-if="changeLabel" class="weight__delta" :class="`tone-${tone}`">
+          {{ changeLabel }}
         </p>
       </div>
       <div class="weight__goal">
