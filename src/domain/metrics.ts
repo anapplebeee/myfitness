@@ -1,7 +1,7 @@
 /** 判定与统计：纯函数，不依赖 DOM、存储与真实时钟。 */
 
 import type { Session, SessionExercise, SetRecord } from './types';
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise } from '../content/exercises';
 import { volumeEligible } from './tracking';
 
 export const EPSILON = 1e-9;
@@ -62,7 +62,7 @@ export function hasWorkingSets(session: Session): boolean {
 export function sessionVolumeGrams(session: Session): number {
   let total = 0;
   for (const ex of session.exercises) {
-    const def = EXERCISE_BY_ID.get(ex.exerciseId);
+    const def = lookupExercise(ex.exerciseId);
     const eligible = def ? def.mode === 'load_reps' && volumeEligible(def.load) : true;
     if (!eligible) continue;
     for (const set of ex.sets) {
@@ -129,7 +129,7 @@ export interface ExerciseBest {
 /** 某动作的历史最佳工作组，比较键为动作 ID + 负荷约定。 */
 export function bestSet(sessions: Session[], exerciseId: string): ExerciseBest | null {
   let best: ExerciseBest | null = null;
-  const def = EXERCISE_BY_ID.get(exerciseId);
+  const def = lookupExercise(exerciseId);
   // 力量 PR 只对负重类有意义；计时/距离/自重另走各自趋势
   if (def && !(def.mode === 'load_reps' && volumeEligible(def.load))) return null;
   for (const session of sessions) {

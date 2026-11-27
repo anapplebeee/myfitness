@@ -11,7 +11,7 @@ import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
-import { EXERCISES, exerciseName } from '../content/exercises';
+import { mergeExercises, exerciseName } from '../content/exercises';
 import { businessDate } from '../domain/units';
 import {
   goalLabel,
@@ -62,7 +62,7 @@ const rows = computed(() =>
 
 const filteredExercises = computed(() => {
   const q = keyword.value.trim();
-  const list = EXERCISES.filter((e) => e.mode === 'load_reps');
+  const list = mergeExercises(store.state.customExercises ?? []).filter((e) => e.mode === 'load_reps');
   if (!q) return list.slice(0, 30);
   return list.filter((e) => e.name.includes(q)).slice(0, 30);
 });

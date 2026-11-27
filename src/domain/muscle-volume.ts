@@ -12,7 +12,7 @@
  */
 
 import type { AppState, MuscleGroup, Session } from './types';
-import { EXERCISE_BY_ID, MUSCLES } from '../content/exercises';
+import { lookupExercise, MUSCLES } from '../content/exercises';
 import { isValidCompleted } from './metrics';
 import { weekRange } from './week';
 
@@ -28,7 +28,7 @@ export interface MuscleSets {
 export function sessionMuscleSets(session: Session): Map<MuscleGroup, number> {
   const out = new Map<MuscleGroup, number>();
   for (const ex of session.exercises) {
-    const meta = EXERCISE_BY_ID.get(ex.exerciseId);
+    const meta = lookupExercise(ex.exerciseId);
     if (!meta) continue;
     const done = ex.sets.filter((s) => s.kind === 'work' && s.status === 'completed').length;
     if (done === 0) continue;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
-import { exerciseName, MUSCLES, EXERCISE_BY_ID } from '../content/exercises';
+import { exerciseName, MUSCLES, lookupExercise } from '../content/exercises';
 import { formatDuration, formatLoad, formatVolume, shortDate, weekdayLabel } from '../domain/units';
 import {
   completedWorkingSets,
@@ -200,13 +200,13 @@ function markSelfReported(): void {
 }
 
 function summaryFor(exerciseId: string, set: SetRecord): string {
-  const def = EXERCISE_BY_ID.get(exerciseId);
+  const def = lookupExercise(exerciseId);
   if (!def) return '—';
   return setSummary(def, set, unit.value);
 }
 
 function groupLabel(exerciseId: string): string {
-  const g = EXERCISE_BY_ID.get(exerciseId)?.group;
+  const g = lookupExercise(exerciseId)?.group;
   return MUSCLES.find((m) => m.id === g)?.label ?? '';
 }
 

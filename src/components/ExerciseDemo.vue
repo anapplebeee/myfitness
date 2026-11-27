@@ -8,7 +8,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { store } from '../store/appStore';
-import { EXERCISES, MUSCLES, exerciseName } from '../content/exercises';
+import { lookupExercise, MUSCLES, exerciseName } from '../content/exercises';
 import { DEMO_ATTRIBUTION, demoImage } from '../content/demo';
 import { demoFrames } from '../content/demo';
 import { lastExerciseSets } from '../domain/metrics';
@@ -22,7 +22,7 @@ const emit = defineEmits<{ (e: 'close'): void }>();
 
 useBackLayer(() => emit('close'));
 
-const def = computed(() => EXERCISES.find((e) => e.id === props.exerciseId) ?? null);
+const def = computed(() => lookupExercise(props.exerciseId) ?? null);
 const frames = computed(() => demoFrames(props.exerciseId));
 const image = computed(() => demoImage(props.exerciseId));
 

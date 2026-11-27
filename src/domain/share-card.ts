@@ -12,7 +12,7 @@
 import type { Session } from './types';
 import { completedWorkingSets, e1rm, isValidCompleted, sessionVolumeGrams } from './metrics';
 import { formatDuration, formatLoad, formatVolume, shortDate, weekdayLabel } from './units';
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise } from '../content/exercises';
 
 export interface ShareLift {
   /** 动作名，直接显示 */
@@ -73,7 +73,7 @@ export function buildShareCardData(session: Session, unit: 'kg' | 'lb' = 'kg'): 
   const valid = isValidCompleted(session);
   const lifts = bestPerExercise(session)
     .map(({ exerciseId, set }) => {
-      const def = EXERCISE_BY_ID.get(exerciseId);
+      const def = lookupExercise(exerciseId);
       const name = def?.name ?? exerciseId;
       const detail =
         set.loadGrams !== null && set.reps !== null

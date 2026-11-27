@@ -126,12 +126,35 @@ export const EXERCISE_BY_ID = new Map(
   [...EXERCISES, ...shadowed].map((x) => [x.id, x] as const),
 );
 
-export function exerciseName(id: string): string {
-  return EXERCISE_BY_ID.get(id)?.name ?? '自定义动作';
+/**
+ * 当前会话里的自定义动作。由 store 在读写时同步到这里，
+ * 这样 metrics / 名称查找不必把 catalog 传遍每一个纯函数。
+ * 内置 ID 永远优先，避免自定义条目撞号后把库里的动作盖掉。
+ */
+let customExercises: readonly Exercise[] = [];
+
+export function syncCustomExercises(list: readonly Exercise[] | undefined): void {
+  customExercises = list ?? [];
 }
 
-export function exerciseGroup(id: string): MuscleGroup {
-  return EXERCISE_BY_ID.get(id)?.group ?? 'core';
+export function lookupExercise(id: string, custom: readonly Exercise[] = customExercises): Exercise | undefined {
+  const builtin = EXERCISE_BY_ID.get(id);
+  if (builtin) return builtin;
+  return custom.find((e) => e.id === id);
+}
+
+/** 自定义动作排在前面，与内置 ID 冲突的条目不会进入列表。 */
+export function mergeExercises(custom: readonly Exercise[] = customExercises): Exercise[] {
+  const extras = custom.filter((e) => !EXERCISE_BY_ID.has(e.id));
+  return [...extras, ...EXERCISES];
+}
+
+export function exerciseName(id: string, custom?: readonly Exercise[]): string {
+  return lookupExercise(id, custom ?? customExercises)?.name ?? '自定义动作';
+}
+
+export function exerciseGroup(id: string, custom?: readonly Exercise[]): MuscleGroup {
+  return lookupExercise(id, custom ?? customExercises)?.group ?? 'core';
 }
 
 const pe = (exerciseId: string, sets: number, repMin: number, repMax: number, restSeconds: number, incrementGrams = 2500) => ({

@@ -3,7 +3,7 @@ import type { Session, SessionExercise, SetRecord } from '../domain/types';
 import { buildWarmup } from '../domain/warmup';
 import { businessDate } from '../domain/units';
 import { lastExerciseSets } from '../domain/metrics';
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise } from '../content/exercises';
 import {
   buildBackfill,
   changeSessionDate,
@@ -80,7 +80,7 @@ export const sessionSlice = {
          * 哑铃/器械动作负载低、递增空间小，全部生成反而让录制页变长，
          * 用户会用"每组都要填"的印象把它关掉，等于白做。
          */
-        const meta = EXERCISE_BY_ID.get(pe.exerciseId);
+        const meta = lookupExercise(pe.exerciseId);
         const warm = top > 0 && meta?.equipment === '杠铃'
           ? buildWarmup({ workingGrams: top, isBarbell: true })
           : [];
@@ -377,7 +377,7 @@ export const sessionSlice = {
     if (ex.sets.some((st) => st.kind === 'warmup' && st.status === 'completed')) {
       return '已有完成的热身组，不能重新生成';
     }
-    const meta = EXERCISE_BY_ID.get(exerciseId);
+    const meta = lookupExercise(exerciseId);
     const warm = buildWarmup({ workingGrams, isBarbell: meta?.equipment === '杠铃' });
     if (!warm.length) return '这个重量还不需要热身组';
     const work = ex.sets.filter((st) => st.kind === 'work');

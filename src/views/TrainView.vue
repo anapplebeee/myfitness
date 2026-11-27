@@ -3,7 +3,9 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref }
 import { store } from '../store/appStore';
 import { trainDayChip } from './trainStatus';
 import { displayToKg, useLoadUnit } from '../composables/useLoadUnit';
-import { EXERCISES, exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
+import { mergeExercises, exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
+import { isCustomExerciseId } from '../domain/custom-exercises';
+import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
 import { businessDate, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
 import { liveSessionId, openSession, openTemplateEditor } from '../composables/useOverlay';
@@ -55,6 +57,10 @@ onActivated(consumeIntent);
 // 录制开关统一由 useOverlay 管理，避免本页与全局各持一套状态
 const search = ref('');
 const group = ref<string>('all');
+const customOpen = ref(false);
+const editingCustomId = ref<string | null>(null);
+const library = computed(() => mergeExercises(store.state.customExercises ?? []));
+
 /** 动作演示面板：非空时显示 */
 const demoId = ref<string | null>(null);
 /** 错过的计划项：非空时弹"补做 / 只加练"选择 */
@@ -147,12 +153,34 @@ function openDaySessions(cell: MonthCell): void {
 
 const filteredExercises = computed(() => {
   const q = search.value.trim().toLowerCase();
-  return EXERCISES.filter((ex) => {
-    if (group.value !== 'all' && ex.group !== group.value) return false;
+  return library.value.filter((ex) => {
+    if (group.value === 'custom' && !isCustomExerciseId(ex.id)) return false;
+    if (group.value !== 'all' && group.value !== 'custom' && ex.group !== group.value) return false;
     if (!q) return true;
     return ex.name.toLowerCase().includes(q) || (ex.alias ?? []).some((a) => a.includes(q));
   });
 });
+
+function openCustomCreate(): void {
+  editingCustomId.value = null;
+  customOpen.value = true;
+}
+
+function openCustomEdit(id: string): void {
+  editingCustomId.value = id;
+  customOpen.value = true;
+}
+
+function onLibraryRow(id: string): void {
+  if (isCustomExerciseId(id)) openCustomEdit(id);
+  else demoId.value = id;
+}
+
+function onCustomSaved(): void {
+  customOpen.value = false;
+  editingCustomId.value = null;
+  if (mode.value === 'library') group.value = 'custom';
+}
 
 /**
  * 开始某个训练日。
@@ -303,7 +331,7 @@ const backfillSearch = ref('');
 /** 补录动作可搜全量，不再只给前 18 个 */
 const backfillExercises = computed(() => {
   const kw = backfillSearch.value.trim().toLowerCase();
-  const list = kw ? EXERCISES.filter((e) => e.name.toLowerCase().includes(kw)) : EXERCISES;
+  const list = kw ? library.value.filter((e) => e.name.toLowerCase().includes(kw)) : library.value;
   return list.slice(0, 60);
 });
 
@@ -642,8 +670,12 @@ function loadMoreHistory(): void {
         <div class="field">
           <input v-model="search" class="input" type="search" placeholder="搜索动作，如 深蹲 / 卧推" />
         </div>
+        <button class="btn btn--ghost btn--block" type="button" style="margin-bottom: 10px" data-testid="custom-ex-open" @click="openCustomCreate">
+          新建自定义动作
+        </button>
         <div class="scroll-x lib__groups">
           <button class="chip" :class="{ 'chip--on': group === 'all' }" @click="group = 'all'">全部</button>
+          <button class="chip" :class="{ 'chip--on': group === 'custom' }" @click="group = 'custom'">自定义</button>
           <button
             v-for="m in MUSCLES"
             :key="m.id"
@@ -659,16 +691,16 @@ function loadMoreHistory(): void {
             v-for="ex in filteredExercises"
             :key="ex.id"
             class="list__row lib__row lib__btn"
-            @click="demoId = ex.id"
+            @click="onLibraryRow(ex.id)"
           >
             <span class="lib__tag">{{ groupLabel(exerciseGroup(ex.id)) }}</span>
             <span class="recent__body">
               <span class="h3">{{ ex.name }}</span>
-              <span class="tiny">{{ ex.equipment }} · {{ ex.cues?.slice(0, 2).join(' / ') }}</span>
+              <span class="tiny">{{ ex.equipment }}<template v-if="ex.cues?.length"> · {{ ex.cues.slice(0, 2).join(' / ') }}</template></span>
             </span>
-            <span class="chip chip--sm">要领</span>
+            <span class="chip chip--sm">{{ isCustomExerciseId(ex.id) ? '编辑' : '要领' }}</span>
           </button>
-          <p v-if="!filteredExercises.length" class="empty">没有匹配的动作，试试其他关键词。</p>
+          <p v-if="!filteredExercises.length" class="empty">没有匹配的动作，试试其他关键词，或新建一个自定义动作。</p>
         </div>
       </template>
 
@@ -770,6 +802,16 @@ function loadMoreHistory(): void {
           </div>
         </div>
       </div>
+    </Transition>
+
+    <Transition name="sheet">
+      <CustomExerciseSheet
+        v-if="customOpen"
+        :exercise-id="editingCustomId"
+        confirm-label="保存"
+        @close="customOpen = false; editingCustomId = null"
+        @saved="onCustomSaved"
+      />
     </Transition>
 
     <!-- 动作演示 -->

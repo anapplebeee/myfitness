@@ -15,7 +15,7 @@
  * 这一层是纯函数：输入草稿 + 当前状态，输出校验结果与可用项。
  */
 
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise, mergeExercises } from '../content/exercises';
 import { presenceOf, type AllergenMark } from './allergens';
 import type { Profile } from './types';
 
@@ -96,9 +96,9 @@ const EQUIPMENT_ALLOWED: Record<Profile['equipment'], string[]> = {
 export function resolveExercise(token: string): { id: string; name: string; equipment: string } | null {
   const t = token.trim();
   if (!t) return null;
-  const byId = EXERCISE_BY_ID.get(t);
+  const byId = lookupExercise(t);
   if (byId) return { id: byId.id, name: byId.name, equipment: byId.equipment };
-  for (const ex of EXERCISE_BY_ID.values()) {
+  for (const ex of mergeExercises()) {
     if (ex.name === t) return { id: ex.id, name: ex.name, equipment: ex.equipment };
   }
   return null;
@@ -203,7 +203,7 @@ export function validateDraft(draft: Draft, profile: Profile): DraftValidation {
   }
 
   for (const item of accepted) {
-    const name = EXERCISE_BY_ID.get(item.exercise)?.name ?? item.exercise;
+    const name = lookupExercise(item.exercise)?.name ?? item.exercise;
     const parts = [`${name}`];
     if (item.sets !== null) parts.push(`${item.sets} 组`);
     if (item.loadKg !== null) parts.push(`${item.loadKg}kg`);

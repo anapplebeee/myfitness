@@ -11,7 +11,7 @@ import type { AppState } from './types';
 import { addDays, businessDate } from './units';
 import { computeWeek, weekRange } from './week';
 import { completedWorkingSets, isValidCompleted, sessionVolumeGrams } from './metrics';
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise } from '../content/exercises';
 
 export interface WeeklyReport {
   weekStart: string;
@@ -185,7 +185,7 @@ export function buildWeeklyReport(state: AppState, weekStart: string, now: Date 
 /** 动作名，供 UI 显示。查不到时回退 id，不显示空白。 */
 export function bestLiftName(report: WeeklyReport): string | null {
   if (!report.bestLift) return null;
-  return EXERCISE_BY_ID.get(report.bestLift.exerciseId)?.name ?? report.bestLift.exerciseId;
+  return lookupExercise(report.bestLift.exerciseId)?.name ?? report.bestLift.exerciseId;
 }
 
 export type Trend = 'up' | 'down' | 'flat';

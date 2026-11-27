@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { store } from '../store/appStore';
-import { EXERCISES, MUSCLES, exerciseName } from '../content/exercises';
+import { mergeExercises, MUSCLES, exerciseName } from '../content/exercises';
+import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
+import type { Exercise } from '../content/types';
 import type { PlanDay, PlanExercise, Template } from '../content/types';
 import {
   addDay,
@@ -28,6 +30,9 @@ const draft = ref<Template | null>(null);
 const baseline = ref<Template | null>(null);
 const activeDayId = ref<string>('');
 const pickerOpen = ref(false);
+const customOpen = ref(false);
+const library = computed(() => mergeExercises(store.state.customExercises ?? []));
+
 const confirmation = ref(false);
 
 // 返回键/边缘返回：先关浮层，再退出编辑器
@@ -162,9 +167,14 @@ function commit(): void {
 const groupedExercises = computed(() =>
   MUSCLES.map((m) => ({
     ...m,
-    items: EXERCISES.filter((e) => e.group === m.id),
+    items: library.value.filter((e) => e.group === m.id),
   })).filter((g) => g.items.length),
 );
+
+function onCustomSaved(exercise: Exercise): void {
+  customOpen.value = false;
+  onAddExercise(exercise.id);
+}
 
 const groupFilter = ref<string>('all');
 const keyword = ref('');
@@ -349,6 +359,9 @@ const filteredGroups = computed(() => {
             <button class="icon-btn" aria-label="关闭" @click="pickerOpen = false">✕</button>
           </div>
           <input v-model="keyword" class="input" type="search" placeholder="搜索动作" />
+          <button class="btn btn--ghost btn--block" type="button" style="margin-top: 10px" data-testid="custom-ex-open" @click="customOpen = true">
+            新建自定义动作
+          </button>
           <div class="scroll-x" style="margin-top: 10px">
             <button class="chip" :class="{ 'chip--on': groupFilter === 'all' }" @click="groupFilter = 'all'">全部</button>
             <button
@@ -374,6 +387,10 @@ const filteredGroups = computed(() => {
           </div>
         </div>
       </div>
+    </Transition>
+
+    <Transition name="sheet">
+      <CustomExerciseSheet v-if="customOpen" @close="customOpen = false" @saved="onCustomSaved" />
     </Transition>
 
     <!-- 版本确认 -->

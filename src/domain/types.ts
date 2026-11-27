@@ -244,6 +244,10 @@ export interface AppState {
    * 用户自建食物。可缺省以兼容旧数据；空数组不写入同步快照，避免改变已有哈希。
    */
   customFoods?: Food[];
+  /**
+   * 用户自建动作。可缺省以兼容旧数据；空数组不写入同步快照，避免改变已有哈希。
+   */
+  customExercises?: Exercise[];
   /** 稳定数据集 ID，用于区分不同来源的导出文件。 */
   datasetId: string;
   /** 最近一次替换前自动备份的存储键。 */

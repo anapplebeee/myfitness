@@ -24,6 +24,7 @@ import {
 } from './runtime';
 import { sessionSlice } from './sessionSlice';
 import { foodSlice } from './foodSlice';
+import { exerciseSlice } from './exerciseSlice';
 import { planSlice } from './planSlice';
 import { transferSlice } from './transferSlice';
 
@@ -64,6 +65,7 @@ export const store = {
         restored.lastBackupKey ??= null;
         restored.customTemplates ??= [];
         restored.customFoods ??= [];
+        restored.customExercises ??= [];
         restored.occurrences ??= [];
         restored.weekGoals ??= [];
         restored.goals ??= [];
@@ -257,6 +259,7 @@ export const store = {
 
   ...sessionSlice,
   ...foodSlice,
+  ...exerciseSlice,
   ...planSlice,
   ...transferSlice,
 };

@@ -8,7 +8,7 @@
  */
 
 import type { PlanDay, PlanExercise, Template } from '../content/types';
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise } from '../content/exercises';
 
 export interface TemplateIssue {
   path: string;
@@ -45,8 +45,8 @@ export function validateTemplate(t: Template): TemplateIssue[] {
     }
 
     for (const ex of day.exercises) {
-      const name = EXERCISE_BY_ID.get(ex.exerciseId)?.name ?? '未知动作';
-      if (!EXERCISE_BY_ID.has(ex.exerciseId)) {
+      const name = lookupExercise(ex.exerciseId)?.name ?? '未知动作';
+      if (!lookupExercise(ex.exerciseId)) {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}`, message: `动作不存在：${ex.exerciseId}` });
       }
       if (ex.sets < 1 || ex.sets > MAX_SETS) {

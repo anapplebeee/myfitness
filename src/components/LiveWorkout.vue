@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import LiveRestBar from './LiveRestBar.vue';
-import { exerciseName, EXERCISES, MUSCLES, suggestedAlternatives } from '../content/exercises';
+import { exerciseName, lookupExercise, mergeExercises, MUSCLES, suggestedAlternatives } from '../content/exercises';
+import CustomExerciseSheet from './CustomExerciseSheet.vue';
+import type { Exercise } from '../content/types';
 import { formatLoad, formatRest, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { formatPlates, solvePlates } from '../domain/plates';
 import { completedWorkingSets, lastExerciseSets, plannedSetCount } from '../domain/metrics';
@@ -285,7 +287,7 @@ function onDraftInput(exId: string, setId: string, patch: Partial<DraftSet>): vo
 
 /** 按动作模式把草稿解析成组记录；返回 null 表示输入不完整。 */
 function parseDraft(exId: string, set: SetRecord): Partial<SetRecord> | null {
-  const ex = EXERCISES.find((e) => e.id === exId);
+  const ex = lookupExercise(exId);
   if (!ex) return null;
   const d = draftFor(exId, set);
   const patch: Partial<SetRecord> = {};
@@ -320,6 +322,14 @@ function parseDraft(exId: string, set: SetRecord): Partial<SetRecord> | null {
 const pickerKeyword = ref('');
 /** library：从芯片打开完整动作库；swap：动作名旁「换」，优先展示等价动作。 */
 const pickerMode = ref<'library' | 'swap'>('library');
+const customOpen = ref(false);
+const library = computed(() => mergeExercises(store.state.customExercises ?? []));
+
+function onCustomSaved(exercise: Exercise): void {
+  customOpen.value = false;
+  pickExercise(exercise.id);
+}
+
 
 const swapSuggestions = computed(() => {
   const ex = activeExercise.value;
@@ -355,7 +365,7 @@ const pickerResults = computed(() => {
   const inSession = new Set(
     (store.findSession(props.sessionId)?.exercises ?? []).map((x) => x.exerciseId),
   );
-  const available = EXERCISES.filter((e) => !inSession.has(e.id));
+  const available = library.value.filter((e) => !inSession.has(e.id));
   const q = pickerKeyword.value.trim().toLowerCase();
   if (!q) return available;
   return available.filter(
@@ -365,7 +375,7 @@ const pickerResults = computed(() => {
 
 /** 目标提示按模式给：计时/距离类不该显示"N 次"。 */
 function targetHint(ex: { exerciseId: string; targetSets: number; repMin: number; repMax: number }): string {
-  const def = EXERCISES.find((e) => e.id === ex.exerciseId);
+  const def = lookupExercise(ex.exerciseId);
   const mode = def?.mode ?? 'load_reps';
   if (mode === 'duration') return '目标 ' + ex.targetSets + ' 组 · 每组计时';
   if (mode === 'distance_duration') return '目标 ' + ex.targetSets + ' 组 · 每组记距离与时长';
@@ -383,7 +393,7 @@ function targetHint(ex: { exerciseId: string; targetSets: number; repMin: number
 const plateHint = computed(() => {
   const ex = activeExercise.value;
   if (!ex) return null;
-  const def = EXERCISES.find((e) => e.id === ex.exerciseId);
+  const def = lookupExercise(ex.exerciseId);
   if (def?.equipment !== '杠铃') return null;
   const work = ex.sets.filter((s) => s.kind === 'work');
   const load = work.find((s) => (s.loadGrams ?? 0) > 0)?.loadGrams ?? null;
@@ -407,7 +417,7 @@ function workIndex(sets: Array<{ kind: string }>, idx: number): number {
   return n;
 }
 function completedSummary(exerciseId: string, set: SetRecord): string {
-  const def = EXERCISES.find((e) => e.id === exerciseId);
+  const def = lookupExercise(exerciseId);
   if (!def) return '—';
   return setSummary(def, set, unit.value);
 }
@@ -417,14 +427,14 @@ function modeLabel(mode: string): string {
 }
 
 function modeOf(exId: string): TrackingMode {
-  return EXERCISES.find((e) => e.id === exId)?.mode ?? 'load_reps';
+  return lookupExercise(exId)?.mode ?? 'load_reps';
 }
 
 async function complete(exId: string, set: SetRecord): Promise<void> {
   if (saving.value) return;
   const parsed = parseDraft(exId, set);
   if (!parsed) {
-    push(EXERCISES.find((e) => e.id === exId)?.mode === 'load_reps' ? '先填重量和次数' : '先填完整数据', 'error');
+    push(lookupExercise(exId)?.mode === 'load_reps' ? '先填重量和次数' : '先填完整数据', 'error');
     return;
   }
   const ex = activeExercise.value;
@@ -674,7 +684,7 @@ function askDiscard(): void {
 function pickExercise(exerciseId: string): void {
   const ex = activeExercise.value;
   if (!ex) {
-    const def = EXERCISES.find((e) => e.id === exerciseId);
+    const def = lookupExercise(exerciseId);
     // 必须带出可录入的组：空数组会让本动作一个输入框都没有
     const sets = Array.from({ length: 3 }, () => ({
       id: store.newId('set'),
@@ -771,7 +781,7 @@ const progress = computed(() => {
     <section v-if="activeExercise" class="card live__panel">
       <div class="live__panel-head">
         <div>
-          <p class="label">{{ MUSCLES.find((m) => m.id === EXERCISES.find((e) => e.id === activeExercise!.exerciseId)?.group)?.label }}</p>
+          <p class="label">{{ MUSCLES.find((m) => m.id === lookupExercise(activeExercise!.exerciseId)?.group)?.label }}</p>
           <div class="live__name">
             <h2 class="h2">{{ exerciseName(activeExercise.exerciseId) }}</h2>
             <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
@@ -1137,6 +1147,9 @@ const progress = computed(() => {
             <button class="icon-btn" @click="showPicker = false" aria-label="关闭">✕</button>
           </div>
           <input v-model="pickerKeyword" class="input" type="search" placeholder="搜索动作，如 平板 / 快走" style="margin-bottom: 8px" />
+          <button class="btn btn--ghost btn--block" type="button" style="margin-bottom: 10px" data-testid="custom-ex-open" @click="customOpen = true">
+            新建自定义动作
+          </button>
           <div class="picker">
             <template v-if="pickerMode === 'swap' && !pickerKeyword.trim() && swapSuggestions.length">
               <p class="label picker__section">建议替换</p>
@@ -1159,6 +1172,10 @@ const progress = computed(() => {
           </div>
         </div>
       </div>
+    </Transition>
+
+    <Transition name="sheet">
+      <CustomExerciseSheet v-if="customOpen" @close="customOpen = false" @saved="onCustomSaved" />
     </Transition>
 
     <!-- 动作演示 -->

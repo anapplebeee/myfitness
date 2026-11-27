@@ -5,18 +5,25 @@
  * 这里只放它们共同依赖的可变状态和持久化原语。
  * appStore.ts 作为门面重新组装，调用方仍从那里导入 `store`。
  */
-import { reactive, ref } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import type { AppState, Session } from '../domain/types';
 import { addDays, businessDate } from '../domain/units';
 import { saveState } from './repository';
 import { seedState } from './seed';
 import { loadSyncState, saveSyncState } from './syncStateStore';
-import { TEMPLATE_BY_ID } from '../content/exercises';
+import { TEMPLATE_BY_ID, syncCustomExercises } from '../content/exercises';
 import type { Template } from '../content/types';
 import { ensureWeekGoals, mondayOf } from '../domain/plan';
 import type { PlannedOccurrence } from '../domain/week';
 
 export const state = reactive<AppState>(seedState());
+
+watch(
+  () => state.customExercises,
+  (list) => syncCustomExercises(list ?? []),
+  { deep: true, immediate: true, flush: 'sync' },
+);
+
 export const ready = ref(false);
 export const saveError = ref<string | null>(null);
 export const savedAt = ref<string | null>(null);

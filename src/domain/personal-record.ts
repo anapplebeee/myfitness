@@ -1,6 +1,6 @@
 /** 训练现场个人纪录：纯函数，不依赖 DOM、存储与真实时钟。 */
 
-import { EXERCISE_BY_ID } from '../content/exercises';
+import { lookupExercise } from '../content/exercises';
 import { formatLoad } from './units';
 import { e1rm, hasWorkingSets, isWorkingSet } from './metrics';
 import { volumeEligible } from './tracking';
@@ -23,7 +23,7 @@ export const E1RM_IMPROVEMENT_MIN_RATIO = 0.005;
 export const E1RM_IMPROVEMENT_MIN_GRAMS = 250;
 
 export function isStrengthComparable(exerciseId: string): boolean {
-  const def = EXERCISE_BY_ID.get(exerciseId);
+  const def = lookupExercise(exerciseId);
   if (!def) return true;
   return def.mode === 'load_reps' && volumeEligible(def.load);
 }

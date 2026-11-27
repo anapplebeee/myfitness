@@ -117,6 +117,8 @@ export interface ExportEnvelope {
     customTemplates: AppState['customTemplates'];
     /** 用户自建食物。可缺省以兼容旧导出文件。 */
     customFoods?: AppState['customFoods'];
+    /** 用户自建动作。可缺省以兼容旧导出文件。 */
+    customExercises?: AppState['customExercises'];
     /** 用户设定的目标（体重/力量/频率）。可缺省以兼容旧导出文件。 */
     goals?: AppState['goals'];
     /** 饮水记录。可缺省以兼容旧导出文件（旧文件没有饮水）。 */
@@ -152,6 +154,7 @@ function pickRecords(state: AppState): ExportEnvelope['records'] {
     weekGoals: canonicalize(state.weekGoals) as AppState['weekGoals'],
     customTemplates: canonicalize(state.customTemplates) as AppState['customTemplates'],
     customFoods: canonicalize(state.customFoods ?? []) as AppState['customFoods'],
+    customExercises: canonicalize(state.customExercises ?? []) as AppState['customExercises'],
     // 目标是用户显式设定的内容，属于业务数据，必须随导出带走；
     // 之前漏了这一行，导致导出→导入后目标静默消失。
     goals: canonicalize(state.goals) as AppState['goals'],
@@ -306,7 +309,7 @@ export function previewImport(
    * 这里统一拦成 not_envelope，让上层能给出可恢复的错误提示。
    */
   const rec = env.records as Record<string, unknown>;
-  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'goals'] as const;
+  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'customExercises', 'goals'] as const;
   for (const key of RECORD_ARRAY_KEYS) {
     const v = rec[key];
     if (v !== undefined && v !== null && !Array.isArray(v)) {
@@ -356,12 +359,16 @@ export function previewImport(
    * metrics 里 EXERCISE_BY_ID.get() 返回 undefined，
    * 该动作的容量被静默跳过，用户在统计页莫名少数据。
    */
+  const knownCustomIds = new Set<string>([
+    ...(records.customExercises ?? []).map((e) => e.id),
+    ...(options.currentState.customExercises ?? []).map((e) => e.id),
+  ]);
   const checkedExercises = new Set<string>();
   for (const session of records.sessions ?? []) {
     for (const ex of session.exercises ?? []) {
       if (checkedExercises.has(ex.exerciseId)) continue;
       checkedExercises.add(ex.exerciseId);
-      if (!EXERCISE_BY_ID.has(ex.exerciseId)) {
+      if (!EXERCISE_BY_ID.has(ex.exerciseId) && !knownCustomIds.has(ex.exerciseId)) {
         issues.push(
           issue(
             'bad_reference',
@@ -487,8 +494,9 @@ export function applyImport(
         occurrences: rec.occurrences ?? [],
         weekGoals: rec.weekGoals ?? [],
         customTemplates: rec.customTemplates ?? [],
-        /* 旧导出没有自定义食物时保留本地，不能因为一次导入就清空 */
+        /* 旧导出没有自定义食物/动作时保留本地，不能因为一次导入就清空 */
         customFoods: Array.isArray(rec.customFoods) ? rec.customFoods : current.customFoods,
+        customExercises: Array.isArray(rec.customExercises) ? rec.customExercises : current.customExercises,
         goals: goalList,
         /* 旧导出文件没有饮水/提醒字段时保留本地，不能因为一次导入就清空 */
         water: Array.isArray(rec.water) ? rec.water : current.water,
@@ -605,6 +613,15 @@ export function applyImport(
     }
   }
 
+  const customExerciseIds = new Set((current.customExercises ?? []).map((e) => e.id));
+  const nextCustomExercises = [...(current.customExercises ?? [])];
+  for (const incoming of rec.customExercises ?? []) {
+    if (!customExerciseIds.has(incoming.id)) {
+      customExerciseIds.add(incoming.id);
+      nextCustomExercises.push(incoming);
+    }
+  }
+
   /* 饮水按条目 id 去重合并：换机导入/两份备份合并都不能丢记录 */
   const waterIds = new Set((current.water ?? []).map((w) => w.id));
   const nextWater = [...(current.water ?? [])];
@@ -644,6 +661,7 @@ export function applyImport(
       weekGoals: nextGoals.sort((a, b) => (a.weekStart < b.weekStart ? -1 : a.weekStart > b.weekStart ? 1 : 0)),
       customTemplates: nextTpl,
       customFoods: nextCustomFoods,
+      customExercises: nextCustomExercises,
       goals: nextUserGoals,
       water: nextWater,
       /* 目标与提醒是"当前设置"，合并时以文件为准；文件没有则保留本地 */
@@ -657,6 +675,7 @@ export function applyImport(
       (nextGoals.length - current.weekGoals.length) +
       (nextTpl.length - current.customTemplates.length) +
       (nextCustomFoods.length - (current.customFoods?.length ?? 0)) +
+      (nextCustomExercises.length - (current.customExercises?.length ?? 0)) +
       (nextUserGoals.length - current.goals.length) +
       (nextWater.length - (current.water?.length ?? 0)),
     skipped,
