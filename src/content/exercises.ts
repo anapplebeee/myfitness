@@ -19,6 +19,9 @@ interface ExerciseOptions {
   mode?: TrackingMode;
   load?: LoadConvention;
   implementCount?: number;
+  mistakes?: string[];
+  breathing?: string;
+  alias?: string[];
 }
 
 const e = (
@@ -37,19 +40,42 @@ const e = (
   mode: options.mode ?? 'load_reps',
   load: options.load ?? 'totalExternal',
   ...(options.implementCount ? { implementCount: options.implementCount } : {}),
+  ...(options.alias ? { alias: options.alias } : {}),
   cues,
+  ...(options.mistakes ? { mistakes: options.mistakes } : {}),
+  ...(options.breathing ? { breathing: options.breathing } : {}),
   alternatives,
 });
 
 const BUILTIN_EXERCISES: Exercise[] = [
   e('bb-squat', '杠铃深蹲', 'legs', '杠铃', ['脚掌三点着地', '下蹲至大腿平行', '核心持续收紧'], ['goblet-squat', 'leg-press']),
-  e('goblet-squat', '高脚杯深蹲', 'legs', '哑铃', ['哑铃贴胸', '膝盖与脚尖同向'], ['bb-squat', 'leg-press']),
+  e('goblet-squat', '高脚杯深蹲', 'legs', '哑铃',
+    ['杯子状握住哑铃贴近胸前，肘尽量朝下', '脚约与肩同宽或略宽，下蹲时膝盖沿脚尖方向走、脚跟不离地', '背保持中立，蹲到大腿约平行或自己可控的深度'],
+    ['bb-squat', 'leg-press'],
+    { mistakes: ['腰塌', '膝内扣', '身体过度前倾', '用惯性甩起'], breathing: '下蹲吸气、起来呼气' }),
   e('leg-press', '腿举', 'legs', '器械', ['腰背贴紧靠垫', '不要锁死膝盖'], ['bb-squat']),
   e('rdl', '罗马尼亚硬拉', 'legs', '杠铃', ['髋后移', '背部中立', '杠贴腿'], ['db-rdl', 'hip-thrust']),
-  e('db-rdl', '哑铃硬拉', 'legs', '哑铃', ['肩胛稳定', '控制离心'], ['rdl']),
-  e('leg-curl', '腿弯举', 'legs', '器械', ['慢速离心', '不要甩'], []),
+  e('db-rdl', '哑铃罗马尼亚硬拉', 'legs', '哑铃',
+    ['微屈膝后保持膝角基本不变，髋主导向后坐', '杠铃或哑铃贴腿下滑，背中立，肩背收住', '在腘绳肌拉感到位处停，再髋伸回站立'],
+    ['rdl'],
+    { alias: ['哑铃硬拉'], mistakes: ['膝盖明显屈曲变成深蹲', '腰圆', '重量远离身体', '用背拉起'], breathing: '下放吸气、站起呼气' }),
+  e('leg-curl', '腿弯举', 'legs', '器械',
+    ['髋贴垫、活动只发生在膝关节', '脚背钩住，到顶时控制下放', '腰不要借力离开垫面'],
+    [],
+    { mistakes: ['重量过大甩起', '髋离开垫', '动作幅度过短'], breathing: '收缩呼气、下放吸气' }),
   e('leg-extension', '腿屈伸', 'legs', '器械', ['顶点停顿', '避免弹震'], []),
-  e('calf-raise', '站姿提踵', 'legs', '器械', ['全幅度', '顶点收缩一秒'], []),
+  e('calf-raise', '站姿提踵', 'legs', '器械', ['全幅度', '顶点收缩一秒'], ['bw-calf-raise']),
+  e('bw-calf-raise', '自重提踵', 'legs', '自重',
+    ['前脚掌发力，最高点停一下', '下放时脚跟有控制地低于台阶（若在台阶上）', '膝保持微锁但不反张'],
+    ['calf-raise'],
+    { mode: 'reps', load: 'bodyweight', mistakes: ['晃动借力', '幅度只有一半', '速度过快'], breathing: '起身呼气、下落吸气' }),
+  e('bulgarian-split-squat', '保加利亚分腿蹲', 'legs', '哑铃',
+    ['后脚放高处，前脚踩稳', '躯干略前倾但背直，重心在前腿', '前膝沿脚尖方向下降，后膝向地，前脚掌不离地'],
+    ['goblet-squat', 'ext-dumbbell-lunges'],
+    { mistakes: ['前膝内扣', '重心掉到后腿', '步距过短或过长导致站不稳', '耸肩'], breathing: '下放吸气、推起呼气' }),
+  e('hack-squat', '哈克深蹲', 'legs', '器械', [], ['leg-press', 'goblet-squat']),
+  e('walking-lunge', '弓步走', 'legs', '哑铃', [], ['ext-dumbbell-lunges', 'bulgarian-split-squat']),
+  e('assisted-pullup', '辅助引体向上', 'back', '器械', [], ['pullup', 'lat-pulldown'], { load: 'assistance' }),
 
   e('hip-thrust', '杠铃臀推', 'glutes', '杠铃', ['下巴微收', '顶峰夹臀'], ['glute-bridge']),
   e('glute-bridge', '臀桥', 'glutes', '自重', ['脚跟发力', '肋骨下沉'], ['hip-thrust']),
@@ -84,7 +110,10 @@ const BUILTIN_EXERCISES: Exercise[] = [
   e('skull-crusher', '仰卧臂屈伸', 'arms', '杠铃', ['上臂固定', '控制下放'], ['triceps-pushdown']),
   e('overhead-triceps', '过顶臂屈伸', 'arms', '哑铃', ['肘朝前', '全幅度'], []),
 
-  e('plank', '平板支撑', 'core', '自重', ['臀不塌', '呼吸均匀'], [], { mode: 'duration' }),
+  e('plank', '平板支撑', 'core', '自重',
+    ['肘在肩下，身体一条直线', '收腹、臀不要塌或过高', '头颈中立'],
+    [],
+    { mode: 'duration', mistakes: ['塌腰', '耸肩', '屁股抬太高', '憋气'], breathing: '全程均匀呼吸' }),
   e('hanging-leg-raise', '悬垂举腿', 'core', '自重', ['控制摆动', '骨盆后倾'], [], { mode: 'reps', load: 'bodyweight' }),
   e('cable-crunch', '绳索卷腹', 'core', '器械', ['脊柱屈曲', '不要用手拉'], []),
   e('ab-wheel', '健腹轮', 'core', '自重', ['核心收紧', '不要塌腰'], [], { mode: 'reps', load: 'bodyweight' }),
@@ -125,6 +154,14 @@ export const EXERCISES: Exercise[] = (() => {
 export const EXERCISE_BY_ID = new Map(
   [...EXERCISES, ...shadowed].map((x) => [x.id, x] as const),
 );
+
+// 课表里的「传统硬拉」对应扩展包杠铃硬拉，补别名方便搜索，不改上游名称。
+{
+  const conventional = EXERCISE_BY_ID.get('ext-barbell-deadlift');
+  if (conventional && !(conventional.alias ?? []).includes('传统硬拉')) {
+    conventional.alias = [...(conventional.alias ?? []), '传统硬拉'];
+  }
+}
 
 /**
  * 当前会话里的自定义动作。由 store 在读写时同步到这里，

@@ -116,3 +116,21 @@ describe('lookup 与名称', () => {
     expect(a).not.toBe(b);
   });
 });
+
+describe('要领字段', () => {
+  it('姿势要点、常见错误和呼吸会写入自定义动作', () => {
+    const result = normalizeCustomExercise({
+      name: '高脚杯深蹲练习',
+      mode: 'load_reps',
+      group: 'legs',
+      cues: ['  背保持中立  ', '', '膝与脚尖同向'],
+      mistakes: ['膝内扣'],
+      breathing: '  下蹲吸气、起来呼气  ',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.exercise.cues).toEqual(['背保持中立', '膝与脚尖同向']);
+    expect(result.exercise.mistakes).toEqual(['膝内扣']);
+    expect(result.exercise.breathing).toBe('下蹲吸气、起来呼气');
+  });
+});

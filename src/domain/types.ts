@@ -17,7 +17,12 @@ export interface Exercise {
   mode: TrackingMode;
   load: LoadConvention;
   implementCount?: number;
+  /** 姿势要点。旧数据只有这一栏扁平要领，继续作为姿势要点展示。 */
   cues?: string[];
+  /** 常见错误。 */
+  mistakes?: string[];
+  /** 呼吸提示。 */
+  breathing?: string;
   alternatives?: Id[];
 }
 

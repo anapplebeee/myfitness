@@ -7,7 +7,7 @@
  * - 历史空白不自动补造成未完成。
  */
 
-import type { Template } from '../content/types';
+import type { PlanDay, Template } from '../content/types';
 import {
   canDispose,
   canSetMinimumTarget,
@@ -37,16 +37,39 @@ export interface BuildOptions {
   idFactory: (prefix: string) => string;
 }
 
-/** 按模板生成若干周的发生项；同一 slot 每周唯一。 */
+export function templateHorizonEnd(template: Template): string | null {
+  return template.effectiveTo ?? null;
+}
+
+/**
+ * 某一训练日在指定周的计划日期。
+ * 写了 date 的训练日只在它所在的那一周出现，不按 slot 每周重复。
+ */
+export function scheduledDateForDay(day: PlanDay, weekStart: string): string | null {
+  if (day.date) {
+    return mondayOf(day.date) === weekStart ? day.date : null;
+  }
+  return addDays(weekStart, day.slot);
+}
+
+function inTemplateWindow(template: Template, date: string, today: string): boolean {
+  if (date < today) return false;
+  if (template.effectiveFrom && date < template.effectiveFrom) return false;
+  if (template.effectiveTo && date > template.effectiveTo) return false;
+  return true;
+}
+
+/** 按模板生成若干周的发生项；同一 slot 每周唯一。超过 effectiveTo 的日期不会生成。 */
 export function buildOccurrences(options: BuildOptions): PlannedOccurrence[] {
   const { template, fromWeekStart, weeks, today, idFactory } = options;
   const out: PlannedOccurrence[] = [];
   for (let w = 0; w < weeks; w += 1) {
     const weekStart = addDays(fromWeekStart, w * 7);
+    if (template.effectiveTo && weekStart > template.effectiveTo) break;
     for (const day of template.days) {
-      const date = addDays(weekStart, day.slot);
-      // 计划生效周只包含生效日及以后的安排
-      if (date < today) continue;
+      const date = scheduledDateForDay(day, weekStart);
+      if (!date) continue;
+      if (!inTemplateWindow(template, date, today)) continue;
       out.push({
         id: idFactory('occ'),
         planVersionId: `${template.id}@v${template.version}`,
@@ -61,6 +84,28 @@ export function buildOccurrences(options: BuildOptions): PlannedOccurrence[] {
     }
   }
   return out;
+}
+
+/** 取消该模板在适用期之后仍为 scheduled 的发生项，避免旧逻辑预建的未来课留下来。 */
+export function clipOccurrencesToHorizon(
+  occurrences: PlannedOccurrence[],
+  template: Template,
+  recordedAt: string,
+): PlannedOccurrence[] {
+  const until = templateHorizonEnd(template);
+  if (!until) return occurrences;
+  const versionPrefix = `${template.id}@`;
+  return occurrences.map((o) => {
+    if (!o.planVersionId.startsWith(versionPrefix)) return o;
+    if (o.disposition !== 'scheduled') return o;
+    if (o.scheduledDate <= until) return o;
+    return {
+      ...o,
+      disposition: 'cancelled' as const,
+      dispositionReason: '超出计划适用期',
+      disposedAt: recordedAt,
+    };
+  });
 }
 
 /** 幂等补齐：已存在的 (planVersionId, weekStart, slotId) 不重复创建。 */
@@ -138,13 +183,17 @@ export function switchTemplate(options: {
   });
 
   const targetWeekStart = mondayOf(effectiveFrom);
-  const merged = ensureOccurrences(kept, {
-    template: next,
-    fromWeekStart: targetWeekStart,
-    weeks: PREDEFINED_WEEKS,
-    today: effectiveFrom,
-    idFactory,
-  });
+  const merged = clipOccurrencesToHorizon(
+    ensureOccurrences(kept, {
+      template: next,
+      fromWeekStart: targetWeekStart,
+      weeks: PREDEFINED_WEEKS,
+      today: effectiveFrom,
+      idFactory,
+    }),
+    next,
+    recordedAt,
+  );
 
   const affectedWeeks = [...new Set([...kept, ...merged].map((o) => o.weekStart))].sort();
   let nextGoals = ensureWeekGoals(goals, merged);

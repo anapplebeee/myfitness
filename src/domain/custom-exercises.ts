@@ -7,6 +7,7 @@
 import { EXERCISE_BY_ID } from '../content/exercises';
 import type { Exercise } from '../content/types';
 import type { LoadConvention, MuscleGroup, TrackingMode } from './types';
+import { applyCueFields } from './exercise-cues';
 
 export const CUSTOM_EXERCISE_PREFIX = 'custom-ex-';
 
@@ -49,6 +50,8 @@ export interface CustomExerciseDraft {
   group?: MuscleGroup;
   equipment?: string;
   cues?: string[];
+  mistakes?: string[];
+  breathing?: string;
 }
 
 export type CustomExerciseResult =
@@ -82,14 +85,17 @@ export function normalizeCustomExercise(
     }
     return {
       ok: true,
-      exercise: {
-        ...options.existing,
-        name,
-        group,
-        equipment,
-        mode: options.existing.mode,
-        load: options.existing.load,
-      },
+      exercise: applyCueFields<Exercise>(
+        {
+          ...options.existing,
+          name,
+          group,
+          equipment,
+          mode: options.existing.mode,
+          load: options.existing.load,
+        },
+        draft,
+      ),
     };
   }
 
@@ -104,13 +110,16 @@ export function normalizeCustomExercise(
 
   return {
     ok: true,
-    exercise: {
-      id,
-      name,
-      group,
-      equipment,
-      mode: draft.mode,
-      load: defaultLoadForMode(draft.mode),
-    },
+    exercise: applyCueFields<Exercise>(
+      {
+        id,
+        name,
+        group,
+        equipment,
+        mode: draft.mode,
+        load: defaultLoadForMode(draft.mode),
+      },
+      draft,
+    ),
   };
 }

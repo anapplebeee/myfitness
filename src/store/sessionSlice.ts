@@ -17,6 +17,7 @@ import {
 import { isValidCompletedSession } from '../domain/week';
 import { allocateSupersetId, pruneSupersets, toggleSupersetWithNeighbor } from '../domain/supersets';
 import { mondayOf } from '../domain/plan';
+import { isPlaceholderDay } from '../domain/template';
 import {
   state,
   schedulePersist,
@@ -44,6 +45,7 @@ export const sessionSlice = {
     const tpl = state.activeTemplateId ? resolveTemplate(state.activeTemplateId) : null;
     const day = tpl?.days.find((d) => d.id === dayId);
     if (!tpl || !day) return null;
+    if (isPlaceholderDay(day)) return null;
     const today = businessDate();
     const candidate = planOccurrenceForDay(state, tpl.id, day.id, today);
     // 已经被别的场次满足的项目不再绑定，否则两场训练会抢同一个计划项
@@ -82,7 +84,8 @@ export const sessionSlice = {
          * 用户会用"每组都要填"的印象把它关掉，等于白做。
          */
         const meta = lookupExercise(pe.exerciseId);
-        const warm = top > 0 && meta?.equipment === '杠铃'
+        const skipped = pe.skip === true;
+        const warm = !skipped && top > 0 && meta?.equipment === '杠铃'
           ? buildWarmup({ workingGrams: top, isBarbell: true })
           : [];
         return {
@@ -112,18 +115,27 @@ export const sessionSlice = {
             /*
              * 按"上次对应组"预填，而不是把上次最高重量铺满所有组。
              * 递增组 / 递减组 / 顶组+回退组时，铺满会让后面几组从一开始就错。
-             * 上次组数不足时沿用最后一组；完全没有历史才留空。
+             * 上次组数不足时沿用最后一组；完全没有历史才用计划上的参考重量/时长。
              */
             const prev = last[i] ?? last[last.length - 1];
-            const load = prev?.loadGrams ?? (top > 0 ? top : null);
-            const reps = prev?.reps ?? (top > 0 ? Math.min(pe.repMax, Math.max(pe.repMin, topReps)) : null);
+            const prescribed = pe.prescribedLoadGrams ?? null;
+            const load = prev?.loadGrams ?? (top > 0 ? top : prescribed);
+            const reps =
+              meta?.mode === 'duration'
+                ? null
+                : prev?.reps
+                  ?? (top > 0 || prescribed != null ? Math.min(pe.repMax, Math.max(pe.repMin, topReps)) : pe.repMin);
+            const durationSeconds =
+              meta?.mode === 'duration'
+                ? (prev?.durationSeconds ?? pe.prescribedDurationSeconds ?? null)
+                : null;
             return {
               id: nextId('set'),
               kind: 'work' as const,
-              status: 'planned' as const,
-              loadGrams: load,
-              reps,
-              durationSeconds: null,
+              status: skipped ? 'skipped' as const : 'planned' as const,
+              loadGrams: meta?.mode === 'duration' || skipped ? null : load,
+              reps: meta?.mode === 'duration' || skipped ? null : reps,
+              durationSeconds: skipped ? null : durationSeconds,
               distanceMeters: null,
               rpe: null,
               completedAt: null,

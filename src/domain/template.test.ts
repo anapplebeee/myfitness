@@ -204,3 +204,16 @@ describe('模板超级组', () => {
     expect(t.days[0]!.exercises[0]!.supersetId).toBeUndefined();
   });
 });
+
+describe('占位训练日', () => {
+  it('占位训练日允许为空，普通空训练日仍报错', () => {
+    const t = tpl();
+    t.days[0]!.exercises = [];
+    t.days[0]!.placeholder = true;
+    t.days[0]!.title = 'B 上肢';
+    expect(validateTemplate(t).some((i) => i.message.includes('至少需要一个动作'))).toBe(false);
+    const plain = tpl();
+    plain.days[0]!.exercises = [];
+    expect(validateTemplate(plain).some((i) => i.message.includes('至少需要一个动作'))).toBe(true);
+  });
+});

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName } from '../content/exercises';
+import { isPlaceholderDay } from '../domain/template';
 import {
   addDays,
   businessDate,
@@ -96,6 +97,22 @@ const targetReason = ref('');
 
 /** 跨周后移的确认：记录待处理的 scope 与超出项数。 */
 const shiftAsk = ref<{ scope: ShiftScope; date: string; overflow: number } | null>(null);
+
+function occurrenceSummary(o: PlannedOccurrence): string {
+  const tplId = o.planVersionId.split('@')[0] ?? '';
+  const tpl = store.templateById(tplId);
+  const dayId = tplId && o.slotId.startsWith(tplId + '-') ? o.slotId.slice(tplId.length + 1) : '';
+  const day = tpl?.days.find((d) => d.id === dayId);
+  if (!day || isPlaceholderDay(day)) {
+    const names = o.exerciseIds.slice(0, 3).map((id) => exerciseName(id)).join(' · ');
+    return names || '动作清单待补充';
+  }
+  const names = day.exercises.map((pe) =>
+    pe.skip ? exerciseName(pe.exerciseId) + '（跳过）' : exerciseName(pe.exerciseId),
+  );
+  if (names.length <= 4) return names.join(' · ');
+  return names.slice(0, 3).join(' · ') + ' · 等 ' + String(names.length) + ' 个动作';
+}
 
 function openActions(o: PlannedOccurrence): void {
   acting.value = o;
@@ -420,7 +437,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
           <span class="item__body">
             <span class="h3">{{ o.title }}</span>
             <span class="tiny">
-              {{ o.exerciseIds.slice(0, 3).map((id) => exerciseName(id)).join(' · ') }}
+              {{ occurrenceSummary(o) }}
               <template v-if="o.dispositionReason"> · {{ o.dispositionReason }}</template>
             </span>
           </span>
@@ -589,7 +606,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
               <span class="item__body">
                 <span class="h3">{{ o.title }}</span>
                 <span class="tiny">
-                  {{ o.exerciseIds.slice(0, 3).map((id) => exerciseName(id)).join(' · ') }}
+                  {{ occurrenceSummary(o) }}
                 </span>
               </span>
               <span class="chip chip--sm" :class="occurrenceState(o).cls">{{ occurrenceState(o).text }}</span>

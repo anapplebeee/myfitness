@@ -2,6 +2,7 @@
 /**
  * 今日页首屏英雄区：按当天训练状态切换标题、摘要和主按钮。
  */
+import { computed } from 'vue';
 import { exerciseName } from '../content/exercises';
 import { formatVolume, shortDate } from '../domain/units';
 import { completedSetCount, plannedSetCount, sessionVolumeGrams } from '../domain/metrics';
@@ -10,7 +11,7 @@ import { todayHeroPrimaryLabel, todayHeroSecondaryLabel } from './todayStatus';
 
 interface PlanPreview {
   title: string;
-  exercises: { exerciseId: string; sets: number }[];
+  exercises: { exerciseId: string; sets: number; skip?: boolean }[];
 }
 
 const props = defineProps<{
@@ -30,6 +31,16 @@ const emit = defineEmits<{
   (e: 'go-plan'): void;
   (e: 'go-train'): void;
 }>();
+
+const planChip = computed(() => {
+  const plan = props.todayPlan;
+  if (!plan) return '';
+  const active = plan.exercises.filter((ex) => !ex.skip).length;
+  const skipped = plan.exercises.length - active;
+  const parts = [String(active) + ' 个动作', String(props.todayPlanSets) + ' 组'];
+  if (skipped) parts.splice(1, 0, String(skipped) + ' 项跳过');
+  return parts.join(' · ');
+});
 
 function onPrimary(): void {
   if (props.todayInfo.state === 'partial') emit('continue-session');
@@ -93,12 +104,12 @@ function onPrimary(): void {
     <div v-else-if="todayPlan" class="hero__plan">
       <div class="hero__plan-head">
         <span class="label">{{ todayInfo.occurrence ? '今日计划' : '按模板今天该练' }}</span>
-        <span class="chip chip--sm hero__chip">{{ todayPlan.exercises.length }} 个动作 · {{ todayPlanSets }} 组</span>
+        <span class="chip chip--sm hero__chip">{{ planChip }}</span>
       </div>
       <p class="hero__plan-title">{{ todayPlan.title }}</p>
       <div class="hero__exercises">
-        <span v-for="ex in todayPlan.exercises.slice(0, 4)" :key="ex.exerciseId" class="hero__ex">
-          {{ exerciseName(ex.exerciseId) }}
+        <span v-for="(ex, i) in todayPlan.exercises.slice(0, 4)" :key="ex.exerciseId + '-' + i" class="hero__ex">
+          {{ exerciseName(ex.exerciseId) }}{{ ex.skip ? '（跳过）' : '' }}
         </span>
       </div>
       <p v-if="!todayInfo.occurrence" class="tiny hero__plan-note">

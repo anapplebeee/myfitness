@@ -4,6 +4,7 @@ import { store } from '../store/appStore';
 import { trainDayChip } from './trainStatus';
 import { displayToKg, useLoadUnit } from '../composables/useLoadUnit';
 import { mergeExercises, exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
+import { isPlaceholderDay, startBlockReason } from '../domain/template';
 import { isCustomExerciseId } from '../domain/custom-exercises';
 import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
 import { businessDate, formatDuration, formatVolume, shortDate } from '../domain/units';
@@ -190,7 +191,22 @@ function onCustomSaved(): void {
  * 已完成的直接打开记录，已顺延的明确告知会记为加练，
  * 避免"练完了还能再练一次，周目标却没动"。
  */
+function daySummary(day: { title: string; exercises: Array<{ exerciseId: string; skip?: boolean }> }): string {
+  if (isPlaceholderDay(day as never)) return '动作清单待补充，不能开训';
+  const names = day.exercises.map((item) => {
+    const name = exerciseName(item.exerciseId);
+    return item.skip ? name + '（跳过）' : name;
+  });
+  if (names.length <= 4) return names.join(' · ');
+  return names.slice(0, 3).join(' · ') + ' · 等 ' + String(names.length) + ' 个动作';
+}
+
 function startFromTemplate(dayId: string): void {
+  const day = currentTemplate.value?.days.find((item) => item.id === dayId);
+  if (day && isPlaceholderDay(day)) {
+    push(startBlockReason(day) ?? '这节课还没有动作清单，不能开一场空课。', 'error');
+    return;
+  }
   const info = store.planStateForDay(dayId);
   if (info.status === 'done') {
     push('今天这一项已经完成了', 'success');
@@ -527,9 +543,7 @@ function loadMoreHistory(): void {
               <span class="day__body">
                 <span class="h3">{{ day.title }}</span>
                 <span class="tiny">
-                  {{ day.exercises.map((e) => exerciseName(e.exerciseId)).slice(0, 3).join(' · ') }}
-                  <!-- 只列前三个；超过时说明总数，否则用户以为这个动作只有 3 个 -->
-                  <template v-if="day.exercises.length > 3"> · 等 {{ day.exercises.length }} 个动作</template>
+                  {{ daySummary(day) }}
                 </span>
               </span>
               <span v-if="dayChip(day.id)" class="chip chip--sm" :class="dayChip(day.id)!.cls">
@@ -542,8 +556,8 @@ function loadMoreHistory(): void {
           </div>
 
           <div class="card card--flat template__policy">
-            <p class="label">渐进规则</p>
-            <p class="small">{{ currentTemplate.progression }}</p>
+            <p class="label">加重量规则</p>
+            <p class="small template__policy-text">{{ currentTemplate.progression }}</p>
           </div>
         </div>
 

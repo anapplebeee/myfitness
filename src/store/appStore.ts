@@ -6,6 +6,7 @@ import { stateFingerprint } from '../domain/ai-adopt';
 import { loadState } from './repository';
 import { seedState } from './seed';
 import { normalizeActivityFactor } from '../domain/nutrition-policy';
+import { adoptUserCyclePlan } from '../domain/user-cycle-plan';
 import { businessDate } from '../domain/units';
 import {
   state,
@@ -36,6 +37,17 @@ import { transferSlice } from './transferSlice';
  * 这里保留启动、引导、档案与目标，并对外暴露原来的 `store` 形状，
  * 现有调用方不必一次性改导入路径。
  */
+
+function applyUserCyclePlanIfNeeded(): boolean {
+  if (!state.onboarded) return false;
+  const result = adoptUserCyclePlan(state, {
+    today: businessDate(),
+    recordedAt: new Date().toISOString(),
+    idFactory: nextId,
+  });
+  return result.changed;
+}
+
 export const store = {
   state: readonly(state) as Readonly<AppState>,
   ready,
@@ -81,6 +93,7 @@ export const store = {
         Object.assign(state, seedState());
         await persist();
       }
+      applyUserCyclePlanIfNeeded();
       ensurePlanAheadImpl(state);
       ready.value = true;
     } catch (error) {
@@ -167,6 +180,7 @@ export const store = {
       });
     }
     state.onboarded = true;
+    applyUserCyclePlanIfNeeded();
 
     /*
      * 选择"从零开始"时上面把 occurrences 清空了，必须立刻按新模板重建本周计划。

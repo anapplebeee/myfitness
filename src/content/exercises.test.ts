@@ -76,3 +76,27 @@ describe('suggestedAlternatives', () => {
     }
   });
 });
+
+describe('循环课表所需动作', () => {
+  it('新增动作可查到，辅助引体是配重负荷', () => {
+    for (const id of ['bulgarian-split-squat', 'bw-calf-raise', 'hack-squat', 'walking-lunge', 'assisted-pullup']) {
+      expect(EXERCISE_BY_ID.get(id)?.id).toBe(id);
+      expect(EXERCISES.some((e) => e.id === id)).toBe(true);
+    }
+    expect(EXERCISE_BY_ID.get('assisted-pullup')?.load).toBe('assistance');
+    expect(EXERCISE_BY_ID.get('hack-squat')?.equipment).toBe('器械');
+    expect(EXERCISE_BY_ID.get('db-rdl')?.name).toBe('哑铃罗马尼亚硬拉');
+  });
+
+  it('A 下肢要领入库，不含已更正的错字，也不编造 B/C/D 原文', () => {
+    const squat = EXERCISE_BY_ID.get('goblet-squat')!;
+    expect(squat.cues?.length).toBeGreaterThan(0);
+    expect(squat.mistakes).toContain('膝内扣');
+    expect(squat.breathing).toContain('下蹲吸气');
+    const text = [...(squat.cues ?? []), ...(squat.mistakes ?? []), squat.breathing ?? ''].join(' ');
+    expect(text).not.toMatch(/自已|感气|腰绳肌|蹲蹬/);
+    expect(EXERCISE_BY_ID.get('hack-squat')?.cues ?? []).toEqual([]);
+    expect(EXERCISE_BY_ID.get('assisted-pullup')?.cues ?? []).toEqual([]);
+    expect(EXERCISE_BY_ID.get('walking-lunge')?.cues ?? []).toEqual([]);
+  });
+});

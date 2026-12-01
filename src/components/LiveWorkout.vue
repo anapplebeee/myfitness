@@ -11,6 +11,8 @@ import { completedWorkingSets, lastExerciseSets, plannedSetCount } from '../doma
 import { evaluatePersonalRecord, formatPersonalRecordToast } from '../domain/personal-record';
 import { completionSummary, shouldDefaultCredit } from '../domain/completion';
 import { suggestNextLoad } from '../domain/next-load';
+import { sessionTargetHint } from '../domain/session-target';
+import { cueSummaryLine, formCuesOf, hasStructuredCues } from '../domain/exercise-cues';
 import { useRestTimer } from '../composables/useRestTimer';
 import { armRestNotification, disarmRestNotification, ensureRestNotifyPermission } from '../composables/useRestNotification';
 import { useLoadUnit } from '../composables/useLoadUnit';
@@ -148,10 +150,12 @@ const lastWorkSets = computed(() =>
     : [],
 );
 
-/** 下次重量建议；样本不足返回 null，只展示记录、不硬给结论。 */
+/** 下次重量建议；样本不足返回 null，只展示记录、不硬给结论。辅助配重不加重量。 */
 const loadSuggestion = computed(() => {
   const ex = activeExercise.value;
   if (!ex) return null;
+  const def = lookupExercise(ex.exerciseId);
+  if (def?.load === 'assistance') return null;
   return suggestNextLoad({
     sets: lastWorkSets.value,
     repMin: ex.repMin,
@@ -159,6 +163,23 @@ const loadSuggestion = computed(() => {
     incrementGrams: ex.incrementGrams,
   });
 });
+
+const planExercise = computed(() => {
+  const session = store.state.sessions.find((s) => s.id === props.sessionId);
+  const ex = activeExercise.value;
+  if (!session?.templateId || !session.dayId || !ex) return null;
+  const day = store.templateById(session.templateId)?.days.find((d) => d.id === session.dayId);
+  if (!day) return null;
+  return day.exercises[ex.order] ?? day.exercises.find((item) => item.exerciseId === ex.exerciseId) ?? null;
+});
+
+const activeDef = computed(() => (activeExercise.value ? lookupExercise(activeExercise.value.exerciseId) : undefined));
+const cueLine = computed(() => cueSummaryLine(activeDef.value, 2));
+const cueMistakes = computed(() => activeDef.value?.mistakes ?? []);
+const cueBreathing = computed(() => activeDef.value?.breathing?.trim() ?? '');
+const showCuePanel = computed(() => hasStructuredCues(activeDef.value));
+const cuesOpen = ref(false);
+watch(() => activeExercise.value?.exerciseId, () => { cuesOpen.value = false; });
 
 /** 首组工作重量：优先用用户刚输入的草稿，其次用已保存值。 */
 const firstWorkLoad = computed(() => {
@@ -422,14 +443,18 @@ const pickerResults = computed(() => {
   );
 });
 
-/** 目标提示按模式给：计时/距离类不该显示"N 次"。 */
+/** 目标提示按模式给：计时动作要写出秒数；下次目标只是意向。 */
 function targetHint(ex: { exerciseId: string; targetSets: number; repMin: number; repMax: number }): string {
   const def = lookupExercise(ex.exerciseId);
-  const mode = def?.mode ?? 'load_reps';
-  if (mode === 'duration') return '目标 ' + ex.targetSets + ' 组 · 每组计时';
-  if (mode === 'distance_duration') return '目标 ' + ex.targetSets + ' 组 · 每组记距离与时长';
-  if (mode === 'reps') return '目标 ' + ex.targetSets + ' 组 × ' + ex.repMin + '–' + ex.repMax + ' 次（自重）';
-  return '目标 ' + ex.targetSets + ' 组 × ' + ex.repMin + '–' + ex.repMax + ' 次';
+  const plan = planExercise.value;
+  return sessionTargetHint({
+    mode: def?.mode,
+    targetSets: ex.targetSets,
+    repMin: ex.repMin,
+    repMax: ex.repMax,
+    nextTargetDurationSeconds: plan?.exerciseId === ex.exerciseId ? plan.nextTargetDurationSeconds : undefined,
+    perSide: plan?.exerciseId === ex.exerciseId ? plan.perSide : undefined,
+  });
 }
 
 /**
@@ -850,6 +875,13 @@ const progress = computed(() => {
             <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
           </div>
           <p class="tiny">{{ lastHint(activeExercise.exerciseId) }} · {{ targetHint(activeExercise) }}</p>
+          <p v-if="planExercise?.skip" class="tiny" data-testid="plan-skip-note">
+            按计划跳过{{ planExercise.skipNote ? `：${planExercise.skipNote}` : '' }}。不要用别的动作顶上训练量。
+          </p>
+          <p v-else-if="planExercise?.loadNote || planExercise?.nextTargetNote" class="tiny">
+            <template v-if="planExercise.loadNote">{{ planExercise.loadNote }}</template>
+            <template v-if="planExercise.nextTargetNote"> · {{ planExercise.nextTargetNote }}</template>
+          </p>
           <p v-if="pairHint" class="tiny" data-testid="superset-hint">{{ pairHint }}</p>
           <!-- 杠铃片：每边挂多少 -->
           <p v-if="plateHint" class="tiny live__plates">
@@ -884,6 +916,19 @@ const progress = computed(() => {
           <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">
             要领
           </button>
+        </div>
+      </div>
+
+      <div v-if="showCuePanel" class="live__cues" data-testid="live-cues">
+        <p v-if="cueLine" class="tiny">{{ cueLine }}</p>
+        <p v-else class="tiny">点开可查看姿势要点、常见错误和呼吸。</p>
+        <button class="btn btn--ghost btn--sm" type="button" @click="cuesOpen = !cuesOpen">
+          {{ cuesOpen ? '收起要点' : '错误与呼吸' }}
+        </button>
+        <div v-if="cuesOpen" class="live__cues-detail">
+          <p v-if="formCuesOf(activeDef).length" class="tiny"><strong>姿势：</strong>{{ formCuesOf(activeDef).join('；') }}</p>
+          <p v-if="cueMistakes.length" class="tiny"><strong>常见错误：</strong>{{ cueMistakes.join('；') }}</p>
+          <p v-if="cueBreathing" class="tiny"><strong>呼吸：</strong>{{ cueBreathing }}</p>
         </div>
       </div>
 
@@ -1821,7 +1866,20 @@ const progress = computed(() => {
 .live__plates-warn {
   color: var(--clay);
 }
-</style>
+.live__cues {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(var(--ink-rgb), 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.live__cues-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 
 /* 热身组：弱化但不隐藏——用户要能看到"先做这些再加重量" */
 .set--warmup {
@@ -1835,4 +1893,5 @@ const progress = computed(() => {
   font-size: 11px;
   letter-spacing: 0;
 }
+</style>
 

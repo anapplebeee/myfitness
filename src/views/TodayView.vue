@@ -22,6 +22,8 @@ import { openSession, startLive } from '../composables/useOverlay';
 import type { NavigatePayload } from '../types/nav';
 import { computeWeek, dayStatesForWeek, statusLabel, targetNarrative } from '../domain/week';
 import { todayTraining } from '../domain/today';
+import { isPlaceholderDay, startBlockReason } from '../domain/template';
+import { useToast } from '../composables/useToast';
 import {
   DEFAULT_WATER_GOAL_ML,
   WATER_QUICK_ADD,
@@ -30,6 +32,7 @@ import {
   waterTotal,
 } from '../domain/water';
 
+const { push } = useToast();
 const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 withDefaults(defineProps<{ greetingName?: string }>(), { greetingName: '你' });
 
@@ -94,6 +97,10 @@ const todayPlan = computed(() => {
     const bySlot = tpl.days.find((d) => `${tpl.id}-${d.id}` === occ.slotId);
     if (bySlot) return bySlot;
   }
+  // 按具体日期排的课只在当天显示，不要按星期循环到下一周。
+  const dated = tpl.days.find((d) => d.date === today);
+  if (dated) return dated;
+  if (tpl.days.some((d) => d.date)) return null;
   /*
    * 按模板 slot（0=周一…6=周日）反查，不要把星期几当数组下标。
    * 4 天模板只有 4 个 day，周六取 days[5] 会 undefined 并回退 days[0]，
@@ -106,7 +113,7 @@ const todayPlan = computed(() => {
 
 /** 今天预计的组数：给首屏一句话说明，替代整列动作清单。 */
 const todayPlanSets = computed(() =>
-  todayPlan.value?.exercises.reduce((sum, ex) => sum + ex.sets, 0) ?? 0,
+  todayPlan.value?.exercises.reduce((sum, ex) => (ex.skip ? sum : sum + ex.sets), 0) ?? 0,
 );
 
 const recent = computed(() =>
@@ -245,6 +252,10 @@ function startWorkout(): void {
     return;
   }
   const day = todayPlan.value;
+  if (day && isPlaceholderDay(day)) {
+    push(startBlockReason(day) ?? '这节课还没有动作清单，不能开一场空课。', 'error');
+    return;
+  }
   if (day) {
     const session = store.startSessionFromDay(day.id);
     if (session) {

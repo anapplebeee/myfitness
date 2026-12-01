@@ -16,6 +16,22 @@ export interface TemplateIssue {
   message: string;
 }
 
+export function isPlaceholderDay(day: PlanDay): boolean {
+  return day.placeholder === true || day.exercises.length === 0;
+}
+
+export function weekdaySlotOf(date: string): number {
+  const d = new Date(`${date}T12:00:00`);
+  return (d.getDay() + 6) % 7;
+}
+
+export function startBlockReason(day: PlanDay): string | null {
+  if (isPlaceholderDay(day)) {
+    return `${day.title} 还没有动作清单，等补充后再开始。不能开一场空课。`;
+  }
+  return null;
+}
+
 const MAX_SETS = 10;
 const MIN_REPS = 1;
 const MAX_REPS = 100;
@@ -38,7 +54,21 @@ export function validateTemplate(t: Template): TemplateIssue[] {
     }
     slots.add(day.slot);
 
-    if (!day.exercises.length) {
+    if (day.date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day.date)) {
+        issues.push({ path: `day.${day.id}.date`, message: `${day.title} 的日期不合法` });
+      } else if (weekdaySlotOf(day.date) !== day.slot) {
+        issues.push({ path: `day.${day.id}.slot`, message: `${day.title} 的星期与日期不一致` });
+      }
+    }
+    if (day.placeholder) {
+      if (!day.title.trim()) {
+        issues.push({ path: `day.${day.id}.title`, message: '占位课需要一个名称' });
+      }
+      if (day.exercises.length) {
+        issues.push({ path: `day.${day.id}.exercises`, message: `${day.title} 已标为占位课，不应再填写动作；动作清单未提供前请留空` });
+      }
+    } else if (!day.exercises.length) {
       issues.push({ path: `day.${day.id}.exercises`, message: `${day.title} 至少需要一个动作` });
     }
     if (day.exercises.length > 12) {
@@ -63,6 +93,14 @@ export function validateTemplate(t: Template): TemplateIssue[] {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}.rest`, message: `${name} 的休息需在 0–${MAX_REST} 秒之间` });
       }
     }
+  }
+
+  const dates = t.days.map((d) => d.date).filter((d): d is string => Boolean(d));
+  if (new Set(dates).size !== dates.length) {
+    issues.push({ path: 'days', message: '同一日期不能安排两节课' });
+  }
+  if (t.effectiveFrom && t.effectiveTo && t.effectiveFrom > t.effectiveTo) {
+    issues.push({ path: 'effectiveTo', message: '计划截止日期不能早于起始日' });
   }
   return issues;
 }
@@ -122,7 +160,7 @@ export function removeDay(t: Template, dayId: string): Template {
   return next;
 }
 
-export function updateDay(t: Template, dayId: string, patch: Partial<Pick<PlanDay, 'title' | 'slot'>>): Template {
+export function updateDay(t: Template, dayId: string, patch: Partial<Pick<PlanDay, 'title' | 'slot' | 'date' | 'placeholder'>>): Template {
   const next = cloneTemplate(t);
   const day = next.days.find((d) => d.id === dayId);
   if (day) Object.assign(day, patch);

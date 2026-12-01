@@ -16,6 +16,7 @@ import { EPLEY_FORMULA_TEXT } from '../domain/personal-record';
 import { volumeEligible } from '../domain/tracking';
 import { formatLoad } from '../domain/units';
 import { useBackLayer } from '../composables/useBackLayer';
+import { formCuesOf, hasStructuredCues } from '../domain/exercise-cues';
 
 const props = defineProps<{ exerciseId: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -56,7 +57,10 @@ const shownImage = computed<string>(() => {
   return frameIdx.value === 0 ? f[0] : f[1];
 });
 const muscle = computed(() => MUSCLES.find((m) => m.id === def.value?.group)?.label ?? '');
-const cues = computed(() => def.value?.cues ?? []);
+const cues = computed(() => formCuesOf(def.value));
+const mistakes = computed(() => def.value?.mistakes ?? []);
+const breathing = computed(() => def.value?.breathing?.trim() ?? '');
+const hasCues = computed(() => hasStructuredCues(def.value));
 
 const modeText = computed(() => {
   switch (def.value?.mode) {
@@ -117,14 +121,28 @@ const showsEpley = computed(() => {
       </div>
 
       <div class="demo__cues">
-        <p class="label">动作要领</p>
+        <p class="label">姿势要点</p>
         <ul v-if="cues.length" class="demo__list">
-          <li v-for="(c, i) in cues" :key="i">{{ c }}</li>
+          <li v-for="(c, i) in cues" :key="'c'+i">{{ c }}</li>
         </ul>
-        <p v-else class="small demo__nocue">
-          这个动作没有内置要领。通用原则：全程控制、不借力、动作幅度完整；有疼痛就停。
-        </p>
+        <p v-else class="small demo__nocue">这个动作还没有姿势要点。</p>
       </div>
+
+      <div v-if="mistakes.length" class="demo__cues">
+        <p class="label">常见错误</p>
+        <ul class="demo__list">
+          <li v-for="(c, i) in mistakes" :key="'m'+i">{{ c }}</li>
+        </ul>
+      </div>
+
+      <div v-if="breathing" class="demo__cues">
+        <p class="label">呼吸</p>
+        <p class="small demo__nocue">{{ breathing }}</p>
+      </div>
+
+      <p v-if="!hasCues" class="small demo__nocue" style="margin-top: 12px">
+        这个动作没有内置要领。通用原则：全程控制、不借力、动作幅度完整；有疼痛就停。
+      </p>
 
       <p v-if="showsEpley" class="tiny demo__formula">{{ EPLEY_FORMULA_TEXT }}</p>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { store } from '../store/appStore';
-import { mergeExercises, MUSCLES, exerciseName } from '../content/exercises';
+import { mergeExercises, MUSCLES, exerciseName, lookupExercise } from '../content/exercises';
 import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
 import type { Exercise } from '../content/types';
 import type { PlanDay, PlanExercise, Template } from '../content/types';
@@ -21,6 +21,7 @@ import {
   validateTemplate,
 } from '../domain/template';
 import { canToggleSuperset, isInSuperset, supersetHint, supersetLetters } from '../domain/supersets';
+import { planExerciseCaption } from '../domain/session-target';
 import { useToast } from '../composables/useToast';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 
@@ -306,6 +307,7 @@ const filteredGroups = computed(() => {
               <button class="icon-btn ex__btn" aria-label="删除" @click="onRemoveExercise(i)">✕</button>
             </div>
           </div>
+          <p class="tiny" style="margin-top: 6px">{{ planExerciseCaption({ ...ex, mode: lookupExercise(ex.exerciseId)?.mode }) }}</p>
           <div class="ex__grid">
             <label class="ex__field">
               <span class="tiny">组数</span>

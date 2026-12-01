@@ -7,13 +7,13 @@
  */
 import { reactive, ref, watch } from 'vue';
 import type { AppState, Session } from '../domain/types';
-import { addDays, businessDate } from '../domain/units';
+import { businessDate } from '../domain/units';
 import { saveState } from './repository';
 import { seedState } from './seed';
 import { loadSyncState, saveSyncState } from './syncStateStore';
 import { TEMPLATE_BY_ID, syncCustomExercises } from '../content/exercises';
 import type { Template } from '../content/types';
-import { ensureWeekGoals, mondayOf } from '../domain/plan';
+import { clipOccurrencesToHorizon, ensureOccurrences, ensureWeekGoals, mondayOf, PREDEFINED_WEEKS } from '../domain/plan';
 import type { PlannedOccurrence } from '../domain/week';
 
 export const state = reactive<AppState>(seedState());
@@ -77,28 +77,21 @@ export function ensurePlanAheadImpl(state: AppState): void {
   if (!template) return;
   const today = businessDate();
   const from = mondayOf(today);
-  const missing = [0, 1, 2, 3]
-    .map((i) => addDays(from, i * 7))
-    .filter((w) => !state.occurrences.some((o) => o.weekStart === w));
-  if (!missing.length) return;
-  const occ = [...state.occurrences];
-  for (const weekStart of missing) {
-    for (const day of template.days) {
-      const date = addDays(weekStart, day.slot);
-      if (date < today) continue;
-      occ.push({
-        id: uid('occ'),
-        planVersionId: `${template.id}@v${template.version}`,
-        weekStart,
-        originalDate: date,
-        scheduledDate: date,
-        title: day.title,
-        slotId: `${template.id}-${day.id}`,
-        exerciseIds: day.exercises.map((e) => e.exerciseId),
-        disposition: 'scheduled',
-      });
-    }
-  }
+  const occ = clipOccurrencesToHorizon(
+    ensureOccurrences(state.occurrences, {
+      template,
+      fromWeekStart: from,
+      weeks: PREDEFINED_WEEKS,
+      today,
+      idFactory: uid,
+    }),
+    template,
+    new Date().toISOString(),
+  );
+  const changed =
+    occ.length !== state.occurrences.length ||
+    occ.some((item, i) => item !== state.occurrences[i]);
+  if (!changed) return;
   state.occurrences = occ;
   state.weekGoals = ensureWeekGoals([...state.weekGoals], occ);
   schedulePersist();

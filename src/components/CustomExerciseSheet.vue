@@ -37,6 +37,9 @@ const draft = reactive<CustomExerciseDraft>({
   mode: 'load_reps',
   group: 'core',
   equipment: '',
+  cues: [],
+  mistakes: [],
+  breathing: '',
 });
 
 function resetDraft(): void {
@@ -45,6 +48,9 @@ function resetDraft(): void {
   draft.mode = ex?.mode ?? 'load_reps';
   draft.group = ex?.group ?? 'core';
   draft.equipment = ex && ex.equipment !== '自定义' ? ex.equipment : '';
+  draft.cues = [...(ex?.cues ?? [])];
+  draft.mistakes = [...(ex?.mistakes ?? [])];
+  draft.breathing = ex?.breathing ?? '';
 }
 
 watch(() => props.exerciseId, resetDraft, { immediate: true });
@@ -75,6 +81,14 @@ function modeLabel(mode: TrackingMode): string {
 
 function setGroup(value: string): void {
   draft.group = value as MuscleGroup;
+}
+
+function cuesText(values: string[] | undefined): string {
+  return (values ?? []).join('\n');
+}
+
+function setCueList(field: 'cues' | 'mistakes', raw: string): void {
+  draft[field] = raw.split('\n').map((item) => item.trim()).filter(Boolean);
 }
 </script>
 
@@ -131,6 +145,31 @@ function setGroup(value: string): void {
       <label class="field" style="margin-top: 12px">
         <span class="tiny">器械（可选）</span>
         <input v-model="draft.equipment" class="input" type="text" placeholder="杠铃 / 哑铃 / 自重" />
+      </label>
+
+      <label class="field" style="margin-top: 12px">
+        <span class="tiny">姿势要点（一行一条）</span>
+        <textarea
+          class="textarea"
+          rows="3"
+          :value="cuesText(draft.cues)"
+          placeholder="例如 背保持中立"
+          @input="setCueList('cues', ($event.target as HTMLTextAreaElement).value)"
+        />
+      </label>
+      <label class="field" style="margin-top: 12px">
+        <span class="tiny">常见错误（一行一条）</span>
+        <textarea
+          class="textarea"
+          rows="3"
+          :value="cuesText(draft.mistakes)"
+          placeholder="例如 膝内扣"
+          @input="setCueList('mistakes', ($event.target as HTMLTextAreaElement).value)"
+        />
+      </label>
+      <label class="field" style="margin-top: 12px">
+        <span class="tiny">呼吸</span>
+        <input v-model="draft.breathing" class="input" type="text" placeholder="例如 下蹲吸气、起来呼气" />
       </label>
 
       <div class="row gap-10" style="margin-top: 18px">
