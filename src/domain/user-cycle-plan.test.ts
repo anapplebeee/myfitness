@@ -33,10 +33,10 @@ describe('力量循环课表', () => {
     expect(tpl.effectiveTo).toBe(USER_CYCLE_EFFECTIVE_TO);
     expect(tpl.days.every((d) => !d.placeholder && d.exercises.length > 0)).toBe(true);
     expect(tpl.days.map((d) => [d.date, d.title])).toEqual([
-      ['2026-12-01', 'B 上肢'],
       ['2026-12-03', 'A 下肢'],
       ['2026-12-05', 'D 上肢 2'],
       ['2026-12-06', 'C 下肢 2'],
+      ['2026-12-08', 'B 上肢'],
     ]);
   });
 
@@ -45,7 +45,8 @@ describe('力量循环课表', () => {
     expect(USER_CYCLE_PROGRESSION).toContain('不会自动跳档');
     expect(USER_CYCLE_PROGRESSION).toContain('今天也不必加重量');
     expect(USER_CYCLE_PROGRESSION).toContain('大肌群 +2.5 kg');
-    expect(USER_CYCLE_PROGRESSION).toContain('本周日不要直接上 50');
+    expect(USER_CYCLE_PROGRESSION).toContain('12-06 不要直接上 50');
+    expect(USER_CYCLE_PROGRESSION).toContain('休息日安排：12-04 / 12-07 / 12-09');
     expect(USER_CYCLE_PROGRESSION).toContain('37.5');
     expect(USER_CYCLE_PROGRESSION).toContain('腿举无器械则跳过');
     expect(tpl.progression).toBe(USER_CYCLE_PROGRESSION);
@@ -105,10 +106,10 @@ describe('力量循环课表', () => {
       idFactory,
     });
     expect(occ.map((o) => [o.scheduledDate, o.title])).toEqual([
-      ['2026-12-01', 'B 上肢'],
       ['2026-12-03', 'A 下肢'],
       ['2026-12-05', 'D 上肢 2'],
       ['2026-12-06', 'C 下肢 2'],
+      ['2026-12-08', 'B 上肢'],
     ]);
     expect(occ.every((o) => o.scheduledDate <= USER_CYCLE_EFFECTIVE_TO)).toBe(true);
     const later = buildOccurrences({
@@ -118,7 +119,16 @@ describe('力量循环课表', () => {
       today: '2026-12-07',
       idFactory,
     });
-    expect(later).toEqual([]);
+    // 新计划跨到第二周：12-08 的 B 属于适用期内，仍应生成
+    expect(later.map((o) => [o.scheduledDate, o.title])).toEqual([['2026-12-08', 'B 上肢']]);
+    const beyond = buildOccurrences({
+      template: tpl,
+      fromWeekStart: '2026-12-14',
+      weeks: 4,
+      today: '2026-12-14',
+      idFactory,
+    });
+    expect(beyond).toEqual([]);
   });
 
   it('已预建到适用期之后的发生项会被裁掉', () => {
@@ -127,8 +137,8 @@ describe('力量循环课表', () => {
         id: 'occ_future',
         planVersionId: tpl.id + '@v' + String(tpl.version),
         weekStart: '2026-12-07',
-        originalDate: '2026-12-08',
-        scheduledDate: '2026-12-08',
+        originalDate: '2026-12-10',
+        scheduledDate: '2026-12-10',
         slotId: tpl.id + '-b',
         title: 'B 上肢',
         exerciseIds: ['bb-bench'],
@@ -194,7 +204,7 @@ describe('adoptUserCyclePlan', () => {
     expect(state.foods).toHaveLength(foodCount);
     expect(state.weights).toHaveLength(weightCount);
     const dates = state.occurrences.filter((o) => o.disposition === 'scheduled').map((o) => o.scheduledDate).sort();
-    expect(dates).toEqual(['2026-12-01', '2026-12-03', '2026-12-05', '2026-12-06']);
+    expect(dates).toEqual(['2026-12-03', '2026-12-05', '2026-12-06', '2026-12-08']);
     expect(state.sessions.some((s) => s.id === 's_ref_2026-11-19_a-lower')).toBe(true);
     expect(state.sessions.some((s) => s.id === 's_ref_2026-11-29_c-lower')).toBe(true);
 
@@ -221,7 +231,7 @@ describe('adoptUserCyclePlan', () => {
     expect(state.sessions).toEqual([]);
   });
 
-  it('占位或不完整的旧课表会升级到第 2 版完整清单', () => {
+  it('占位或不完整的旧课表会升级到最新版完整清单', () => {
     const state = freshState();
     state.customTemplates = [
       {
@@ -241,7 +251,7 @@ describe('adoptUserCyclePlan', () => {
     });
     expect(result.changed).toBe(true);
     const next = state.customTemplates[0]!;
-    expect(next.version).toBe(2);
+    expect(next.version).toBe(USER_CYCLE_PLAN_VERSION);
     expect(next.days).toHaveLength(4);
     expect(next.days.every((d) => !d.placeholder && d.exercises.length > 0)).toBe(true);
   });

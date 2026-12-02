@@ -1,8 +1,9 @@
 /**
  * 侯启明 2026-11-26 自贴、健康师 2026-12-01 确认的力量循环课表。
  *
- * 本周只排 2026-11-30～12-06 的具体日期（A/B/C/D 循环，不是永久固定星期）。
- * 减载周（12-07 起）无细则，不预排、不编造。
+ * 2026-12-03～12-09 为减脂期第 1 周：4 次力量 + 3 次快走。
+ * 力量日按具体日期排期（A/B/C/D 循环，不是永久固定星期）；
+ * 休息日的快走与学习安排写进 progression，不伪装成可开训的训练日。
  */
 import type { Template, PlanDay, PlanExercise } from '../content/types';
 import type { AppState, Session, SetRecord } from './types';
@@ -17,9 +18,9 @@ import { isValidCompletedSession } from './week';
 
 export const USER_CYCLE_PLAN_ID = 'plan-abcd-20261126';
 export const USER_CYCLE_PLAN_SOURCE = 'user-2026-11-26';
-export const USER_CYCLE_PLAN_VERSION = 2;
-export const USER_CYCLE_EFFECTIVE_FROM = '2026-11-30';
-export const USER_CYCLE_EFFECTIVE_TO = '2026-12-06';
+export const USER_CYCLE_PLAN_VERSION = 3;
+export const USER_CYCLE_EFFECTIVE_FROM = '2026-12-03';
+export const USER_CYCLE_EFFECTIVE_TO = '2026-12-09';
 export const USER_CYCLE_REFERENCE_SESSION_ID = 's_ref_2026-11-19_a-lower';
 export const USER_CYCLE_REFERENCE_DATE = '2026-11-19';
 export const USER_CYCLE_C_REFERENCE_SESSION_ID = 's_ref_2026-11-29_c-lower';
@@ -33,15 +34,16 @@ export const ASSISTED_PULLUP_ID = 'assisted-pullup';
 export const CONVENTIONAL_DEADLIFT_ID = 'ext-barbell-deadlift';
 
 export const USER_CYCLE_PROGRESSION = [
-  '加重量规则：同一重量连续两次全组打满后再加。「下次目标」只是意向，不会自动跳档，今天也不必加重量。',
+  '减脂期加重量规则：同一重量连续两次全组打满后再加。「下次目标」只是意向，不会自动跳档，今天也不必加重量。',
+  '本周力量时间：12-03 A 下肢；12-05 D 上肢 2 18:30；12-06 C 下肢 2 16:00；12-08 B 上肢 19:00。',
+  '休息日安排：12-04 / 12-07 / 12-09 19:00 快走 30 分钟；12-04 20:00 学习 1 小时。快走与学习不是训练日，不计入周目标。',
   '步进：大肌群 +2.5 kg，哑铃每只 +2.5 kg，辅助引体配重 −3 kg。',
-  '传统硬拉 45 kg 是 11-29（周日 C）第一次做，按规则应先再做稳一次，本周日不要直接上 50 kg。硬拉排在哈克深蹲之后，用 85–90% 重量，别冲。',
+  '传统硬拉 45 kg 是 11-29（周日 C）第一次做，按规则应先再做稳一次，12-06 不要直接上 50 kg。硬拉排在前蹲之后，用 85–90% 重量，别冲。',
   '卧推表上 35→40 是 +5 kg，与大肌群 +2.5 不一致；有 2.5 kg 的片应先考虑 37.5 kg。',
   '罗马尼亚硬拉 25→30 是两只一共 +5 kg；哑铃若只有 5 kg 档，需 25 kg 打满两次且仍轻松再上 30 kg。',
   '侧平举 5→7.5 相对增幅大，先把 5 kg×15 打满两次再加重。',
   '辅助引体规则是配重 −3 kg，表里目标是 42→40（−2）；优先按规则，或按器械实际档位。',
   '腿举无器械则跳过，不另外加替代动作补量。',
-  '减载周自 2026-12-07 起，细则未提供，不预排。',
 ].join('\n');
 
 function pe(
@@ -76,7 +78,7 @@ export function buildUserCyclePlanTemplate(): Template {
   return {
     id: USER_CYCLE_PLAN_ID,
     title: '力量循环 · A/B/C/D',
-    subtitle: '适用至 2026-12-06。本周按具体日期排期，不是每周固定星期几。',
+    subtitle: '减脂期第 1 周（12-03 ~ 12-09）。力量 4 次 + 快走 3 次；按具体日期排期，不是固定星期。',
     daysPerWeek: 4,
     level: 'intermediate',
     equipment: 'gym',
@@ -85,56 +87,6 @@ export function buildUserCyclePlanTemplate(): Template {
     effectiveFrom: USER_CYCLE_EFFECTIVE_FROM,
     effectiveTo: USER_CYCLE_EFFECTIVE_TO,
     days: [
-      datedDay(`${USER_CYCLE_PLAN_ID}-b`, 'B 上肢', '2026-12-01', [
-        pe('bb-bench', 4, 8, 8, 150, {
-          prescribedLoadGrams: 35000,
-          loadNote: '现在 35 kg（杆 20 + 片 15）',
-          nextTargetLoadGrams: 40000,
-          nextTargetNote: '表上目标 40 kg；有 2.5 kg 的片应先考虑 37.5 kg',
-        }),
-        pe('lat-pulldown', 4, 10, 10, 120, {
-          prescribedLoadGrams: 25000,
-          loadNote: '现在 25 kg',
-          nextTargetLoadGrams: 27500,
-          nextTargetNote: '下次意向 27.5 kg',
-        }),
-        pe('db-shoulder-press', 3, 10, 10, 90, {
-          prescribedLoadGrams: 12500,
-          loadNote: '现在 12.5 kg/只',
-          nextTargetLoadGrams: 15000,
-          nextTargetNote: '下次意向每只 15 kg',
-        }),
-        pe('seated-row', 3, 12, 12, 90, {
-          prescribedLoadGrams: 20000,
-          loadNote: '现在 20 kg',
-          nextTargetLoadGrams: 22500,
-          nextTargetNote: '下次意向 22.5 kg',
-        }),
-        pe('lateral-raise', 3, 15, 15, 60, {
-          prescribedLoadGrams: 5000,
-          loadNote: '现在 5 kg/只',
-          nextTargetLoadGrams: 7500,
-          nextTargetNote: '下次意向每只 7.5 kg，相对增幅大，先把 5 kg×15 打满两次再加',
-        }),
-        pe('face-pull', 3, 15, 15, 60, {
-          prescribedLoadGrams: 18000,
-          loadNote: '现在 18 kg',
-          nextTargetLoadGrams: 20000,
-          nextTargetNote: '下次意向 20 kg',
-        }),
-        pe('db-curl', 3, 12, 12, 60, {
-          prescribedLoadGrams: 7500,
-          loadNote: '现在 7.5 kg/只',
-          nextTargetLoadGrams: 10000,
-          nextTargetNote: '下次意向每只 10 kg',
-        }),
-        pe('triceps-pushdown', 3, 12, 12, 60, {
-          prescribedLoadGrams: 18000,
-          loadNote: '现在 18 kg',
-          nextTargetLoadGrams: 20000,
-          nextTargetNote: '下次意向 20 kg',
-        }),
-      ]),
       datedDay(`${USER_CYCLE_PLAN_ID}-a`, 'A 下肢', '2026-12-03', [
         pe('goblet-squat', 4, 10, 10, 150, {
           prescribedLoadGrams: 15000,
@@ -245,6 +197,56 @@ export function buildUserCyclePlanTemplate(): Template {
         pe('hanging-leg-raise', 3, 12, 12, 90, {
           incrementGrams: 2500,
           loadNote: '现在自重',
+        }),
+      ]),
+      datedDay(`${USER_CYCLE_PLAN_ID}-b`, 'B 上肢', '2026-12-08', [
+        pe('bb-bench', 4, 8, 8, 150, {
+          prescribedLoadGrams: 35000,
+          loadNote: '现在 35 kg（杆 20 + 片 15）',
+          nextTargetLoadGrams: 40000,
+          nextTargetNote: '表上目标 40 kg；有 2.5 kg 的片应先考虑 37.5 kg',
+        }),
+        pe('lat-pulldown', 4, 10, 10, 120, {
+          prescribedLoadGrams: 25000,
+          loadNote: '现在 25 kg',
+          nextTargetLoadGrams: 27500,
+          nextTargetNote: '下次意向 27.5 kg',
+        }),
+        pe('db-shoulder-press', 3, 10, 10, 90, {
+          prescribedLoadGrams: 12500,
+          loadNote: '现在 12.5 kg/只',
+          nextTargetLoadGrams: 15000,
+          nextTargetNote: '下次意向每只 15 kg',
+        }),
+        pe('seated-row', 3, 12, 12, 90, {
+          prescribedLoadGrams: 20000,
+          loadNote: '现在 20 kg',
+          nextTargetLoadGrams: 22500,
+          nextTargetNote: '下次意向 22.5 kg',
+        }),
+        pe('lateral-raise', 3, 15, 15, 60, {
+          prescribedLoadGrams: 5000,
+          loadNote: '现在 5 kg/只',
+          nextTargetLoadGrams: 7500,
+          nextTargetNote: '下次意向每只 7.5 kg，相对增幅大，先把 5 kg×15 打满两次再加',
+        }),
+        pe('face-pull', 3, 15, 15, 60, {
+          prescribedLoadGrams: 18000,
+          loadNote: '现在 18 kg',
+          nextTargetLoadGrams: 20000,
+          nextTargetNote: '下次意向 20 kg',
+        }),
+        pe('db-curl', 3, 12, 12, 60, {
+          prescribedLoadGrams: 7500,
+          loadNote: '现在 7.5 kg/只',
+          nextTargetLoadGrams: 10000,
+          nextTargetNote: '下次意向每只 10 kg',
+        }),
+        pe('triceps-pushdown', 3, 12, 12, 60, {
+          prescribedLoadGrams: 18000,
+          loadNote: '现在 18 kg',
+          nextTargetLoadGrams: 20000,
+          nextTargetNote: '下次意向 20 kg',
         }),
       ]),
     ],
