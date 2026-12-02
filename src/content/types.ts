@@ -7,6 +7,8 @@ export interface Exercise {
   name: string;
   alias?: string[];
   group: MuscleGroup;
+  /** 协同/次级肌群（按 0.5 有效组权重计入肌群容量与恢复计算）。 */
+  secondaryGroups?: MuscleGroup[];
   equipment: string;
   mode: TrackingMode;
   load: LoadConvention;

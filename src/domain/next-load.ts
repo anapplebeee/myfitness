@@ -1,8 +1,10 @@
 /**
- * 下次重量建议。
+ * 下次重量建议（支持 RPE / RIR 感知的双进阶引擎）。
  *
  * 只给"能解释、可拒绝"的建议，不做黑箱：
- * - 上次每组都到次数上限 → 加一个最小增量；
+ * - 上次每组都到次数上限：
+ *   - 若未记录 RPE，或顶组平均 RPE ≤ targetRpe + 0.5（仍有余力）→ 加一个最小增量；
+ *   - 若顶组平均 RPE ≥ 9.5（接近力竭硬顶上限）→ 先稳固当前重量，避免盲目加重引发代偿；
  * - 有组低于次数下限 → 降两个增量；
  * - 其余情况保持；
  * - 工作组少于 2 个 → 不给建议（样本不足，只展示记录）。
@@ -14,11 +16,18 @@ export interface LoadSuggestion {
   reason: string;
 }
 
+/** 将 RPE（1–10）换算为保留次数 RIR（0–9）。 */
+export function rpeToRir(rpe: number): number {
+  return Math.max(0, Math.round((10 - rpe) * 10) / 10);
+}
+
 export function suggestNextLoad(input: {
-  sets: Array<{ loadGrams: number | null; reps: number | null }>;
+  sets: Array<{ loadGrams: number | null; reps: number | null; rpe?: number | null }>;
   repMin: number;
   repMax: number;
   incrementGrams: number;
+  /** 目标 RPE 上限，默认 8.5（约 1.5 RIR） */
+  targetRpe?: number;
 }): LoadSuggestion | null {
   const valid = input.sets.filter((s) => (s.loadGrams ?? 0) > 0 && (s.reps ?? 0) > 0);
   if (valid.length < 2) return null;
@@ -26,9 +35,23 @@ export function suggestNextLoad(input: {
   const top = Math.max(...valid.map((s) => s.loadGrams!));
   const atTop = valid.filter((s) => s.loadGrams === top);
   const increment = input.incrementGrams > 0 ? input.incrementGrams : 2500;
+  const maxComfortRpe = Math.min(9.4, (input.targetRpe ?? 8.5) + 0.9);
 
   const allHitMax = atTop.every((s) => (s.reps ?? 0) >= input.repMax);
   if (allHitMax) {
+    const rpes = atTop
+      .map((s) => s.rpe)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+    if (rpes.length > 0) {
+      const avgRpe = rpes.reduce((sum, v) => sum + v, 0) / rpes.length;
+      if (avgRpe > maxComfortRpe) {
+        return {
+          grams: top,
+          deltaGrams: 0,
+          reason: `上次虽到 ${input.repMax} 次上限，但平均 RPE ${avgRpe.toFixed(1)}（RIR ${rpeToRir(avgRpe)}）偏高，先稳固再加重`,
+        };
+      }
+    }
     return {
       grams: top + increment,
       deltaGrams: increment,

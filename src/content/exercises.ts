@@ -22,6 +22,7 @@ interface ExerciseOptions {
   mistakes?: string[];
   breathing?: string;
   alias?: string[];
+  secondaryGroups?: MuscleGroup[];
 }
 
 const e = (
@@ -41,6 +42,7 @@ const e = (
   load: options.load ?? 'totalExternal',
   ...(options.implementCount ? { implementCount: options.implementCount } : {}),
   ...(options.alias ? { alias: options.alias } : {}),
+  ...(options.secondaryGroups?.length ? { secondaryGroups: options.secondaryGroups } : {}),
   cues,
   ...(options.mistakes ? { mistakes: options.mistakes } : {}),
   ...(options.breathing ? { breathing: options.breathing } : {}),
@@ -136,6 +138,34 @@ const BUILTIN_EXERCISES: Exercise[] = [
  */
 const builtinNames = new Set(BUILTIN_EXERCISES.map((e) => e.name));
 const shadowed: Exercise[] = [];
+
+
+const COMPOUND_SECONDARIES: Record<string, MuscleGroup[]> = {
+  'bb-squat': ['glutes', 'core'],
+  'goblet-squat': ['glutes', 'core'],
+  'leg-press': ['glutes'],
+  'rdl': ['glutes', 'back'],
+  'db-rdl': ['glutes', 'back'],
+  'hip-thrust': ['legs'],
+  'bb-bench': ['shoulders', 'arms'],
+  'db-bench': ['shoulders', 'arms'],
+  'incline-db': ['shoulders', 'arms'],
+  'pushup': ['shoulders', 'arms', 'core'],
+  'dip': ['arms', 'shoulders'],
+  'pullup': ['arms'],
+  'lat-pulldown': ['arms'],
+  'bb-row': ['arms', 'core'],
+  'db-row': ['arms'],
+  'seated-row': ['arms'],
+  'cable-row': ['arms'],
+  'ohp': ['arms', 'core'],
+  'db-shoulder-press': ['arms'],
+};
+for (const ex of BUILTIN_EXERCISES) {
+  if (!ex.secondaryGroups && COMPOUND_SECONDARIES[ex.id]) {
+    ex.secondaryGroups = COMPOUND_SECONDARIES[ex.id];
+  }
+}
 
 export const EXERCISES: Exercise[] = (() => {
   const builtinIds = new Set(BUILTIN_EXERCISES.map((e) => e.id));

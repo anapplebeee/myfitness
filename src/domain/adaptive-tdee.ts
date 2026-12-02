@@ -222,3 +222,44 @@ export function adaptiveTdeeFromState(
   return estimateAdaptiveTdee({ weights, intakeByDate, endDate, windowDays });
 }
 
+
+
+/**
+ * 指数加权移动平均（EWMA）趋势体重：平滑单日水分/钠盐波动（对标 MacroFactor 趋势体重）。
+ * @param weights 按日期排序或乱序的体重记录（克）
+ * @param alpha 平滑系数，默认 0.15（约 12 天半衰期）
+ */
+export function computeWeightTrendEwma(
+  weights: ReadonlyArray<{ date: string; grams: number }>,
+  alpha = 0.15,
+): Array<{ date: string; rawGrams: number; trendGrams: number }> {
+  const sorted = weights
+    .filter((w) => w.grams > 0)
+    .slice()
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  if (!sorted.length) return [];
+
+  const clampedAlpha = Math.min(1, Math.max(0.05, alpha));
+  let trend = sorted[0]!.grams;
+  return sorted.map((w, idx) => {
+    if (idx > 0) {
+      trend = clampedAlpha * w.grams + (1 - clampedAlpha) * trend;
+    }
+    return {
+      date: w.date,
+      rawGrams: w.grams,
+      trendGrams: Math.round(trend),
+    };
+  });
+}
+
+/** 使用 EWMA 趋势体重估算自适应 TDEE，降低起止日单次称重波动造成的误判。 */
+export function estimateAdaptiveTdeeEwma(
+  input: AdaptiveTdeeInput & { alpha?: number },
+): AdaptiveTdeeResult {
+  const trended = computeWeightTrendEwma(input.weights, input.alpha ?? 0.15);
+  return estimateAdaptiveTdee({
+    ...input,
+    weights: trended.map((t) => ({ date: t.date, grams: t.trendGrams })),
+  });
+}

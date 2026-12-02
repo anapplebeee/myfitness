@@ -13,6 +13,8 @@ export interface Exercise {
   name: string;
   alias?: string[];
   group: MuscleGroup;
+  /** 协同/次级肌群（按 0.5 有效组权重计入肌群容量与恢复计算）。 */
+  secondaryGroups?: MuscleGroup[];
   equipment: string;
   mode: TrackingMode;
   load: LoadConvention;
@@ -36,7 +38,12 @@ export type MuscleGroup =
   | 'core'
   | 'cardio';
 
-export type SetKind = 'warmup' | 'work';
+export type SetKind = 'warmup' | 'work' | 'dropset' | 'failure';
+
+/** 工作组判定（含常规工作组、递减组与力竭组）。 */
+export function isWorkSetKind(kind: SetKind): boolean {
+  return kind !== 'warmup';
+}
 export type SetStatus = 'planned' | 'completed' | 'skipped';
 
 export interface SetRecord {
