@@ -425,3 +425,48 @@ a {
     transform: none !important;
   }
 }
+
+
+/* ---------- Round 2 UI polish: zero-blur crisp surfaces & smooth sheet physics ---------- */
+
+.tabbar {
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.card--ink {
+  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.sheet__panel {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  animation: myfit-sheet-in 0.24s var(--ease-spring);
+}
+
+@keyframes myfit-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tabbar__item {
+  transition: transform 0.16s var(--ease-spring), color 0.16s ease, background-color 0.18s ease;
+}
+
+.tabbar__item:active {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet__panel {
+    animation: none !important;
+  }
+  .tabbar__item:active {
+    transform: none !important;
+  }
+}

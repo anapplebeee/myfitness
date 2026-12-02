@@ -107,7 +107,7 @@ const showsEpley = computed(() => {
       </div>
 
       <div v-if="image" class="demo__figure">
-          <img :src="shownImage" :alt="`${exerciseName(exerciseId)} 示意`" loading="lazy" />
+          <img :src="shownImage" :alt="`${exerciseName(exerciseId)} 示意`" loading="lazy" decoding="async" />
           <!-- 两帧都在时标一下，让用户知道这是动作轨迹不是错了 -->
           <span v-if="frames" class="demo__frames">起 / 止</span>
       </div>
