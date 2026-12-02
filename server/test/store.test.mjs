@@ -151,3 +151,30 @@ describe('台账完整性', () => {
     });
   });
 });
+
+it('文件存储：不共享 key 的并发写事务不发生跨账号丢失更新', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'myfit-store-disjoint-'));
+  try {
+    const store = await createFileStore({ dir });
+    await Promise.all([
+      store.transaction(['account:a'], async (state) => {
+        await new Promise((r) => setTimeout(r, 15));
+        state.accounts['a'] = { accountId: 'a', status: 'active' };
+        return { result: 'a' };
+      }),
+      store.transaction(['account:b'], async (state) => {
+        await new Promise((r) => setTimeout(r, 5));
+        state.accounts['b'] = { accountId: 'b', status: 'active' };
+        return { result: 'b' };
+      }),
+    ]);
+    await store.close();
+
+    const reopened = await createFileStore({ dir });
+    const ids = await reopened.read((state) => Object.keys(state.accounts).sort());
+    assert.deepEqual(ids, ['a', 'b']);
+    await reopened.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

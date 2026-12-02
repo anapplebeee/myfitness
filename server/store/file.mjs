@@ -98,7 +98,9 @@ export async function createFileStore({ dir }) {
     },
     async transaction(keys, fn) {
       if (closed) throw new Error('存储已关闭');
-      return lock.run(keys, async () => {
+      // 单文件存储每次 commit 都会整份覆盖 db.json，必须把所有写事务纳入同一全局写锁，
+      // 避免不共享业务 key 的并发事务各自 clone 旧 state 后产生跨账号丢写或 ledger 序号覆盖。
+      return lock.run(['__file_store_global__', ...keys], async () => {
         const draft = structuredClone(state);
         const { result, persist = true } = await fn(draft);
         if (persist) {

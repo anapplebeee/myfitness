@@ -109,7 +109,7 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
 
       ctx.params = matched.params;
       const result = await matched.handler(ctx);
-      if (result) sendJson(res, result.status, result.body, result.headers);
+      if (result) sendJson(res, result.status, result.body, result.headers, req);
       else sendJson(res, 204, undefined);
     } catch (error) {
       sendError(res, error, requestId);

@@ -7,6 +7,7 @@
  * - 请求体必须**先看 Content-Length 再读**，否则一个 1 GiB 的请求会先把
  *   内存吃满才轮到 413。
  */
+import { gzipSync } from 'node:zlib';
 import { CloudError, fail } from '../domain/errors.mjs';
 
 /** 强 ETag：数据集 + 代次 + 版本，任何一项变化都必须让条件失效。 */
@@ -76,17 +77,38 @@ export async function readJson(req, limitBytes) {
  * @param {unknown} body
  * @param {Record<string, string>} [headers]
  */
-export function sendJson(res, status, body, headers = {}) {
+const GZIP_MIN_BYTES = 1024;
+
+export function sendJson(res, status, body, headers = {}, req = null) {
   if (res.writableEnded) return;
   const payload = body === undefined ? '' : JSON.stringify(body);
-  res.writeHead(status, {
+  const rawBuf = Buffer.from(payload, 'utf8');
+  const acceptEnc = typeof req?.headers?.['accept-encoding'] === 'string'
+    ? req.headers['accept-encoding']
+    : '';
+  const shouldGzip = rawBuf.length >= GZIP_MIN_BYTES && /gzip/i.test(acceptEnc);
+  const outBuf = shouldGzip ? gzipSync(rawBuf, { level: 6 }) : rawBuf;
+
+  const existingVary = res.getHeader('Vary');
+  const varyParts = new Set(
+    String(existingVary ?? '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean),
+  );
+  if (rawBuf.length >= GZIP_MIN_BYTES) varyParts.add('Accept-Encoding');
+
+  const outHeaders = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     Pragma: 'no-cache',
-    'Content-Length': Buffer.byteLength(payload),
+    'Content-Length': outBuf.length,
+    ...(shouldGzip ? { 'Content-Encoding': 'gzip' } : {}),
+    ...(varyParts.size ? { Vary: [...varyParts].join(', ') } : {}),
     ...headers,
-  });
-  res.end(payload);
+  };
+  res.writeHead(status, outHeaders);
+  res.end(outBuf);
 }
 
 /**

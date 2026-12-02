@@ -104,6 +104,8 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
   getRefreshToken: () => null,
 }) {
   const base = normalizeBase(endpoint);
+  /** 并发 401 单飞刷新锁：避免多个并发请求重复提交同一刷新令牌触发服务端重放撤销。 */
+  let refreshInFlight: Promise<TokenPair> | null = null;
 
   async function send<T>(path: string, init: {
     method?: string;
@@ -163,19 +165,25 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
   }
 
   async function refresh(): Promise<TokenPair> {
+    if (refreshInFlight) return refreshInFlight;
     const refreshToken = hooks.getRefreshToken();
     if (!refreshToken) throw new CloudClientError(401, 'UNAUTHORIZED', '没有刷新令牌');
-    try {
-      const res = await send<TokenPair>('/api/cloud/v1/auth/refresh', {
-        body: { refreshToken },
-        auth: false,
-      }, false);
-      hooks.onTokens?.(res.body);
-      return res.body;
-    } catch (error) {
-      if (error instanceof CloudClientError && error.status === 401) hooks.onUnauthorized?.();
-      throw error;
-    }
+    refreshInFlight = (async () => {
+      try {
+        const res = await send<TokenPair>('/api/cloud/v1/auth/refresh', {
+          body: { refreshToken },
+          auth: false,
+        }, false);
+        hooks.onTokens?.(res.body);
+        return res.body;
+      } catch (error) {
+        if (error instanceof CloudClientError && error.status === 401) hooks.onUnauthorized?.();
+        throw error;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
   }
 
   async function logout(): Promise<void> {

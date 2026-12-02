@@ -7,7 +7,7 @@
  * 拒绝顺序很重要：版本 → 体积 → 结构 → 哈希。
  * 先看版本可以把"未来客户端"与"坏数据"分开，客户端据此保留本地数据不降级。
  */
-import { canonicalBytes, snapshotHash } from './canonical.mjs';
+import { canonicalBytes, canonicalJson, sha256Hex, snapshotHash } from './canonical.mjs';
 import { fail } from './errors.mjs';
 
 /** 结构与规则版本白名单；新增版本必须先加测试向量再放开。 */
@@ -25,11 +25,12 @@ export function measureSnapshot(raw, maxBytes) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw fail.invalid('SNAPSHOT_INVALID', '快照必须是 JSON 对象');
   }
-  const bytes = canonicalBytes(raw);
+  const canonical = canonicalJson(raw);
+  const bytes = Buffer.byteLength(canonical, 'utf8');
   if (bytes > maxBytes) {
     throw fail.tooLarge(`快照 ${bytes} 字节，超过上限 ${maxBytes} 字节`);
   }
-  return { bytes, hash: snapshotHash(raw) };
+  return { bytes, hash: sha256Hex(canonical) };
 }
 
 
