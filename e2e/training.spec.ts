@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectReady, goSeg, goTab, readState, resetApp } from './helpers';
+import { expectReady, goSeg, goTab, readState, resetApp, startWorkoutFromToday } from './helpers';
 
 /**
  * 训练主路径 E2E。
@@ -19,12 +19,11 @@ test.describe('训练主路径', () => {
     await expect(page.locator('.hero__title')).toBeVisible();
     // 本周节奏区块存在
     await expect(page.locator('.week')).toBeVisible();
-    await expect(page.getByRole('button', { name: '开始训练' })).toBeVisible();
+    await expect(page.getByTestId('today-hero-primary')).toBeVisible();
   });
 
   test('从今日页开始训练并能记录一组', async ({ page }) => {
-    await page.getByRole('button', { name: '开始训练' }).click();
-    await page.waitForTimeout(1200);
+    await startWorkoutFromToday(page);
 
     // 进入录制页：应至少有一个数值输入框（历史缺陷：0 个）
     const inputs = page.locator('.set:not(.set--warmup) .set__input');

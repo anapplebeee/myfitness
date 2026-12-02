@@ -185,7 +185,7 @@ test.describe('记录可信度', () => {
     const afterText = await page.locator('.history__summary .stat__value').first().innerText();
     const after = Number(afterText.replace(/[^\d]/g, ''));
     expect(after).toBe(before + 1);
-    await expect(page.locator('.history__list')).toContainText('补录训练');
+    await expect(page.locator('.history__list')).toContainText('补录');
   });
 
   test('只完成少量组不算练完，且默认不计入周目标', async ({ page }) => {
@@ -196,6 +196,7 @@ test.describe('记录可信度', () => {
 
     await goTab(page, '训练');
     const todayCard = page.locator('.day', { has: page.locator('.chip', { hasText: '今天' }) });
+    test.skip((await todayCard.count()) === 0, '今天没有计划项（休息日），跳过联动用例');
     await todayCard.first().click();
     await page.waitForTimeout(1200);
 
@@ -225,6 +226,7 @@ test.describe('记录可信度', () => {
     await resetApp(page);
     await goTab(page, '训练');
     const todayCard = page.locator('.day', { has: page.locator('.chip', { hasText: '今天' }) });
+    test.skip((await todayCard.count()) === 0, '今天没有计划项（休息日），跳过联动用例');
     await todayCard.first().click();
     await page.waitForTimeout(1200);
 

@@ -114,6 +114,32 @@ export async function goTab(page: Page, label: string): Promise<void> {
   await page.waitForTimeout(350);
 }
 
+/**
+ * 从今日页进入录制页。
+ *
+ * 有当日计划时 hero 主按钮直接建会话；休息日它按产品行为把人带到训练页，
+ * 需要再点「空白训练」。测试不应把"今天恰好有计划"当成前提，
+ * 否则日期一变 CI 就红。
+ */
+export async function startWorkoutFromToday(page: Page): Promise<void> {
+  await page.getByTestId('today-hero-primary').click();
+  await page.waitForTimeout(600);
+  if (!await page.locator('.live').count()) {
+    await page.getByTestId('train-blank').click();
+    await expect(page.locator('.live')).toBeVisible({ timeout: 10_000 });
+  }
+  // 空白训练没有动作，录制页自然没有输入框；补一个负荷动作后用例才有的填
+  if (await page.locator('.set:not(.set--warmup) .set__input').count() === 0) {
+    await page.locator('.chip', { hasText: '加动作' }).first().click();
+    const search = page.locator('.sheet__panel input[type=search]');
+    await expect(search).toBeVisible();
+    await search.fill('深蹲');
+    await page.waitForTimeout(400);
+    await page.locator('.picker__item').first().click();
+    await expect(page.locator('.set:not(.set--warmup) .set__input').first()).toBeVisible({ timeout: 10_000 });
+  }
+}
+
 /** 切换页内分段控件（如 计划/动作库/历史）。 */
 export async function goSeg(page: Page, label: string): Promise<void> {
   await page.locator('.seg__item', { hasText: label }).first().click();

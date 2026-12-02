@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goSeg, goTab, openDataPage, readState, resetApp } from './helpers';
+import { goSeg, goTab, openDataPage, readState, resetApp, startWorkoutFromToday } from './helpers';
 
 async function idbState(page: Page): Promise<Record<string, unknown> | null> {
   return page.evaluate(() => new Promise((resolve, reject) => {
@@ -28,7 +28,7 @@ test('保存真实写入IndexedDB，移除LS副本后仍能恢复', async ({ pag
 test('双存储写失败时录组不报成功，输入保留并可重试', async ({ page }) => {
   await resetApp(page);
   // 从今日页直接开始：训练页点过去的日卡片会先弹"补做/加练"，那是另一条路径
-  await page.getByRole('button', { name: '开始训练' }).click();
+  await startWorkoutFromToday(page);
   await expect(page.locator('.set:not(.set--warmup) .set__input').first()).toBeVisible({ timeout: 10_000 });
   await page.locator('.set:not(.set--warmup) .set__input').nth(0).fill('100');
   await page.locator('.set:not(.set--warmup) .set__input').nth(1).fill('5');

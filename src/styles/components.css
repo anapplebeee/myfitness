@@ -129,6 +129,17 @@
   padding: 14px 0 12px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
+  /*
+   * 顶栏只负责显示，本体不接收指针事件；里面的按钮单独打开。
+   * 否则自动化的 scrollIntoViewIfNeeded 会把目标滚到顶栏正下方，
+   * 元素"可见可点"却被顶栏挡住，点击一直重试到超时。
+   * 顶栏是不透明实色，用户看不到被遮住的内容，穿透不会造成误触。
+   */
+  pointer-events: none;
+}
+
+.topbar > * {
+  pointer-events: auto;
 }
 
 .brand {

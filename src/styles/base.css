@@ -14,6 +14,26 @@ body {
 }
 
 /*
+ * 顶栏是 sticky 的（约 65px 高）。
+ * Playwright 的 scrollIntoViewIfNeeded 会把目标滚到视口最上沿，
+ * 正好落在顶栏下面，于是"元素可见、可点，却被顶栏拦截 pointer events"，
+ * 点击重试到 30s 超时——CI 上一批用例就是这样挂的。
+ * scroll-padding / scroll-margin 让浏览器把目标停在顶栏下方，
+ * 真实用户从锚点跳过来也不会被遮住。
+ */
+html {
+  scroll-padding-top: 84px;
+}
+
+button,
+[role='button'],
+.seg__item,
+.list__row,
+.day {
+  scroll-margin-top: 84px;
+}
+
+/*
  * 滚到页尾时，最后一个可操作块要完整出现在悬浮底栏之上。
  * Today/Train/Food/Me 已靠 .shell__inner 的 168px 底内边距；
  * 这里再给滚动容器本身留出同样的 scroll-padding，避免锚点滚动落到底栏下面。

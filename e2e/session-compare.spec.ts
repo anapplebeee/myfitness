@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { goSeg, goTab, resetApp } from './helpers';
+import { goSeg, goTab, resetApp, startWorkoutFromToday } from './helpers';
 
 /**
  * 训练后小结的"本次 vs 上次"E2E。
@@ -13,8 +13,7 @@ test.describe('训练后对比', () => {
   });
 
   async function startAndLogOneSet(page: import('@playwright/test').Page): Promise<void> {
-    await page.getByRole('button', { name: '开始训练' }).click();
-    await page.waitForTimeout(1200);
+    await startWorkoutFromToday(page);
 
     const inputs = page.locator('.set:not(.set--warmup) .set__input');
     await expect(inputs.first()).toBeVisible({ timeout: 10_000 });

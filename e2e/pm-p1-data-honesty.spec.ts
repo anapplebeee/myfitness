@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectReady, goTab, readState, resetApp } from './helpers';
+import { expectReady, goTab, readState, resetApp, startWorkoutFromToday } from './helpers';
 
 /**
  * PM 评审（2026-10-27）「数据诚实」三条 + 训练中顶栏。
@@ -108,7 +108,7 @@ test.describe('今日空状态 · 不显示 0 与默认目标', () => {
 test.describe('训练中 · 让位给这一组', () => {
   test('录制页不显示全局顶栏', async ({ page }) => {
     await resetApp(page);
-    await page.getByRole('button', { name: '开始训练' }).click();
+    await startWorkoutFromToday(page);
     await expect(page.locator('.live')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('.topbar')).toHaveCount(0);
   });
