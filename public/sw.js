@@ -8,7 +8,7 @@
  *
  * 原生 App 不注册这个 SW：assets 已在 APK 内，缓存反而可能让版本落后。
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `myfit-shell-${VERSION}`;
 const SHELL = ['/', '/index.html'];
 
@@ -55,16 +55,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // /assets/ 采用 stale-while-revalidate：离线秒开，在线时后台静默更新缓存
   event.respondWith(
     caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-        }
-        return res;
-      });
+      const network = fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => hit);
+      return hit || network;
     }),
   );
 });

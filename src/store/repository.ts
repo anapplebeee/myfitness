@@ -10,9 +10,18 @@ const LS_KEY = KEYS.state;
 type StoredState = AppState & { __persistedAt?: number };
 let lastStamp = 0;
 let writeQueue: Promise<void> = Promise.resolve();
+/** 复用单条 IndexedDB 连接，避免每次打组保存都反复 open/close 触发磁盘元数据开销。 */
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+/** localStorage 同步镜像上限（约 2.5 MB 字符），超限后仅以 IndexedDB 为主存储，避免阻塞主线程与配额溢出。 */
+const LS_MIRROR_MAX_CHARS = 2_500_000;
+
+function resetDbCache(): void {
+  cachedDbPromise = null;
+}
 
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) return cachedDbPromise;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB不可用'));
       return;
@@ -30,40 +39,54 @@ function openDb(): Promise<IDBDatabase> {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
     };
     req.onsuccess = () => {
-      if (settled) { req.result.close(); return; }
+      const db = req.result;
+      if (settled) { db.close(); return; }
       settled = true;
       clearTimeout(timer);
-      resolve(req.result);
+      db.onversionchange = () => { db.close(); resetDbCache(); };
+      db.onclose = () => { resetDbCache(); };
+      resolve(db);
     };
     req.onerror = () => fail(req.error);
     req.onblocked = () => fail(new Error('IndexedDB被其他页面阻塞'));
   });
+  cachedDbPromise = pending.catch((err) => {
+    resetDbCache();
+    throw err;
+  });
+  return cachedDbPromise;
 }
 
 async function idbGet(): Promise<StoredState | null> {
   const db = await openDb();
-  try {
-    return await new Promise<StoredState | null>((resolve, reject) => {
+  return await new Promise<StoredState | null>((resolve, reject) => {
+    try {
       const tx = db.transaction(STORE, 'readonly');
       const req = tx.objectStore(STORE).get(KEY);
       req.onsuccess = () => resolve((req.result as StoredState | undefined) ?? null);
       req.onerror = () => reject(req.error ?? new Error('读取失败'));
       tx.onabort = () => reject(tx.error ?? new Error('读取中断'));
-    });
-  } finally { db.close(); }
+    } catch (error) {
+      resetDbCache();
+      reject(error);
+    }
+  });
 }
 
 async function idbPut(snapshot: StoredState): Promise<void> {
   const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
+    try {
       const tx = db.transaction(STORE, 'readwrite');
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('写入失败'));
       tx.onabort = () => reject(tx.error ?? new Error('写入中断'));
       tx.objectStore(STORE).put(snapshot, KEY);
-    });
-  } finally { db.close(); }
+    } catch (error) {
+      resetDbCache();
+      reject(error);
+    }
+  });
 }
 
 /**
@@ -195,20 +218,24 @@ export async function loadState(): Promise<AppState | null> {
 }
 
 export function saveState(state: AppState): Promise<void> {
-  // JSON序列化同时去掉所有层级Vue Proxy，并在排队前冻结本次提交内容。
+  // 单次 JSON 序列化剥离所有 Vue Proxy 并冻结提交内容，避免对大状态做二次 stringify。
   let snapshot: StoredState;
+  let serialized: string;
   try {
-    snapshot = JSON.parse(JSON.stringify(state)) as StoredState;
     lastStamp = Math.max(Date.now(), lastStamp + 1);
-    snapshot.__persistedAt = lastStamp;
+    const plain = JSON.parse(JSON.stringify(state)) as StoredState;
+    plain.__persistedAt = lastStamp;
+    snapshot = plain;
+    serialized = JSON.stringify(plain);
   } catch {
     return Promise.reject(new Error('本地数据无法序列化，尚未保存'));
   }
   const commit = async () => {
-    const results = await Promise.allSettled([
-      idbPut(snapshot),
-      Promise.resolve().then(() => localStorage.setItem(LS_KEY, JSON.stringify(snapshot))),
-    ]);
+    const idbTask = idbPut(snapshot);
+    const lsTask = serialized.length <= LS_MIRROR_MAX_CHARS
+      ? Promise.resolve().then(() => localStorage.setItem(LS_KEY, serialized))
+      : Promise.reject(new Error('SKIP_LS_OVER_CAP'));
+    const results = await Promise.allSettled([idbTask, lsTask]);
     if (results.every((r) => r.status === 'rejected')) {
       throw new Error('本地保存失败（存储不可用或空间已满），请重试或导出数据');
     }
@@ -223,7 +250,6 @@ export function clearState(): void {
   void openDb().then((db) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).delete(KEY);
-    tx.oncomplete = tx.onabort = () => db.close();
   }).catch(() => undefined);
 }
 

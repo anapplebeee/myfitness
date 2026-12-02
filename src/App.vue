@@ -54,16 +54,30 @@ const TemplateEditorView = asyncPane(loadTemplateEditorView);
 const SessionDetailView = asyncPane(loadSessionDetailView);
 const LiveWorkout = asyncPane(loadLiveWorkout);
 
+function runWhenIdle(fn: () => void, timeoutMs: number): void {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+  if (typeof ric === 'function') {
+    ric(fn, { timeout: timeoutMs });
+  } else {
+    window.setTimeout(fn, Math.min(timeoutMs, 600));
+  }
+}
+
 function prefetchSecondaryViews(): void {
-  void loadTrainView();
-  void loadPlanView();
-  void loadFoodView();
-  void loadCoachView();
-  void loadProfileView();
-  void loadDataView();
-  void loadTemplateEditorView();
-  void loadSessionDetailView();
-  void loadLiveWorkout();
+  // 分两批在浏览器空闲窗口预取，避免冷启动瞬间 9 个动态块同时抢占主线程与带宽
+  runWhenIdle(() => {
+    void loadTrainView();
+    void loadFoodView();
+    void loadLiveWorkout();
+  }, 1200);
+  runWhenIdle(() => {
+    void loadPlanView();
+    void loadCoachView();
+    void loadProfileView();
+    void loadDataView();
+    void loadTemplateEditorView();
+    void loadSessionDetailView();
+  }, 3000);
 }
 
 const route = ref<Route>('today');

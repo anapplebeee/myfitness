@@ -15,7 +15,7 @@
  * 示意图必须在包里。
  */
 
-const files = import.meta.glob('../assets/exercise/*.jpg', {
+const files = import.meta.glob('../assets/exercise/*.webp', {
   eager: true,
   query: '?url',
   import: 'default',
@@ -23,7 +23,7 @@ const files = import.meta.glob('../assets/exercise/*.jpg', {
 
 const FRAMES = new Map<string, { a: string; b: string | null }>();
 for (const [path, url] of Object.entries(files)) {
-  const base = path.split('/').pop()?.replace(/\.jpg$/, '') ?? '';
+  const base = path.split('/').pop()?.replace(/\.webp$/, '') ?? '';
   if (!base) continue;
   if (base.endsWith('-b')) {
     const id = base.slice(0, -2);
