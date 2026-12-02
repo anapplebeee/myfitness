@@ -111,6 +111,13 @@ export function registerDatasetRoutes(router) {
     });
     if (!dataset) throw fail.notFound();
     const body = publicDataset(dataset);
+    const ifNone = conditionalHeader(ctx.req, 'if-none-match');
+    if (ifNone) {
+      const tags = ifNone.split(',').map((t) => t.trim());
+      if (tags.includes('*') || tags.includes(body.etag)) {
+        return { status: 304, body: undefined, headers: { ETag: body.etag } };
+      }
+    }
     return { status: 200, body, headers: { ETag: body.etag } };
   });
 

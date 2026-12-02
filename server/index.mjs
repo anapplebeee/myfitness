@@ -34,6 +34,10 @@ export async function startServer(options = {}) {
     });
   });
 
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 120_000;
+
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.port, config.host, resolve);
@@ -66,7 +70,19 @@ const isMain =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  startServer().catch((error) => {
+  startServer()
+    .then((running) => {
+      let shuttingDown = false;
+      const shutdown = (signal) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        logEvent({ event: 'server_stopping', signal });
+        running.close().finally(() => process.exit(0));
+      };
+      process.once('SIGTERM', () => shutdown('SIGTERM'));
+      process.once('SIGINT', () => shutdown('SIGINT'));
+    })
+    .catch((error) => {
     logEvent({
       event: 'startup_failed',
       code: error instanceof ConfigError ? 'CONFIG_INVALID' : error instanceof IntegrityError ? error.code : 'STARTUP_FAILED',

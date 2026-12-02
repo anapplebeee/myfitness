@@ -26,12 +26,15 @@ export function createRateLimiter() {
      * @returns {{ allowed: boolean, retryAfterSeconds: number }}
      */
     hit(key, limit, windowMs, nowMs) {
-      if (buckets.size > MAX_BUCKETS) {
-        /*
-         * 直接清空而不是 LRU：清空的后果是"短时间内限流放宽"，
-         * 泄漏的后果是"服务被内存打挂"。在少一个数量级的风险里选前者。
-         */
-        buckets.clear();
+      if (buckets.size >= MAX_BUCKETS) {
+        // 先惰性清掉已完全过期的桶，避免一刀切清空活跃限流记录
+        for (const [k, stamps] of buckets) {
+          const latest = stamps[stamps.length - 1] ?? 0;
+          if (nowMs - latest > 86_400_000) buckets.delete(k);
+        }
+        if (buckets.size >= MAX_BUCKETS) {
+          buckets.clear();
+        }
       }
       const existing = prune(buckets.get(key) ?? [], windowMs, nowMs);
       if (existing.length >= limit) {
