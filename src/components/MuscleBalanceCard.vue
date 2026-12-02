@@ -1,30 +1,25 @@
 <script setup lang="ts">
 /**
- * 本周各部位组数。
+ * 本周各部位有效组数、恢复度与中周期减载提示。
  *
- * 为什么放在教练页：容量（sets×reps×kg）回答不了"这周胸做了几组、背做了几组"，
- * 而肌群组数是判断"练够没有、练偏没有"最直接的口径。
- * 教练真正会问的就是这句。
- *
- * 设计取舍：
- * - 只列本周练过的部位，不铺 8 行 0 组
- * - 用条长表示相对量，最大值为满格（避免"永远差一点"的挫败感）
- * - 组数带数字，图只是辅助
+ * - 展示主肌群工作组与含协同肌群（0.5×）的有效组数
+ * - 按大肌群 72h / 小肌群 48h 展示当前恢复百分比
+ * - 连续多周高疲劳累积时自动展示减载处方提示，平时保持界面克制整洁
  */
 import { computed } from 'vue';
 import { store } from '../store/appStore';
 import { currentWeekStart } from '../domain/week';
-import { totalMuscleSets, weeklyMuscleSets } from '../domain/muscle-volume';
+import {
+  muscleRecoveryStatus,
+  totalMuscleSets,
+  weeklyEffectiveMuscleSets,
+  weeklyMuscleSets,
+} from '../domain/muscle-volume';
+import { evaluateDeloadNeed } from '../domain/deload';
 import { mondayOf } from '../domain/plan';
 import { isValidCompleted } from '../domain/metrics';
-import { shortDate } from '../domain/units';
+import { businessDate, shortDate } from '../domain/units';
 
-/*
- * 本周没有记录时，退回"最近有数据的那一周"。
- *
- * 否则刚装 App 的人（以及用示例数据的人）永远看不到这张卡——
- * 功能存在但永远不出现，等于没做。
- */
 const weekStart = computed(() => {
   const now = currentWeekStart();
   if (weeklyMuscleSets(store.state, now).length > 0) return now;
@@ -36,10 +31,20 @@ const weekStart = computed(() => {
   return lastDate ? mondayOf(lastDate) : now;
 });
 
-const rows = computed(() => weeklyMuscleSets(store.state, weekStart.value));
+const rows = computed(() => weeklyEffectiveMuscleSets(store.state, weekStart.value));
 const isCurrent = computed(() => weekStart.value === currentWeekStart());
 const total = computed(() => totalMuscleSets(rows.value));
-const max = computed(() => rows.value[0]?.sets ?? 0);
+const max = computed(() => rows.value[0]?.effectiveSets ?? 0);
+
+const recoveryMap = computed(() => {
+  const map = new Map<string, number>();
+  for (const item of muscleRecoveryStatus(store.state, new Date().toISOString())) {
+    map.set(item.group, item.recoveryPct);
+  }
+  return map;
+});
+
+const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessDate()));
 </script>
 
 <template>
@@ -48,7 +53,7 @@ const max = computed(() => rows.value[0]?.sets ?? 0);
       <div>
         <p class="label">{{ isCurrent ? '本周部位分布' : '最近一周部位分布' }}</p>
         <p class="tiny mb__sub">
-          {{ isCurrent ? '' : `${shortDate(weekStart)} 那一周 · ` }}按已完成的工作组统计，热身不算
+          {{ isCurrent ? '' : `${shortDate(weekStart)} 那一周 · ` }}含协同肌群 0.5 组折算，热身不计
         </p>
       </div>
       <span class="chip chip--sm">{{ total }} 组</span>
@@ -58,10 +63,22 @@ const max = computed(() => rows.value[0]?.sets ?? 0);
       <div v-for="r in rows" :key="r.group" class="mb__row">
         <span class="tiny mb__name">{{ r.label }}</span>
         <span class="mb__bar">
-          <span class="mb__fill" :style="{ width: `${max > 0 ? (r.sets / max) * 100 : 0}%` }" />
+          <span
+            class="mb__fill"
+            :class="{ 'mb__fill--warn': r.zone === 'over_mrv' }"
+            :style="{ width: `${max > 0 ? (r.effectiveSets / max) * 100 : 0}%` }"
+          />
         </span>
-        <span class="tiny mb__num">{{ r.sets }}</span>
+        <span class="tiny mb__num tnum">{{ r.effectiveSets }}</span>
+        <span class="tiny mb__rec tnum" :title="`预计恢复度 ${recoveryMap.get(r.group) ?? 100}%`">
+          {{ recoveryMap.get(r.group) ?? 100 }}%
+        </span>
       </div>
+    </div>
+
+    <div v-if="deload.recommended && deload.prescription" class="mb__deload">
+      <p class="tiny mb__deload-title">建议安排减载周</p>
+      <p class="tiny mb__deload-text">{{ deload.reason }}。{{ deload.prescription.summary }}。</p>
     </div>
   </section>
 </template>
@@ -75,15 +92,15 @@ const max = computed(() => rows.value[0]?.sets ?? 0);
 .mb__rows {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin-top: 14px;
 }
 
 .mb__row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 28px;
+  grid-template-columns: 44px minmax(0, 1fr) 34px 38px;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .mb__name {
@@ -104,9 +121,37 @@ const max = computed(() => rows.value[0]?.sets ?? 0);
   background: var(--progress);
 }
 
+.mb__fill--warn {
+  background: var(--clay);
+}
+
 .mb__num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-2);
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
+
+.mb__rec {
+  text-align: right;
+  color: var(--text-3);
+}
+
+.mb__deload {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.mb__deload-title {
+  font-weight: var(--fw-bold);
+  color: var(--warn-ink);
+}
+
+.mb__deload-text {
+  margin-top: 2px;
+  color: var(--warn-ink);
+  line-height: 1.5;
 }
 </style>
