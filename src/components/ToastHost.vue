@@ -56,7 +56,7 @@ function act(id: number, run: () => void): void {
 .toast-move,
 .toast-enter-active,
 .toast-leave-active {
-  transition: all 0.28s var(--ease-spring);
+  transition: transform 0.24s var(--ease-smooth), opacity 0.24s var(--ease-smooth);
 }
 
 .toast-enter-from,

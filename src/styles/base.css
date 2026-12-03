@@ -397,13 +397,9 @@ a {
 
 /* ---------- UI polish: tactile micro-interactions & rendering fluidity ---------- */
 
-:root {
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 .card {
   contain: layout style;
-  transition: transform 0.2s var(--ease-spring), box-shadow 0.22s var(--ease-spring), border-color 0.2s ease;
+  transition: transform 0.2s var(--ease-smooth), box-shadow 0.22s var(--ease-smooth), border-color 0.2s ease;
 }
 
 .tap-card:active,
@@ -415,12 +411,12 @@ a {
 .chip--tap,
 .seg__item,
 .icon-btn {
-  transition: transform 0.16s var(--ease-spring), opacity 0.16s ease, background-color 0.18s ease, box-shadow 0.2s ease;
+  transition: transform 0.16s var(--ease-smooth), opacity 0.16s ease, background-color 0.18s ease, box-shadow 0.2s ease;
 }
 
 .bar__fill,
 .mb__fill {
-  transition: width 0.42s var(--ease-spring);
+  transition: width 0.42s var(--ease-smooth);
   will-change: width;
 }
 
@@ -460,7 +456,7 @@ a {
 .sheet__panel {
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  animation: myfit-sheet-in 0.24s var(--ease-spring);
+  animation: myfit-sheet-in 0.24s var(--ease-smooth);
 }
 
 @keyframes myfit-sheet-in {
@@ -475,7 +471,7 @@ a {
 }
 
 .tabbar__item {
-  transition: transform 0.16s var(--ease-spring), color 0.16s ease, background-color 0.18s ease;
+  transition: transform 0.16s var(--ease-smooth), color 0.16s ease, background-color 0.18s ease;
 }
 
 .tabbar__item:active {
