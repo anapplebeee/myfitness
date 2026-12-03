@@ -467,3 +467,33 @@ a {
     transform: none !important;
   }
 }
+
+
+/* ---------- Full-screen module overlay enter/leave transition ---------- */
+
+.overlay-enter-active,
+.overlay-leave-active {
+  transition: transform 0.22s var(--ease-smooth), opacity 0.2s var(--ease-smooth);
+  will-change: transform, opacity;
+}
+
+.overlay-enter-from {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+.overlay-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.pane-ghost {
+  border-right: 1px solid rgba(var(--ink-rgb), 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-enter-active,
+  .overlay-leave-active {
+    transition: none !important;
+  }
+}

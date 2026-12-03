@@ -436,13 +436,18 @@ useTabSwipe({
     drag.paneW = stageEl.value?.getBoundingClientRect().width || window.innerWidth;
   },
   onDragMove: (dx) => {
-    if (drag.phase === 'dragging') drag.dx = dx;
+    if (drag.phase !== 'dragging') return;
+    // 限制在锁定方向内跟手，避免反向回拖越过 0 露出空白背景
+    drag.dx = drag.dir === 'next' ? Math.min(0, dx) : Math.max(0, dx);
   },
-  onDragEnd: (dx, dir) => {
+  onDragEnd: (dx, dir, velocity = 0) => {
     if (drag.phase !== 'dragging') return;
     const width = drag.paneW || window.innerWidth;
+    // 远端修过误触发，保留更保守的距离阈值；本地补上轻快甩动（flick）
     const threshold = Math.max(70, width * 0.22);
-    const shouldSwitch = dir === 'next' ? dx < -threshold : dx > threshold;
+    const sameDir = dir === 'next' ? dx < 0 : dx > 0;
+    const absDx = Math.abs(dx);
+    const shouldSwitch = sameDir && (absDx > threshold || (velocity >= 0.35 && absDx >= 34));
     drag.commit = shouldSwitch;
     drag.phase = 'animating';
     drag.dx = shouldSwitch ? (dir === 'next' ? -width : width) : 0;
@@ -551,25 +556,30 @@ useTabSwipe({
           <p class="small">{{ store.saveError.value }}</p>
           <button class="btn btn--ghost" @click="store.flush()">重试保存</button>
         </section>
-        <!-- 全屏编辑/详情优先于普通页面 -->
-        <TemplateEditorView
-          v-if="editingTemplateId"
-          :template-id="editingTemplateId"
-          @close="editingTemplateId = null"
-        />
-        <LiveWorkout
-          v-else-if="liveSessionId"
-          :session-id="liveSessionId"
-          @close="liveSessionId = null"
-          @finished="liveSessionId = null"
-        />
-        <SessionDetailView
-          v-else-if="openSessionId"
-          :session-id="openSessionId"
-          @close="openSessionId = null"
-        />
+        <!-- 全屏编辑/详情优先于普通页面，统一进出场过渡避免模块切换突兀 -->
+        <Transition name="overlay" mode="out-in">
+          <TemplateEditorView
+            v-if="editingTemplateId"
+            key="overlay-template"
+            :template-id="editingTemplateId"
+            @close="editingTemplateId = null"
+          />
+          <LiveWorkout
+            v-else-if="liveSessionId"
+            key="overlay-live"
+            :session-id="liveSessionId"
+            @close="liveSessionId = null"
+            @finished="liveSessionId = null"
+          />
+          <SessionDetailView
+            v-else-if="openSessionId"
+            key="overlay-detail"
+            :session-id="openSessionId"
+            @close="openSessionId = null"
+          />
+        </Transition>
         <div
-          v-else
+          v-if="!editingTemplateId && !liveSessionId && !openSessionId"
           ref="stageEl"
           class="stage"
           :class="{ 'stage--anim': drag.phase === 'animating', 'stage--drag': drag.phase === 'dragging' }"
@@ -617,7 +627,7 @@ useTabSwipe({
       </main>
 
       <div v-else-if="!booted" class="boot">
-        <div class="boot__mark">练</div>
+        <div class="boot__mark">My</div>
         <p class="small">正在读取本地数据…</p>
       </div>
     </div>

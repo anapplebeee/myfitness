@@ -36,7 +36,7 @@ interface TabSwipeOptions {
   /** 提供即进入"跟手"模式：实时回报位移，松手由外部决定切页/回弹。 */
   onDragStart?: (dir: 'next' | 'prev') => void;
   onDragMove?: (dx: number) => void;
-  onDragEnd?: (dx: number, dir: 'next' | 'prev') => void;
+  onDragEnd?: (dx: number, dir: 'next' | 'prev', velocityPxMs?: number) => void;
   onDragCancel?: () => void;
   threshold?: number;
   edge?: number;
@@ -50,6 +50,7 @@ export function useTabSwipe(options: TabSwipeOptions): void {
   let tracking = false;
   let startX = 0;
   let startY = 0;
+  let startTime = 0;
   let dx = 0;
   let dy = 0;
   /** 方向锁定：第一次明显横移后不再变，避免左右抖动时页面来回跳。 */
@@ -106,6 +107,7 @@ export function useTabSwipe(options: TabSwipeOptions): void {
     tracking = true;
     startX = touch.clientX;
     startY = touch.clientY;
+    startTime = Date.now();
   }
 
   function onMove(event: TouchEvent): void {
@@ -153,8 +155,11 @@ export function useTabSwipe(options: TabSwipeOptions): void {
     const lastDy = dy;
     reset();
     if (dragMode && locked) {
+      // 远端的方向钳位 + 本地的速度上报，两者都要保留
       const clampedDx = locked === 'next' ? Math.min(0, lastDx) : Math.max(0, lastDx);
-      options.onDragEnd?.(clampedDx, locked);
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = Math.abs(lastDx) / elapsed;
+      options.onDragEnd?.(clampedDx, locked, velocity);
       return;
     }
     const direction = resolveTabSwipe(lastDx, lastDy, threshold);

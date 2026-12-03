@@ -38,6 +38,8 @@ export function useEdgeSwipeBack(onBack: () => void, options: EdgeSwipeOptions =
       reset();
       return;
     }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [data-no-swipe]')) return;
     const touch = event.touches[0]!;
     const width = window.innerWidth;
     const left = touch.clientX <= edge;
