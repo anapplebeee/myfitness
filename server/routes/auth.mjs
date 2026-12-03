@@ -216,6 +216,10 @@ export function registerAuthRoutes(router) {
 
   /* ---------- 刷新 ---------- */
   router.post('/api/cloud/v1/auth/refresh', async (ctx) => {
+    // 防止未授权高频打刷新接口触发全库事务克隆 DoS
+    const ipLimit = ctx.limiter.hit(rateKey('refresh:ip', emailIpKey(ctx)), 60, 3_600_000, ctx.nowMs);
+    if (!ipLimit.allowed) throw fail.rateLimited(ipLimit.retryAfterSeconds);
+
     const body = await ctx.json();
     const token = typeof body?.refreshToken === 'string' ? body.refreshToken : '';
     if (!token) throw fail.unauthorized('缺少刷新令牌');
