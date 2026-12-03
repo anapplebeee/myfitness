@@ -135,7 +135,7 @@ const saveState = computed(() => {
 
 /** 已完成 / 跳过 / 未记录：只数工作组，热身组单独用行标记，不混进完成度。 */
 const setCounts = computed(() => {
-  const sets = (activeExercise.value?.sets ?? []).filter((s) => s.kind === 'work');
+  const sets = (activeExercise.value?.sets ?? []).filter((s) => s.kind !== 'warmup');
   return {
     done: sets.filter((s) => s.status === 'completed').length,
     skipped: sets.filter((s) => s.status === 'skipped').length,
@@ -185,7 +185,7 @@ watch(() => activeExercise.value?.exerciseId, () => { cuesOpen.value = false; })
 const firstWorkLoad = computed(() => {
   const ex = activeExercise.value;
   if (!ex) return 0;
-  const first = ex.sets.find((s) => s.kind === 'work');
+  const first = ex.sets.find((s) => s.kind !== 'warmup');
   if (!first) return 0;
   const raw = draftFor(ex.exerciseId, first).load;
   const n = Number.parseFloat(raw.replace(',', '.'));
@@ -197,17 +197,17 @@ const warmupSets = computed(() => (activeExercise.value?.sets ?? []).filter((s) 
 const warmupEditable = computed(() => warmupSets.value.every((s) => s.status === 'planned'));
 
 /** 工作组列表与"正在做的组"：视觉焦点跟着第一个未完成的工作组走。 */
-const workRows = computed(() => (activeExercise.value?.sets ?? []).filter((s) => s.kind === 'work'));
-const firstWorkIdx = computed(() => (activeExercise.value?.sets ?? []).findIndex((s) => s.kind === 'work'));
+const workRows = computed(() => (activeExercise.value?.sets ?? []).filter((s) => s.kind !== 'warmup'));
+const firstWorkIdx = computed(() => (activeExercise.value?.sets ?? []).findIndex((s) => s.kind !== 'warmup'));
 const currentSetId = computed(
-  () => (activeExercise.value?.sets ?? []).find((s) => s.kind === 'work' && s.status === 'planned')?.id ?? null,
+  () => (activeExercise.value?.sets ?? []).find((s) => s.kind !== 'warmup' && s.status === 'planned')?.id ?? null,
 );
 
 /** 工作重量改过、且热身还没开始 → 提示可以按新重量更新。 */
 const workLoadEdited = computed(() => {
   const ex = activeExercise.value;
   if (!ex || !warmupSets.value.length) return false;
-  const first = ex.sets.find((s) => s.kind === 'work');
+  const first = ex.sets.find((s) => s.kind !== 'warmup');
   if (!first || first.loadGrams === null) return false;
   return Math.abs(firstWorkLoad.value - first.loadGrams) > 1;
 });
@@ -218,7 +218,7 @@ function applySuggestion(): void {
   if (!ex || !s) return;
   const load = unit.value === 'kg' ? String(s.grams / 1000) : String(Math.round((s.grams / 1000) * 2.20462 * 10) / 10);
   for (const set of ex.sets) {
-    if (set.kind === 'work' && set.status === 'planned') {
+    if (set.kind !== 'warmup' && set.status === 'planned') {
       updateDraft(ex.exerciseId, set.id, { load });
     }
   }
@@ -388,7 +388,7 @@ function applyPairRest(set: SetRecord, from: 'complete' | 'skip'): 'rest' | 'adv
     if (next !== activeExIndex.value) activeExIndex.value = next;
     return 'rest';
   }
-  if (inGroup && set.kind === 'work') {
+  if (inGroup && set.kind !== 'warmup') {
     rest.stop();
     syncRestPersist();
     void disarmRestNotification();
@@ -469,7 +469,7 @@ const plateHint = computed(() => {
   if (!ex) return null;
   const def = lookupExercise(ex.exerciseId);
   if (def?.equipment !== '杠铃') return null;
-  const work = ex.sets.filter((s) => s.kind === 'work');
+  const work = ex.sets.filter((s) => s.kind !== 'warmup');
   const load = work.find((s) => (s.loadGrams ?? 0) > 0)?.loadGrams ?? null;
   if (!load) return null;
   const r = solvePlates(load);
@@ -563,7 +563,7 @@ function carryForward(
   if (idx < 0) return;
   const done = ex.sets[idx]!;
   for (const next of ex.sets.slice(idx + 1)) {
-    if (next.kind !== 'work' || next.status !== 'planned') continue;
+    if (next.kind === 'warmup' || next.status !== 'planned') continue;
     if (drafts.value[draftKey(ex.exerciseId, next.id)] && touchedDrafts.has(draftKey(ex.exerciseId, next.id))) continue;
     const patch: Partial<DraftSet> = {};
     if (done.loadGrams !== null) {

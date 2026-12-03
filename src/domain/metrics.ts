@@ -7,7 +7,7 @@ import { volumeEligible } from './tracking';
 export const EPSILON = 1e-9;
 
 export function isWorkingSet(set: SetRecord): boolean {
-  return set.kind === 'work' && set.status === 'completed';
+  return set.kind !== 'warmup' && set.status === 'completed';
 }
 
 export function completedWorkingSets(session: Session): number {

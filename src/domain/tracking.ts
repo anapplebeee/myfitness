@@ -124,7 +124,7 @@ export function validateSetForExercise(exercise: Exercise, set: SetRecord): SetV
 
 /** 这一组是否构成"有效工作组"（不同模式的完成标准不同）。 */
 export function isCompletedWorkSet(exercise: Exercise, set: SetRecord): boolean {
-  if (set.kind !== 'work' || set.status !== 'completed') return false;
+  if (set.kind === 'warmup' || set.status !== 'completed') return false;
   return validateSetForExercise(exercise, set).ok;
 }
 

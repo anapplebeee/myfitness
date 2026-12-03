@@ -313,7 +313,7 @@ export function loadTrend(sessions: Session[], exerciseId: string): TrendPoint[]
     const ex = s.exercises.find((e) => e.exerciseId === exerciseId);
     if (!ex) continue;
     const top = ex.sets
-      .filter((x) => x.kind === 'work' && x.status === 'completed' && x.loadGrams)
+      .filter((x) => x.kind !== 'warmup' && x.status === 'completed' && x.loadGrams)
       .reduce((max, x) => Math.max(max, x.loadGrams ?? 0), 0);
     if (top > 0) points.push({ date: s.businessDate, value: top / 1000 });
   }
@@ -348,7 +348,7 @@ export function suggestProgression(
   const extract = (s: Session) => {
     const ex = s.exercises.find((e) => e.exerciseId === exerciseId);
     if (!ex) return null;
-    const work = ex.sets.filter((x) => x.kind === 'work' && x.status === 'completed');
+    const work = ex.sets.filter((x) => x.kind !== 'warmup' && x.status === 'completed');
     if (!work.length) return null;
     const top = work.reduce((max, x) => Math.max(max, x.loadGrams ?? 0), 0);
     const allAtMax = work.every((x) => (x.reps ?? 0) >= repMax);

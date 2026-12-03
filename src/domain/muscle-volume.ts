@@ -30,7 +30,7 @@ export function sessionMuscleSets(session: Session): Map<MuscleGroup, number> {
   for (const ex of session.exercises) {
     const meta = lookupExercise(ex.exerciseId);
     if (!meta) continue;
-    const done = ex.sets.filter((s) => s.kind === 'work' && s.status === 'completed').length;
+    const done = ex.sets.filter((s) => s.kind !== 'warmup' && s.status === 'completed').length;
     if (done === 0) continue;
     out.set(meta.group, (out.get(meta.group) ?? 0) + done);
   }

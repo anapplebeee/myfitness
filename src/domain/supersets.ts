@@ -60,7 +60,7 @@ export function canToggleSuperset<T extends SupersetMark>(exercises: readonly T[
 }
 
 export function closedWorkRounds(ex: { sets: readonly SetRecord[] }): number {
-  return ex.sets.filter((s) => s.kind === 'work' && s.status !== 'planned').length;
+  return ex.sets.filter((s) => s.kind !== 'warmup' && s.status !== 'planned').length;
 }
 
 /**
@@ -73,7 +73,7 @@ export function shouldStartRestAfterSet(exercises: readonly SetBearing[], exerci
   const ex = exercises.find((item) => item.exerciseId === exerciseId);
   const set = ex?.sets.find((item) => item.id === setId);
   if (!ex || !set) return false;
-  if (set.kind !== 'work') return true;
+  if (set.kind === 'warmup') return true;
   const members = supersetMembers(exercises, ex.supersetId);
   if (members.length < 2) return true;
   const round = closedWorkRounds(ex);
@@ -111,7 +111,7 @@ export function nextExerciseIndexAfterSet(
   const pending = ordered.find((i) => closedWorkRounds(exercises[i]!) < round);
   if (pending !== undefined) return pending;
   const upcoming = members.find((i) =>
-    exercises[i]!.sets.some((s) => s.kind === 'work' && s.status === 'planned'),
+    exercises[i]!.sets.some((s) => s.kind !== 'warmup' && s.status === 'planned'),
   );
   return upcoming ?? currentIndex;
 }

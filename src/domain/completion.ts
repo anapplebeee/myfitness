@@ -28,7 +28,7 @@ export interface CompletionSummary {
 }
 
 export function completionSummary(session: Session): CompletionSummary {
-  const workSets = session.exercises.flatMap((ex) => ex.sets.filter((s) => s.kind === 'work'));
+  const workSets = session.exercises.flatMap((ex) => ex.sets.filter((s) => s.kind !== 'warmup'));
   const plannedWorkSets = workSets.length;
   const completedWorkSets = workSets.filter((s) => s.status === 'completed').length;
   const ratio = plannedWorkSets ? completedWorkSets / plannedWorkSets : 1;

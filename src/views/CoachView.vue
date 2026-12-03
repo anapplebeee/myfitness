@@ -63,7 +63,7 @@ const exercises = computed<ExerciseRow[]>(() => {
   for (const s of [...sessions.value].reverse()) {
     for (const ex of s.exercises) {
       const top = ex.sets
-        .filter((x) => x.kind === 'work' && x.status === 'completed' && x.loadGrams)
+        .filter((x) => x.kind !== 'warmup' && x.status === 'completed' && x.loadGrams)
         .reduce((max, x) => Math.max(max, x.loadGrams ?? 0), 0);
       if (!top) continue;
       const list = map.get(ex.exerciseId) ?? [];

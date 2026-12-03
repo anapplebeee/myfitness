@@ -47,7 +47,7 @@ function bestPerExercise(session: Session): Array<{ exerciseId: string; set: { l
     let best: { loadGrams: number | null; reps: number | null } | null = null;
     let bestScore = -1;
     for (const set of ex.sets) {
-      if (set.status !== 'completed' || set.kind !== 'work') continue;
+      if (set.status !== 'completed' || set.kind === 'warmup') continue;
       // 有重量的按 e1RM 比，自重的按次数比
       const score =
         set.loadGrams !== null && set.reps !== null && set.reps > 0

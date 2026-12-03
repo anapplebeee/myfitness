@@ -66,7 +66,7 @@ export function buildAiContext(state: AppState, today: string): AiContext {
     exercises: s.exercises.map((ex) => ({
       name: exerciseName(ex.exerciseId),
       sets: ex.sets
-        .filter((x) => x.kind === 'work' && x.status === 'completed')
+        .filter((x) => x.kind !== 'warmup' && x.status === 'completed')
         .map((x) =>
           x.loadGrams !== null && x.reps !== null
             ? `${x.loadGrams / 1000}kg×${x.reps}`

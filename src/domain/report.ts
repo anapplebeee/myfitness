@@ -88,7 +88,7 @@ function bestByExercise(sessions: AppState['sessions']): Map<string, { loadGrams
   for (const s of sessions) {
     for (const ex of s.exercises) {
       for (const set of ex.sets) {
-        if (set.kind !== 'work' || set.status !== 'completed') continue;
+        if (set.kind === 'warmup' || set.status !== 'completed') continue;
         if (set.loadGrams === null || set.reps === null || set.loadGrams <= 0) continue;
         const cur = out.get(ex.exerciseId);
         if (!cur || set.loadGrams > cur.loadGrams) {

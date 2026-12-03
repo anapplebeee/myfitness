@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateDeloadNeed } from './deload';
+import { completedWorkingSets } from './metrics';
+import { sessionMuscleSets } from './muscle-volume';
 import { suggestNextLoad, rpeToRir } from './next-load';
 import { computeWeightTrendEwma, estimateAdaptiveTdeeEwma } from './adaptive-tdee';
 import type { Session } from './types';
@@ -118,5 +120,20 @@ describe('EWMA 趋势体重自适应 TDEE', () => {
     });
     expect(res.blocked).toBeNull();
     expect(res.maintenanceKcal).toBeGreaterThan(2200);
+  });
+});
+
+describe('递减组与力竭组全链路统计一致性', () => {
+  it('dropset 与 failure 组计入完成工作组数与肌群组数，warmup 不计入', () => {
+    const s = makeSession('2026-11-26', 1, 9.0);
+    s.exercises[0]!.sets = [
+      { ...s.exercises[0]!.sets[0]!, id: 'w1', kind: 'warmup' },
+      { ...s.exercises[0]!.sets[0]!, id: 's1', kind: 'work' },
+      { ...s.exercises[0]!.sets[0]!, id: 's2', kind: 'dropset' },
+      { ...s.exercises[0]!.sets[0]!, id: 's3', kind: 'failure' },
+    ];
+    s.exercises = [s.exercises[0]!];
+    expect(completedWorkingSets(s)).toBe(3);
+    expect(sessionMuscleSets(s).get('chest')).toBe(3);
   });
 });

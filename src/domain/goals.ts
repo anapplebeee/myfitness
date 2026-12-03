@@ -249,7 +249,7 @@ export function summarizeSession(session: Session): SessionSummary {
   let best = 0;
   for (const ex of session.exercises) {
     for (const st of ex.sets) {
-      if (st.kind !== 'work' || st.status !== 'completed') continue;
+      if (st.kind === 'warmup' || st.status !== 'completed') continue;
       sets += 1;
       if (st.loadGrams !== null && st.loadGrams > best) best = st.loadGrams;
     }

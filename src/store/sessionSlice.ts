@@ -412,7 +412,7 @@ export const sessionSlice = {
     const meta = lookupExercise(exerciseId);
     const warm = buildWarmup({ workingGrams, isBarbell: meta?.equipment === '杠铃' });
     if (!warm.length) return '这个重量还不需要热身组';
-    const work = ex.sets.filter((st) => st.kind === 'work');
+    const work = ex.sets.filter((st) => st.kind !== 'warmup');
     ex.sets = [
       ...warm.map((w) => ({
         id: nextId('set'),
