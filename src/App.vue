@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onErrorCaptured, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, defineAsyncComponent, h, onErrorCaptured, onMounted, onUnmounted, reactive, ref } from 'vue';
 import type { Component } from 'vue';
 import TodayView from './views/TodayView.vue';
 import OnboardingView from './views/OnboardingView.vue';
@@ -28,7 +28,7 @@ import { useTabSwipe } from './composables/useTabSwipe';
  */
 const PaneLoading: Component = {
   name: 'PaneLoading',
-  template: '<div class="pane-loading" aria-busy="true">加载中…</div>',
+  render: () => h('div', { class: 'pane-loading', 'aria-busy': 'true' }, '加载中…'),
 };
 
 const loadTrainView = () => import('./views/TrainView.vue');
@@ -387,6 +387,24 @@ useEdgeSwipeBack(() => {
  * 避免用户在横向滑动图表或拖拽时误切页。
  * 屏幕边缘 28px 让给返回手势，横向滚动容器（.scroll-x）不接管。
  */
+let dragEndTimer: number | null = null;
+let dragSuppressTimer: number | null = null;
+
+function clearDragTimers(): void {
+  if (dragEndTimer !== null) {
+    window.clearTimeout(dragEndTimer);
+    dragEndTimer = null;
+  }
+  if (dragSuppressTimer !== null) {
+    window.clearTimeout(dragSuppressTimer);
+    dragSuppressTimer = null;
+  }
+}
+
+onUnmounted(() => {
+  clearDragTimers();
+});
+
 useTabSwipe({
   enabled: () =>
     TAB_ORDER.includes(route.value) &&
@@ -394,6 +412,7 @@ useTabSwipe({
     !openSessionId.value &&
     !editingTemplateId.value &&
     !store.initError.value &&
+    store.state.onboarded &&
     drag.phase === 'idle',
   onNext: () => {
     const i = TAB_ORDER.indexOf(route.value);
@@ -426,7 +445,9 @@ useTabSwipe({
     drag.commit = shouldSwitch;
     drag.phase = 'animating';
     drag.dx = shouldSwitch ? (dir === 'next' ? -width : width) : 0;
-    setTimeout(() => {
+    clearDragTimers();
+    dragEndTimer = window.setTimeout(() => {
+      dragEndTimer = null;
       if (drag.commit && drag.neighbor) {
         const target = drag.neighbor;
         // 与点标签一致：这次跳转没有"来处"
@@ -437,7 +458,8 @@ useTabSwipe({
         if (window.location.hash.replace('#', '') !== target) window.location.hash = target;
         window.scrollTo({ top: 0, behavior: 'auto' });
         // 一帧后恢复：此时新页已经在位，Transition 不会再补动画
-        setTimeout(() => {
+        dragSuppressTimer = window.setTimeout(() => {
+          dragSuppressTimer = null;
           suppressSlide.value = false;
         }, 60);
       }
@@ -448,6 +470,7 @@ useTabSwipe({
     }, 250);
   },
   onDragCancel: () => {
+    clearDragTimers();
     drag.phase = 'idle';
     drag.neighbor = null;
     drag.dx = 0;
@@ -522,7 +545,7 @@ useTabSwipe({
       </section>
       <OnboardingView v-if="booted && !store.initError.value && !store.state.onboarded" />
 
-      <main v-if="booted && !store.initError.value">
+      <main v-if="booted && !store.initError.value && store.state.onboarded">
         <section v-if="store.saveError.value" class="card save-error" role="alert">
           <p class="small">{{ store.saveError.value }}</p>
           <button class="btn btn--ghost" @click="store.flush()">重试保存</button>
@@ -598,7 +621,7 @@ useTabSwipe({
       </div>
     </div>
 
-    <TabBar v-if="!store.initError.value && !immersive && !editingTemplateId && !openSessionId && !liveSessionId" :active="tabActive" @change="go" />
+    <TabBar v-if="booted && store.state.onboarded && !store.initError.value && !immersive && !editingTemplateId && !openSessionId && !liveSessionId" :active="tabActive" @change="go" />
     <ToastHost />
   </div>
 </template>
@@ -684,7 +707,7 @@ useTabSwipe({
   display: grid;
   place-items: center;
   color: var(--text-2);
-  font-size: var(--text-s, 13px);
+  font-size: var(--fs-label);
 }
 
 @keyframes pulse {

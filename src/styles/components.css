@@ -473,7 +473,7 @@ button.chip::after,
 
 .tap-card:focus-visible,
 .tap-head:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
   border-radius: 12px;
 }
@@ -745,6 +745,13 @@ button.chip::after,
   resize: vertical;
   width: 100%;
   font-size: var(--fs-body);
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: var(--ink);
+  background: var(--card);
 }
 
 .seg {
@@ -830,6 +837,10 @@ button.chip::after,
 }
 
 .toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 11px 18px;
   border-radius: 14px;
   background: var(--surface-ink);

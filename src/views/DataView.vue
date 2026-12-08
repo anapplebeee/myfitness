@@ -311,7 +311,7 @@ const totalRecords = computed(() => {
 }
 
 .data__grid .tiny {
-  color: rgba(var(--inv-rgb), 0.45);
+  color: rgba(var(--inv-rgb), 0.62);
 }
 
 .data__num {
@@ -322,7 +322,7 @@ const totalRecords = computed(() => {
 
 .data__id {
   margin-top: 14px;
-  color: rgba(var(--inv-rgb), 0.35);
+  color: rgba(var(--inv-rgb), 0.58);
   font-family: var(--mono);
   font-size: 11px;
 }

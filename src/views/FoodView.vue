@@ -186,7 +186,15 @@ const waterPct = computed(() => waterProgress(waterTotalMl.value, waterGoal.valu
 const waterHint = computed(() => waterText(waterTotalMl.value, waterGoal.value));
 
 function addWater(ml: number): void {
-  store.addWater(ml, selectedDate.value);
+  const entry = store.addWater(ml, selectedDate.value);
+  if (!entry) return;
+  push(`已记饮水 +${ml} ml`, 'success', {
+    label: '撤销',
+    onAction: () => {
+      store.removeWater(entry.id);
+      push('已撤销饮水记录');
+    },
+  });
 }
 
 /*
@@ -405,6 +413,12 @@ const frequent = computed(() =>
   frequentFoods([...store.state.foods], { asOf: selectedDate.value }),
 );
 
+function frequentForSlot(slot: Slot) {
+  const slotFoods = store.state.foods.filter((f) => f.slot === slot);
+  const bySlot = frequentFoods(slotFoods, { asOf: selectedDate.value, limit: 4 });
+  return bySlot.length ? bySlot : frequent.value.slice(0, 4);
+}
+
 function addFrequent(item: ReturnType<typeof frequentFoods>[number]): void {
   if (!sheet.value) return;
   addFrequentToSlot(sheet.value.slot, item);
@@ -611,6 +625,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
       :pct="waterPct"
       :hint="waterHint"
       :amounts="waterQuickAdd"
+      :is-today="isToday"
       @add="addWater"
     />
 
@@ -634,11 +649,11 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             <button class="btn btn--ghost btn--sm" @click="openSheet(slot.id)">添加</button>
           </div>
         </div>
-        <div v-if="frequent.length" class="meal__frequent">
+        <div v-if="frequentForSlot(slot.id).length" class="meal__frequent">
           <span class="tiny">常吃</span>
           <div class="scroll-x frequent__row">
             <button
-              v-for="item in frequent"
+              v-for="item in frequentForSlot(slot.id)"
               :key="item.key"
               class="chip chip--sm"
               type="button"
@@ -1232,7 +1247,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 }
 
 .fcal__cell.is-logged .fcal__dot {
-  background: var(--brand);
+  background: var(--action);
 }
 
 .fcal__cell.is-out {
@@ -1245,12 +1260,12 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 }
 
 .fcal__cell.is-on {
-  background: var(--ink);
-  color: var(--action, #c9f24d);
+  background: var(--surface-ink);
+  color: var(--action);
 }
 
 .fcal__cell.is-on .fcal__dot {
-  background: var(--action, #c9f24d);
+  background: var(--action);
 }
 
 .fcal__cell.is-future {
@@ -1269,7 +1284,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   background: transparent;
   color: rgba(var(--inv-rgb), 0.78);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 0;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1284,23 +1299,6 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 .meal__frequent .tiny {
   flex: none;
 }
-</style>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* 手动录入：两行两列 + 一个整行按钮 */
 .manual {
@@ -1313,3 +1311,4 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 .manual__go {
   grid-column: 1 / -1;
 }
+</style>

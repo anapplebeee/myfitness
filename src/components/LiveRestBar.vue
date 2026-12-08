@@ -6,9 +6,11 @@ defineProps<{
   running: boolean;
   finished: boolean;
   remainingText: string;
+  progress?: number;
 }>();
 
 const emit = defineEmits<{
+  (e: 'sub15'): void;
   (e: 'add30'): void;
   (e: 'skip'): void;
   (e: 'dismiss'): void;
@@ -18,34 +20,50 @@ const emit = defineEmits<{
 <template>
   <Transition name="rise">
     <div v-if="running" class="rest card card--ink">
-      <div>
-        <p class="label">休息</p>
-        <p class="rest__time mono">{{ remainingText }}</p>
+      <div class="rest__row">
+        <div>
+          <p class="label">休息</p>
+          <p class="rest__time mono">{{ remainingText }}</p>
+        </div>
+        <div class="row gap-6">
+          <button class="btn btn--ghost btn--sm rest__btn" type="button" @click="emit('add30')">+30s</button>
+          <button class="btn btn--ghost btn--sm rest__btn" type="button" @click="emit('sub15')">-15s</button>
+          <button class="btn btn--action btn--sm" type="button" @click="emit('skip')">跳过</button>
+        </div>
       </div>
-      <div class="row gap-6">
-        <button class="btn btn--ghost btn--sm rest__btn" @click="emit('add30')">+30s</button>
-        <button class="btn btn--action btn--sm" @click="emit('skip')">跳过</button>
+      <div v-if="progress !== undefined" class="rest__track" aria-hidden="true">
+        <div class="rest__fill" :style="{ width: `${progress}%` }" />
       </div>
     </div>
   </Transition>
   <Transition name="rise">
     <div v-if="!running && finished" class="rest rest--done card" role="status">
-      <div>
-        <p class="label">休息结束</p>
-        <p class="rest__done-text">可以开始下一组</p>
+      <div class="rest__row">
+        <div>
+          <p class="label">休息结束</p>
+          <p class="rest__done-text">可以开始下一组</p>
+        </div>
+        <button class="btn btn--ghost btn--sm" type="button" @click="emit('dismiss')">知道了</button>
       </div>
-      <button class="btn btn--ghost btn--sm" @click="emit('dismiss')">知道了</button>
     </div>
   </Transition>
 </template>
 
 <style scoped>
 .rest {
+  position: sticky;
+  top: 8px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+.rest__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
 }
 .rest__time {
   font-size: 26px;
@@ -57,6 +75,18 @@ const emit = defineEmits<{
 .rest__btn {
   background: rgba(var(--inv-rgb), 0.1);
   color: var(--text-inverse);
+}
+.rest__track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(var(--inv-rgb), 0.14);
+  overflow: hidden;
+}
+.rest__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--progress);
+  transition: width 0.45s linear;
 }
 .rest--done {
   border: 1px solid rgba(201, 245, 63, 0.5);

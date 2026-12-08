@@ -3,13 +3,17 @@
  * 饮食页的饮水进度与快捷添加。
  * 抽出来后可以不启动整页就验证进度文案和添加事件。
  */
-defineProps<{
-  totalMl: number;
-  goalMl: number;
-  pct: number | null;
-  hint: string;
-  amounts: readonly number[];
-}>();
+withDefaults(
+  defineProps<{
+    totalMl: number;
+    goalMl: number;
+    pct: number | null;
+    hint: string;
+    amounts: readonly number[];
+    isToday?: boolean;
+  }>(),
+  { isToday: true },
+);
 
 const emit = defineEmits<{ (e: 'add', ml: number): void }>();
 </script>
@@ -18,7 +22,7 @@ const emit = defineEmits<{ (e: 'add', ml: number): void }>();
   <section class="card water-card">
     <div class="water-card__main">
       <div class="water-card__text">
-        <p class="label">今日饮水</p>
+        <p class="label">{{ isToday ? '今日饮水' : '当日饮水' }}</p>
         <p class="h3">{{ totalMl }}<span class="tiny"> / {{ goalMl }} ml</span></p>
         <p class="tiny">{{ hint }}</p>
       </div>

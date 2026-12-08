@@ -30,6 +30,7 @@ export interface CloudSyncCheckpoint {
   remoteEpoch: number | null;
   remoteDatasetId: string | null;
   inflightKey: string | null;
+  inflightHash?: string | null;
 }
 
 const INITIAL_CHECKPOINT: CloudSyncCheckpoint = {
@@ -40,6 +41,7 @@ const INITIAL_CHECKPOINT: CloudSyncCheckpoint = {
   remoteEpoch: null,
   remoteDatasetId: null,
   inflightKey: null,
+  inflightHash: null,
 };
 
 function readJson<T>(key: string): T | null {

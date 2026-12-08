@@ -45,11 +45,13 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
     const startedAt = Date.now();
     const requestId = randomUUID();
     const now = clock();
-    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+    let pathname = '/';
 
     res.setHeader('X-Request-Id', requestId);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
     const corsAllowed = applyCors(req, res, config.corsOrigins ?? []);
 
     /** @type {Promise<any> | null} */
@@ -78,13 +80,24 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
         if (!authPromise) {
           const token = bearerToken(req);
           if (!token) throw fail.unauthorized();
-          authPromise = store.read((state) => authenticate(state, token, { config, now }));
+          authPromise = store
+            .read((state) => authenticate(state, token, { config, now }))
+            .then((identity) => {
+              touches.touch(identity.sessionId, now.toISOString());
+              return identity;
+            });
         }
         return authPromise;
       },
     };
 
     try {
+      try {
+        pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+      } catch {
+        throw new CloudError(400, 'INVALID_URL', '请求路径无效');
+      }
+
       // 预检放最前：没有匹配路由的 OPTIONS 也应该回 Allow，而不是 405
       if (req.method === 'OPTIONS') {
         const allowed = router.methodsFor(pathname);
@@ -99,9 +112,12 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
       if (!matched) {
         const allowed = router.methodsFor(pathname);
         if (allowed.length) {
-          sendJson(res, 405, {
-            error: { code: 'METHOD_NOT_ALLOWED', message: '方法不被允许', requestId },
-          }, { Allow: [...allowed, 'OPTIONS'].join(', ') });
+          await sendJson(
+            res,
+            405,
+            { error: { code: 'METHOD_NOT_ALLOWED', message: '方法不被允许', requestId } },
+            { Allow: [...allowed, 'OPTIONS'].join(', ') },
+          );
           return;
         }
         throw fail.notFound();
@@ -109,10 +125,10 @@ export function createCloudService({ config, store, mailer, clock = () => new Da
 
       ctx.params = matched.params;
       const result = await matched.handler(ctx);
-      if (result) sendJson(res, result.status, result.body, result.headers, req);
-      else sendJson(res, 204, undefined);
+      if (result) await sendJson(res, result.status, result.body, result.headers, req);
+      else await sendJson(res, 204, undefined);
     } catch (error) {
-      sendError(res, error, requestId);
+      await sendError(res, error, requestId);
       /*
        * 请求体没读完就出错时，把剩余字节排空而不是 destroy：
        * destroy 会连同 socket 一起关掉，可能把刚写出的错误响应截断，

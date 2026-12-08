@@ -8,9 +8,10 @@
  *
  * 原生 App 不注册这个 SW：assets 已在 APK 内，缓存反而可能让版本落后。
  */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `myfit-shell-${VERSION}`;
 const SHELL = ['/', '/index.html'];
+const STATIC_ASSET_RE = /^\/(?:assets\/|icons\/|manifest\.webmanifest$)/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -49,18 +50,23 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 绝不拦截或缓存 API 请求（云同步快照包含个人健康数据且依赖强 ETag）
+  if (url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(fetch(req).catch(() => caches.match('/index.html')));
     return;
   }
 
-  // /assets/ 采用 stale-while-revalidate：离线秒开，在线时后台静默更新缓存
+  // 仅对静态资源目录采用 stale-while-revalidate：离线秒开，在线时后台静默更新缓存
+  if (!STATIC_ASSET_RE.test(url.pathname)) return;
+
   event.respondWith(
     caches.match(req).then((hit) => {
       const network = fetch(req)
         .then((res) => {
-          if (res.ok) {
+          const cc = res.headers.get('cache-control') || '';
+          if (res.ok && !/no-store/i.test(cc)) {
             const copy = res.clone();
             caches.open(CACHE).then((cache) => cache.put(req, copy));
           }

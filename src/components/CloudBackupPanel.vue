@@ -45,10 +45,11 @@ function hooks() {
     getAccessToken: () => session.value?.accessToken ?? null,
     getRefreshToken: () => session.value?.refreshToken ?? null,
     onTokens: (tokens: TokenPair) => {
+      const prev = session.value;
       const next: CloudSession = {
-        accountId: tokens.accountId,
-        email: settings.value.email,
-        sessionId: tokens.sessionId,
+        accountId: tokens.accountId || prev?.accountId || '',
+        email: settings.value.email || prev?.email || '',
+        sessionId: tokens.sessionId || prev?.sessionId || '',
         accessToken: tokens.accessToken,
         accessExpiresAt: tokens.accessExpiresAt,
         refreshToken: tokens.refreshToken,
@@ -64,13 +65,24 @@ function hooks() {
   };
 }
 
+let cachedEndpoint = '';
+let cachedClient: ReturnType<typeof createCloudClient> | null = null;
+
 function client() {
   persistSettings();
-  return createCloudClient(settings.value.endpoint, hooks());
+  const ep = settings.value.endpoint.trim();
+  if (!cachedClient || cachedEndpoint !== ep) {
+    cachedEndpoint = ep;
+    cachedClient = createCloudClient(ep, hooks());
+  }
+  return cachedClient;
 }
 
-function localSnapshot() {
-  return snapshotFor({ ...store.state, datasetId: store.datasetId() });
+function localSnapshot(overrideDatasetId?: string | null) {
+  return snapshotFor({
+    ...store.state,
+    datasetId: overrideDatasetId || store.datasetId(),
+  });
 }
 
 async function run(task: () => Promise<void>): Promise<void> {
@@ -106,8 +118,8 @@ function verify(): void {
 function refreshPreview(): void {
   void run(async () => {
     await store.flush();
-    const snap = localSnapshot();
     const checkpoint = loadCloudCheckpoint();
+    const snap = localSnapshot(checkpoint.remoteDatasetId);
     const hash = await snapshotHash(snap);
     const localDirty = !checkpoint.lastSyncedHash || hash !== checkpoint.lastSyncedHash;
     preview.value = await previewBinding(client(), snap, localDirty, checkpoint);
@@ -118,17 +130,23 @@ function uploadLocal(): void {
   void run(async () => {
     await store.flush();
     const checkpoint = loadCloudCheckpoint();
-    const key = checkpoint.inflightKey ?? newIdempotencyKey();
-    saveCloudCheckpoint({ ...checkpoint, inflightKey: key });
-    const result = await pushLocalSnapshot(client(), localSnapshot(), checkpoint, {
+    const isConflictReplace = preview.value?.kind === 'conflict' && !!preview.value.remote.etag;
+    const snap = localSnapshot(isConflictReplace ? null : checkpoint.remoteDatasetId);
+    const hash = await snapshotHash(snap);
+    const reuseKey = checkpoint.inflightKey && checkpoint.inflightHash === hash;
+    const key = reuseKey ? checkpoint.inflightKey! : newIdempotencyKey();
+    saveCloudCheckpoint({ ...checkpoint, inflightKey: key, inflightHash: hash });
+    const result = await pushLocalSnapshot(client(), snap, checkpoint, {
       idempotencyKey: key,
       epoch: preview.value?.remote.epoch ?? checkpoint.remoteEpoch,
+      replace: isConflictReplace,
+      ifMatch: isConflictReplace ? preview.value?.remote.etag : checkpoint.remoteEtag,
     });
     saveCloudCheckpoint(result.checkpoint);
     if (!result.ok) {
       hint.value = result.message ?? '上传失败';
       if (result.conflictRemote) {
-        preview.value = await previewBinding(client(), localSnapshot(), true, result.checkpoint);
+        preview.value = await previewBinding(client(), localSnapshot(result.checkpoint.remoteDatasetId), true, result.checkpoint);
       }
       push(hint.value, 'error');
       return;
@@ -140,7 +158,8 @@ function uploadLocal(): void {
 
 function keepRemote(): void {
   void run(async () => {
-    const remote = preview.value ? remoteSnapshotOf(preview.value.remote) : remoteSnapshotOf((await client().getDataset()).body);
+    const view = preview.value?.remote ?? (await client().getDataset()).body;
+    const remote = remoteSnapshotOf(view);
     if (!remote) {
       push('云端没有可应用的快照', 'error');
       return;
@@ -150,18 +169,23 @@ function keepRemote(): void {
       push(err, 'error');
       return;
     }
-    const view = preview.value?.remote;
-    if (view) {
-      saveCloudCheckpoint({
-        ...loadCloudCheckpoint(),
-        lastSyncedHash: view.snapshotHash ?? null,
-        remoteRevision: view.revision ?? 0,
-        remoteEtag: view.etag,
-        remoteEpoch: view.epoch,
-        remoteDatasetId: view.datasetId,
-        inflightKey: null,
-      });
+    try {
+      await store.flush();
+    } catch {
+      store.restoreBackup();
+      push('本机存储写入失败，已自动回退到应用前的数据', 'error');
+      return;
     }
+    saveCloudCheckpoint({
+      ...loadCloudCheckpoint(),
+      lastSyncedHash: view.snapshotHash ?? null,
+      remoteRevision: view.revision ?? 0,
+      remoteEtag: view.etag,
+      remoteEpoch: view.epoch,
+      remoteDatasetId: view.datasetId,
+      inflightKey: null,
+      inflightHash: null,
+    });
     preview.value = null;
     push('已应用云端数据');
   });

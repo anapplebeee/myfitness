@@ -112,6 +112,7 @@ export async function createFileStore({ dir }) {
     },
     async close() {
       closed = true;
+      await lock.run(['__file_store_global__'], async () => {});
     },
     debugState() {
       return state;

@@ -109,4 +109,50 @@ describe('pushLocalSnapshot', () => {
     expect(result.checkpoint.remoteEtag).toBe('"rev-2"');
     expect(result.checkpoint.inflightKey).toBeNull();
   });
+
+  it('409 等不可重试 4xx 清理 inflightKey 与 inflightHash，避免卡死后续重试', async () => {
+    const snap = localSnapshot();
+    const checkpoint: CloudSyncCheckpoint = {
+      ...INITIAL_CLOUD_CHECKPOINT,
+      inflightKey: 'stale-key-0001',
+      inflightHash: 'old-hash',
+    };
+    const stub = {
+      putDataset: async () => {
+        throw new CloudClientError(409, 'IDEMPOTENCY_KEY_REUSED', 'reused');
+      },
+    } as unknown as CloudClient;
+    const result = await pushLocalSnapshot(stub, snap, checkpoint, { idempotencyKey: 'stale-key-0001' });
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(result.checkpoint.inflightKey).toBeNull();
+    expect(result.checkpoint.inflightHash).toBeNull();
+  });
+
+  it('冲突覆盖走 replaceDataset 并更新检查点与远端 datasetId', async () => {
+    const snap = localSnapshot();
+    let replacedIfMatch = '';
+    const stub = {
+      replaceDataset: async (input: { ifMatch: string }) => {
+        replacedIfMatch = input.ifMatch;
+        return {
+          status: 200,
+          body: view({ datasetId: 'ds_new_2', epoch: 2, revision: 1, etag: '"e2-r1"', snapshotHash: 'new-h' }),
+          etag: '"e2-r1"',
+          replay: false,
+          requestId: null,
+        };
+      },
+    } as unknown as CloudClient;
+    const result = await pushLocalSnapshot(stub, snap, INITIAL_CLOUD_CHECKPOINT, {
+      idempotencyKey: 'replace-key-0001',
+      replace: true,
+      ifMatch: '"e1-r3"',
+    });
+    expect(result.ok).toBe(true);
+    expect(replacedIfMatch).toBe('"e1-r3"');
+    expect(result.checkpoint.remoteDatasetId).toBe('ds_new_2');
+    expect(result.checkpoint.remoteEpoch).toBe(2);
+    expect(result.checkpoint.remoteEtag).toBe('"e2-r1"');
+  });
 });

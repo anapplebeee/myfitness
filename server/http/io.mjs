@@ -7,8 +7,11 @@
  * - 请求体必须**先看 Content-Length 再读**，否则一个 1 GiB 的请求会先把
  *   内存吃满才轮到 413。
  */
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { CloudError, fail } from '../domain/errors.mjs';
+
+const gzipAsync = promisify(gzip);
 
 /** 强 ETag：数据集 + 代次 + 版本，任何一项变化都必须让条件失效。 */
 export function datasetEtag(dataset) {
@@ -79,15 +82,16 @@ export async function readJson(req, limitBytes) {
  */
 const GZIP_MIN_BYTES = 1024;
 
-export function sendJson(res, status, body, headers = {}, req = null) {
+export async function sendJson(res, status, body, headers = {}, req = null) {
   if (res.writableEnded) return;
   const payload = body === undefined ? '' : JSON.stringify(body);
   const rawBuf = Buffer.from(payload, 'utf8');
   const acceptEnc = typeof req?.headers?.['accept-encoding'] === 'string'
     ? req.headers['accept-encoding']
     : '';
-  const shouldGzip = rawBuf.length >= GZIP_MIN_BYTES && /gzip/i.test(acceptEnc);
-  const outBuf = shouldGzip ? gzipSync(rawBuf, { level: 6 }) : rawBuf;
+  const shouldGzip = rawBuf.length >= GZIP_MIN_BYTES && /\bgzip\b/i.test(acceptEnc);
+  const outBuf = shouldGzip ? await gzipAsync(rawBuf, { level: 6 }) : rawBuf;
+  if (res.writableEnded) return;
 
   const existingVary = res.getHeader('Vary');
   const varyParts = new Set(
@@ -117,7 +121,7 @@ export function sendJson(res, status, body, headers = {}, req = null) {
  * @param {unknown} error
  * @param {string} requestId
  */
-export function sendError(res, error, requestId) {
+export async function sendError(res, error, requestId) {
   const cloudError =
     error instanceof CloudError
       ? error
@@ -134,7 +138,7 @@ export function sendError(res, error, requestId) {
   const headers = cloudError.extra?.retryAfterSeconds
     ? { 'Retry-After': String(cloudError.extra.retryAfterSeconds) }
     : {};
-  sendJson(res, cloudError.status, body, headers);
+  await sendJson(res, cloudError.status, body, headers);
 }
 
 /** 取 Bearer 令牌。 */

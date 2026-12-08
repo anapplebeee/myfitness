@@ -53,6 +53,10 @@ export async function persist(): Promise<boolean> {
   if (initError.value) return false;
   try {
     await saveState(state);
+    const checkpoint = loadSyncState();
+    if (checkpoint.generation !== generation.value) {
+      saveSyncState({ ...checkpoint, generation: generation.value });
+    }
     saveError.value = null;
     savedAt.value = new Date().toISOString();
     return true;
@@ -100,8 +104,6 @@ export function ensurePlanAheadImpl(state: AppState): void {
 export function schedulePersist(): void {
   if (initError.value) return;
   generation.value += 1;
-  const checkpoint = loadSyncState();
-  saveSyncState({ ...checkpoint, generation: generation.value });
   if (saveTimer !== null) window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     saveTimer = null;

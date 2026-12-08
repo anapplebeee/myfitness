@@ -196,9 +196,8 @@ export const store = {
      * 防抖期间用户若立刻杀进程，计划和目标就丢了，
      * 下次打开会看到"没有设定计划"，而用户什么也没做错。
      */
-    void persist();
-
-    schedulePersist();
+    generation.value += 1;
+    void flush();
   },
 
   // ---------- 目标 ----------

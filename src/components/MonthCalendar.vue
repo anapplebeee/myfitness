@@ -23,6 +23,16 @@ const TONE: Record<MonthCell['primary'], string> = {
   rest: 'is-rest',
 };
 
+const PRIMARY_LABEL: Record<MonthCell['primary'], string> = {
+  done: '已完成',
+  in_progress: '进行中',
+  partial: '部分完成',
+  excused: '已豁免',
+  missed: '未完成',
+  scheduled: '待训练',
+  rest: '休息日',
+};
+
 function dayNum(date: string): number {
   return parseBusinessDate(date).getDate();
 }
@@ -39,7 +49,7 @@ function dayNum(date: string): number {
         :key="cell.date"
         class="mcal__cell"
         :class="[TONE[cell.primary], { 'is-out': !cell.inMonth, 'is-today': cell.date === today }]"
-        :aria-label="`${cell.date} ${cell.primary}`"
+        :aria-label="`${cell.date} ${PRIMARY_LABEL[cell.primary]}`"
         @click="emit('select', cell)"
       >
         <span class="mcal__num">{{ dayNum(cell.date) }}</span>
@@ -156,8 +166,8 @@ function dayNum(date: string): number {
 }
 
 .mcal__cell.is-scheduled .mcal__dot {
-  background: var(--surface-ink);
-  opacity: 0.5;
+  background: var(--text-2);
+  opacity: 0.7;
 }
 
 /* 未完成 / 部分完成 */
@@ -229,7 +239,8 @@ function dayNum(date: string): number {
 }
 
 .lg--done {
-  background: var(--surface-ink);
+  background: var(--success);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.18);
 }
 
 .lg--scheduled {

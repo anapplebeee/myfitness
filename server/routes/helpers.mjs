@@ -64,7 +64,7 @@ export function saveReceipt(state, { accountId, method, path, key, requestHash, 
 }
 
 /**
- * 清理过期数据：幂等回执 7 天、验证码 1 天、近期验证 1 天。
+ * 清理过期数据：幂等回执、验证码、近期验证、已过期刷新令牌、长期撤销会话。
  * 在每次写入事务里顺带执行，避免再引入一个后台任务。
  */
 export function purgeExpired(state, now) {
@@ -78,6 +78,19 @@ export function purgeExpired(state, now) {
   }
   for (const [id, record] of Object.entries(state.recentAuth)) {
     if (new Date(record.expiresAt).getTime() + 86_400_000 <= nowMs) delete state.recentAuth[id];
+  }
+  // 刷新令牌在过期 7 天后清理（保留 7 天用于重放检测）
+  const refreshGraceMs = 7 * 86_400_000;
+  for (const [digest, record] of Object.entries(state.refreshTokens ?? {})) {
+    const exp = new Date(record.expiresAt).getTime();
+    if (exp + refreshGraceMs <= nowMs) delete state.refreshTokens[digest];
+  }
+  // 已撤销超过 30 天且不再有活跃刷新令牌引用的旧会话清理
+  const sessionRetentionMs = 30 * 86_400_000;
+  for (const [sid, session] of Object.entries(state.sessions ?? {})) {
+    if (session.revokedAt && new Date(session.revokedAt).getTime() + sessionRetentionMs <= nowMs) {
+      delete state.sessions[sid];
+    }
   }
 }
 

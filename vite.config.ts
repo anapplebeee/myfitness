@@ -16,6 +16,15 @@ export default defineConfig({
      * 不受这里的残留影响。
      */
     emptyOutDir: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/vue') || id.includes('node_modules/@vue')) return 'vendor-vue';
+          if (id.includes('node_modules/@capacitor')) return 'vendor-capacitor';
+          if (id.includes('/src/content/packs/') || id.includes('/src/content/foods')) return 'content-data';
+        },
+      },
+    },
   },
   test: {
     environment: 'node',

@@ -58,6 +58,7 @@ onActivated(consumeIntent);
 // 录制开关统一由 useOverlay 管理，避免本页与全局各持一套状态
 const search = ref('');
 const group = ref<string>('all');
+const equipmentFilter = ref<string>('all');
 const customOpen = ref(false);
 const editingCustomId = ref<string | null>(null);
 const library = computed(() => mergeExercises(store.state.customExercises ?? []));
@@ -152,11 +153,20 @@ function openDaySessions(cell: MonthCell): void {
   openSession(list[0]!.id);
 }
 
+const equipmentOptions = computed(() => {
+  const set = new Set<string>();
+  for (const ex of library.value) {
+    if (ex.equipment) set.add(ex.equipment);
+  }
+  return [...set];
+});
+
 const filteredExercises = computed(() => {
   const q = search.value.trim().toLowerCase();
   return library.value.filter((ex) => {
     if (group.value === 'custom' && !isCustomExerciseId(ex.id)) return false;
     if (group.value !== 'all' && group.value !== 'custom' && ex.group !== group.value) return false;
+    if (equipmentFilter.value !== 'all' && ex.equipment !== equipmentFilter.value) return false;
     if (!q) return true;
     return ex.name.toLowerCase().includes(q) || (ex.alias ?? []).some((a) => a.includes(q));
   });
@@ -507,9 +517,9 @@ function loadMoreHistory(): void {
       </button>
 
       <div class="seg train__seg" role="tablist">
-        <button class="seg__item" :class="{ 'is-on': mode === 'plan' }" @click="mode = 'plan'">计划</button>
-        <button class="seg__item" :class="{ 'is-on': mode === 'history' }" @click="mode = 'history'">历史</button>
-        <button class="seg__item" :class="{ 'is-on': mode === 'library' }" @click="mode = 'library'">动作库</button>
+        <button class="seg__item" role="tab" :aria-selected="mode === 'plan'" :class="{ 'is-on': mode === 'plan' }" @click="mode = 'plan'">计划</button>
+        <button class="seg__item" role="tab" :aria-selected="mode === 'history'" :class="{ 'is-on': mode === 'history' }" @click="mode = 'history'">历史</button>
+        <button class="seg__item" role="tab" :aria-selected="mode === 'library'" :class="{ 'is-on': mode === 'library' }" @click="mode = 'library'">动作库</button>
       </div>
 
       <!-- plan mode -->
@@ -577,7 +587,7 @@ function loadMoreHistory(): void {
                 :class="{ 'is-on': tpl.id === store.state.activeTemplateId }"
                 @click="chooseTemplate(tpl.id)"
               >
-                <span class="label">{{ tpl.daysPerWeek }} 天 / 周 · v{{ tpl.version }}</span>
+                <span class="label">{{ tpl.daysPerWeek }} 天 / 周</span>
                 <span class="h3">{{ tpl.title.split(' · ')[0] }}{{ tpl.title.endsWith('（副本）') ? '（副本）' : '' }}</span>
                 <span class="tiny">{{ tpl.days.length }} 个训练日</span>
               </button>
@@ -638,7 +648,7 @@ function loadMoreHistory(): void {
             </div>
             <div class="stat">
               <span class="stat__value">
-                {{ formatVolume(history.reduce((s, x) => s + sessionVolumeGrams(x), 0), 'kg') }}
+                {{ formatVolume(history.reduce((s, x) => s + sessionVolumeGrams(x), 0), unit) }}
               </span>
               <span class="stat__label">总容量</span>
             </div>
@@ -659,7 +669,7 @@ function loadMoreHistory(): void {
             <span class="recent__body">
               <span class="h3">{{ s.title }}</span>
               <span class="tiny">
-                {{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), 'kg') }} · {{ formatDuration((new Date(s.endedAt ?? s.startedAt).getTime() - new Date(s.startedAt).getTime()) / 1000) }}
+                {{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} · {{ formatDuration((new Date(s.endedAt ?? s.startedAt).getTime() - new Date(s.startedAt).getTime()) / 1000) }}
               </span>
             </span>
             <span v-if="s.completionBasis === 'selfReported'" class="chip chip--sky chip--sm">自报</span>
@@ -698,6 +708,18 @@ function loadMoreHistory(): void {
             @click="group = m.id"
           >
             {{ m.label }}
+          </button>
+        </div>
+        <div v-if="equipmentOptions.length" class="scroll-x lib__groups" style="margin-top: 6px">
+          <button class="chip chip--sm" :class="{ 'chip--on': equipmentFilter === 'all' }" @click="equipmentFilter = 'all'">全部器械</button>
+          <button
+            v-for="eq in equipmentOptions"
+            :key="eq"
+            class="chip chip--sm"
+            :class="{ 'chip--on': equipmentFilter === eq }"
+            @click="equipmentFilter = eq"
+          >
+            {{ eq }}
           </button>
         </div>
         <div class="card lib__list">

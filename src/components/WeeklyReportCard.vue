@@ -10,13 +10,23 @@
  * - 与上周对比用百分比 + 箭头，但上周为 0 时不显示（避免 +100% 的假涨幅）
  * - 没设周目标时不显示完成率，而不是显示 0%
  */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { currentWeekStart } from '../domain/week';
 import { bestLiftName, buildWeeklyReport, changePct, trendOf } from '../domain/report';
-import { formatVolume, formatLoad, shortDate } from '../domain/units';
+import { addDays, formatVolume, formatLoad, shortDate } from '../domain/units';
+import { useLoadUnit } from '../composables/useLoadUnit';
 
-const report = computed(() => buildWeeklyReport(store.state, currentWeekStart()));
+const { unit } = useLoadUnit();
+const weekOffset = ref(0);
+const activeWeekStart = computed(() => addDays(currentWeekStart(), weekOffset.value * 7));
+const report = computed(() => buildWeeklyReport(store.state, activeWeekStart.value));
+
+const titleText = computed(() => {
+  if (weekOffset.value === 0) return '本周小结';
+  if (weekOffset.value === -1) return '上周小结';
+  return '周报回顾';
+});
 
 const bestName = computed(() => bestLiftName(report.value));
 
@@ -25,11 +35,11 @@ const stats = computed(() => {
   const r = report.value;
   // 容量单位单独拆出来：formatVolume 返回 "7478 kg"，整串塞进 1/3 宽的格子里
   // 会在空格处断行，数字和单位上下两行，看起来像两个不同指标。
-  const [volumeValue, volumeUnit] = formatVolume(r.volumeGrams, 'kg').split(' ');
+  const [volumeValue, volumeUnit] = formatVolume(r.volumeGrams, unit.value).split(' ');
   // 周中不显示环比：见 report.ts 里 inProgress 的说明
   return [
     { key: 'sessions', label: '训练', value: String(r.sessions), unit: '次', pct: changePct(r.sessions, r.prevSessions), trend: trendOf(r.sessions, r.prevSessions) },
-    { key: 'volume', label: '容量', value: volumeValue ?? '0', unit: volumeUnit ?? 'kg', pct: changePct(r.volumeGrams, r.prevVolumeGrams), trend: trendOf(r.volumeGrams, r.prevVolumeGrams) },
+    { key: 'volume', label: '容量', value: volumeValue ?? '0', unit: volumeUnit ?? unit.value, pct: changePct(r.volumeGrams, r.prevVolumeGrams), trend: trendOf(r.volumeGrams, r.prevVolumeGrams) },
     { key: 'sets', label: '工作组', value: String(r.sets), unit: '组', pct: changePct(r.sets, r.prevSets), trend: trendOf(r.sets, r.prevSets) },
   ];
 });
@@ -42,15 +52,34 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
   <section class="card wr">
     <div class="row between">
       <div>
-        <p class="label">本周小结</p>
+        <p class="label">{{ titleText }}</p>
         <p class="tiny wr__range">
           {{ shortDate(report.from) }} – {{ shortDate(report.to) }}
           <span v-if="report.inProgress" class="wr__live">· 进行中</span>
         </p>
       </div>
-      <span v-if="report.prCount > 0" class="chip chip--success chip--sm">
-        {{ report.prCount }} 项新纪录
-      </span>
+      <div class="row gap-6">
+        <span v-if="report.prCount > 0" class="chip chip--success chip--sm">
+          {{ report.prCount }} 项新纪录
+        </span>
+        <button
+          class="icon-btn wr__nav"
+          type="button"
+          aria-label="上一周"
+          @click="weekOffset -= 1"
+        >
+          ‹
+        </button>
+        <button
+          class="icon-btn wr__nav"
+          type="button"
+          aria-label="下一周"
+          :disabled="weekOffset >= 0"
+          @click="weekOffset = Math.min(0, weekOffset + 1)"
+        >
+          ›
+        </button>
+      </div>
     </div>
 
     <div class="wr__stats">
@@ -78,11 +107,11 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
     </div>
 
     <p v-if="bestName && report.bestLift" class="tiny wr__best">
-      本周最重：{{ bestName }} {{ formatLoad(report.bestLift.loadGrams, 'kg') }} × {{ report.bestLift.reps }}
+      {{ weekOffset === 0 ? '本周最重' : '当周最重' }}：{{ bestName }} {{ formatLoad(report.bestLift.loadGrams, unit) }} × {{ report.bestLift.reps }}
     </p>
 
     <p v-else-if="report.sessions === 0" class="tiny wr__best">
-      本周还没有训练记录。记下第一组，下周这里就会有对比。
+      {{ weekOffset === 0 ? '本周还没有训练记录。记下第一组，下周这里就会有对比。' : '这一周没有训练记录。' }}
     </p>
   </section>
 </template>
@@ -91,6 +120,17 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
 .wr__range {
   color: var(--text-3);
   margin-top: 2px;
+}
+
+.wr__nav {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+}
+
+.wr__nav:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
 .wr__stats {

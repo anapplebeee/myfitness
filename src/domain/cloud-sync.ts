@@ -82,36 +82,48 @@ export async function pushLocalSnapshot(
   client: CloudClient,
   snapshot: Snapshot,
   checkpoint: CloudSyncCheckpoint,
-  options: { idempotencyKey: string; epoch?: number | null },
+  options: { idempotencyKey: string; epoch?: number | null; replace?: boolean; ifMatch?: string | null },
 ): Promise<CloudPushResult> {
-  const initializing = !checkpoint.remoteEtag || checkpoint.remoteRevision === 0;
+  const localHash = await snapshotHash(snapshot);
+  const initializing = !options.replace && (!checkpoint.remoteEtag || checkpoint.remoteRevision === 0);
   try {
-    const res = await client.putDataset({
-      snapshot,
-      epoch: options.epoch ?? checkpoint.remoteEpoch,
-      idempotencyKey: options.idempotencyKey,
-      ifNoneMatch: initializing ? '*' : undefined,
-      ifMatch: initializing ? undefined : checkpoint.remoteEtag ?? undefined,
-    });
-    const hash = await snapshotHash(snapshot);
+    const res = options.replace
+      ? await client.replaceDataset({
+          snapshot,
+          epoch: options.epoch ?? checkpoint.remoteEpoch,
+          idempotencyKey: options.idempotencyKey,
+          ifMatch: options.ifMatch ?? checkpoint.remoteEtag ?? '',
+        })
+      : await client.putDataset({
+          snapshot,
+          epoch: options.epoch ?? checkpoint.remoteEpoch,
+          idempotencyKey: options.idempotencyKey,
+          ifNoneMatch: initializing ? '*' : undefined,
+          ifMatch: initializing ? undefined : options.ifMatch ?? checkpoint.remoteEtag ?? undefined,
+        });
     return {
       ok: true,
       checkpoint: {
         ...checkpoint,
-        lastSyncedHash: res.body.snapshotHash ?? hash,
+        lastSyncedHash: res.body.snapshotHash ?? localHash,
         remoteRevision: res.body.revision ?? checkpoint.remoteRevision,
         remoteEtag: res.etag ?? res.body.etag,
         remoteEpoch: res.body.epoch ?? checkpoint.remoteEpoch,
         remoteDatasetId: res.body.datasetId ?? checkpoint.remoteDatasetId,
         inflightKey: null,
+        inflightHash: null,
       },
     };
   } catch (error) {
-    if (error instanceof CloudClientError && error.status === 0) {
+    if (error instanceof CloudClientError && error.retryable) {
       return {
         ok: false,
-        checkpoint: { ...checkpoint, inflightKey: options.idempotencyKey },
-        code: 'NETWORK',
+        checkpoint: {
+          ...checkpoint,
+          inflightKey: options.idempotencyKey,
+          inflightHash: localHash,
+        },
+        code: error.code,
         message: error.message,
       };
     }
@@ -119,14 +131,20 @@ export async function pushLocalSnapshot(
       const remote = (await client.getDataset()).body;
       return {
         ok: false,
-        checkpoint,
+        checkpoint: { ...checkpoint, inflightKey: null, inflightHash: null },
         code: error.code,
         message: '云端版本已变化，请重新预览后再决定。',
         conflictRemote: remote,
       };
     }
     if (error instanceof CloudClientError) {
-      return { ok: false, checkpoint, code: error.code, message: error.message };
+      // 409 / 422 等不可重试的客户端错误应清理 inflightKey，避免后续重试被旧键卡死
+      return {
+        ok: false,
+        checkpoint: { ...checkpoint, inflightKey: null, inflightHash: null },
+        code: error.code,
+        message: error.message,
+      };
     }
     throw error;
   }

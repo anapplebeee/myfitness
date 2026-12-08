@@ -12,11 +12,15 @@ import { newId } from '../domain/ids.mjs';
 import { hashRefreshToken, newRefreshToken, signAccessToken, verifyAccessToken } from './tokens.mjs';
 
 /** 会话最近使用时间的内存缓冲：避免每个请求都写盘。 */
-export function createSessionTouchBuffer() {
+export function createSessionTouchBuffer(maxEntries = 10_000) {
   /** @type {Map<string, string>} */
   const pending = new Map();
   return {
     touch(sessionId, at) {
+      if (!pending.has(sessionId) && pending.size >= maxEntries) {
+        const oldest = pending.keys().next().value;
+        if (oldest !== undefined) pending.delete(oldest);
+      }
       pending.set(sessionId, at);
     },
     /**
@@ -137,6 +141,8 @@ export function rotateRefreshToken(state, { refreshToken, config, now }) {
     ok: true,
     persist: true,
     tokens: {
+      accountId: record.accountId,
+      sessionId: record.sessionId,
       accessToken: access.token,
       accessExpiresAt: access.expiresAt,
       refreshToken: nextToken,

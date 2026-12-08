@@ -283,14 +283,14 @@ function groupOf(id: string): string {
               <path :d="row.line" class="lift__line" vector-effect="non-scaling-stroke" />
             </svg>
             <span class="lift__minmax mono">
-              <span>{{ row.max.toFixed(1) }}</span>
-              <span>{{ row.min.toFixed(1) }}</span>
+              <span>{{ formatLoad(Math.round(row.max * 1000), unit) }}</span>
+              <span>{{ formatLoad(Math.round(row.min * 1000), unit) }}</span>
             </span>
           </span>
           <span v-if="openId === row.exerciseId" class="lift__detail">
             <span class="tiny">
-              {{ rangeLabel(row) }} · 首次 {{ row.series[0]?.toFixed(1) }} kg → 最近
-              {{ row.series[row.series.length - 1]?.toFixed(1) }} kg
+              {{ rangeLabel(row) }} · 首次 {{ formatLoad(Math.round((row.series[0] ?? 0) * 1000), unit) }} → 最近
+              {{ formatLoad(Math.round((row.series[row.series.length - 1] ?? 0) * 1000), unit) }}
               <template v-if="row.changePct === null">（样本不足 3 次，暂不判断趋势）</template>
               <template v-else>
                 ，{{ row.changePct > 0 ? '上升' : row.changePct < 0 ? '下降' : '持平' }}

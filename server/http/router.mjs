@@ -3,6 +3,8 @@
  *
  * 不引第三方框架：依赖越少，审计面越小；这个服务只需要 20 条路由。
  */
+import { CloudError } from '../domain/errors.mjs';
+
 export function createRouter() {
   /** @type {{ method: string, parts: string[], handler: Function }[]} */
   const routes = [];
@@ -27,7 +29,11 @@ export function createRouter() {
       for (let i = 0; i < route.parts.length; i += 1) {
         const part = route.parts[i];
         if (part.startsWith('{') && part.endsWith('}')) {
-          params[part.slice(1, -1)] = decodeURIComponent(segments[i]);
+          try {
+            params[part.slice(1, -1)] = decodeURIComponent(segments[i]);
+          } catch {
+            throw new CloudError(400, 'INVALID_URL', '请求路径编码无效');
+          }
         } else if (part !== segments[i]) {
           ok = false;
           break;

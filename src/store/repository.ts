@@ -223,10 +223,8 @@ export function saveState(state: AppState): Promise<void> {
   let serialized: string;
   try {
     lastStamp = Math.max(Date.now(), lastStamp + 1);
-    const plain = JSON.parse(JSON.stringify(state)) as StoredState;
-    plain.__persistedAt = lastStamp;
-    snapshot = plain;
-    serialized = JSON.stringify(plain);
+    serialized = JSON.stringify({ ...state, __persistedAt: lastStamp });
+    snapshot = JSON.parse(serialized) as StoredState;
   } catch {
     return Promise.reject(new Error('本地数据无法序列化，尚未保存'));
   }

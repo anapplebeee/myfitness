@@ -24,6 +24,7 @@ import { computeWeek, dayStatesForWeek, statusLabel, targetNarrative } from '../
 import { todayTraining } from '../domain/today';
 import { isPlaceholderDay, startBlockReason } from '../domain/template';
 import { useToast } from '../composables/useToast';
+import { useLoadUnit } from '../composables/useLoadUnit';
 import {
   DEFAULT_WATER_GOAL_ML,
   WATER_QUICK_ADD,
@@ -33,6 +34,7 @@ import {
 } from '../domain/water';
 
 const { push } = useToast();
+const { unit } = useLoadUnit();
 const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 withDefaults(defineProps<{ greetingName?: string }>(), { greetingName: '你' });
 
@@ -47,7 +49,15 @@ const waterPct = computed(() => waterProgress(waterTotalMl.value, waterGoal.valu
 const waterHint = computed(() => waterText(waterTotalMl.value, waterGoal.value));
 
 function addWater(ml: number): void {
-  store.addWater(ml);
+  const entry = store.addWater(ml);
+  if (!entry) return;
+  push(`已记饮水 +${ml} ml`, 'success', {
+    label: '撤销',
+    onAction: () => {
+      store.removeWater(entry.id);
+      push('已撤销饮水记录');
+    },
+  });
 }
 
 const sessions = computed(() => store.state.sessions);
@@ -524,7 +534,7 @@ function goFood(): void {
           </span>
           <span class="recent__body">
             <span class="h3">{{ s.title }}</span>
-            <span class="tiny">{{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), 'kg') }} 容量</span>
+            <span class="tiny">{{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} 容量</span>
           </span>
           <span class="chip chip--success chip--sm">完成</span>
         </button>
@@ -674,12 +684,18 @@ function goFood(): void {
   padding: 16px;
 }
 
-.down {
+.down,
+.tone-good {
   color: var(--success-ink);
 }
 
-.up {
+.up,
+.tone-bad {
   color: var(--clay);
+}
+
+.tone-neutral {
+  color: var(--text-2);
 }
 
 .nutrition__bars {

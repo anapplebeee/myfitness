@@ -402,18 +402,6 @@ a {
   transition: transform 0.2s var(--ease-smooth), box-shadow 0.22s var(--ease-smooth), border-color 0.2s ease;
 }
 
-.tap-card:active,
-.btn:active {
-  transform: scale(0.985);
-}
-
-.btn,
-.chip--tap,
-.seg__item,
-.icon-btn {
-  transition: transform 0.16s var(--ease-smooth), opacity 0.16s ease, background-color 0.18s ease, box-shadow 0.2s ease;
-}
-
 .bar__fill,
 .mb__fill {
   transition: width 0.42s var(--ease-smooth);
@@ -456,18 +444,6 @@ a {
 .sheet__panel {
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  animation: myfit-sheet-in 0.24s var(--ease-smooth);
-}
-
-@keyframes myfit-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .tabbar__item {

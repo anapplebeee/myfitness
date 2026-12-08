@@ -205,5 +205,47 @@ describe('协议边界', () => {
     assert.equal(health.status, 200);
     assert.equal(health.body.status, 'ok');
     assert.equal(JSON.stringify(health.body).includes('@'), false);
+    assert.equal(health.headers['x-frame-options'], 'DENY');
+    assert.ok(health.headers['content-security-policy']?.includes("default-src 'none'"));
+  });
+
+  it('非法百分号编码路径参数返回 400 而非 500', async () => {
+    server = await createTestServer();
+    const auth = await login(server.url, server.mailer, 'baduri@example.com');
+    const res = await request(server.url, '/api/cloud/v1/dataset/versions/%E0%A4%A', {
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'INVALID_URL');
+  });
+
+  it('刷新令牌返回 accountId 与 sessionId，且标准 Accept-Encoding 头触发 gzip 压缩', async () => {
+    server = await createTestServer();
+    const auth = await login(server.url, server.mailer, 'gzip@example.com');
+    const refreshed = await request(server.url, '/api/cloud/v1/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: auth.refreshToken },
+    });
+    assert.equal(refreshed.status, 200);
+    assert.equal(refreshed.body.accountId, auth.accountId);
+    assert.equal(refreshed.body.sessionId, auth.sessionId);
+
+    // 写入 >1KB 快照后用标准浏览器的 Accept-Encoding 请求应返回 gzip
+    const before = await getDataset(server.url, refreshed.body.accessToken);
+    const snap = makeSnapshot(before.body.datasetId, { note: 'x'.repeat(2000) });
+    const put = await putDataset(server.url, refreshed.body.accessToken, {
+      snapshot: snap,
+      etag: '*',
+      idempotencyKey: 'gzip-check-0001',
+    });
+    assert.equal(put.status, 200);
+    const rawRes = await fetch(`${server.url}/api/cloud/v1/dataset`, {
+      headers: {
+        Authorization: `Bearer ${refreshed.body.accessToken}`,
+        'Accept-Encoding': 'gzip, deflate, br',
+      },
+    });
+    assert.equal(rawRes.status, 200);
+    assert.equal(rawRes.headers.get('content-encoding'), 'gzip');
   });
 });

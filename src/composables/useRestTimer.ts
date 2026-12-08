@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 /** 休息计时以持久化结束时间戳重算，不依赖后台任务。 */
 export function useRestTimer() {
   const endsAt = ref<number | null>(null);
+  const totalSeconds = ref(0);
   const now = ref(Date.now());
   /*
    * 计时自然走完的标记。
@@ -35,6 +36,7 @@ export function useRestTimer() {
   }
 
   function start(seconds: number): void {
+    totalSeconds.value = Math.max(1, seconds);
     endsAt.value = Date.now() + seconds * 1000;
     now.value = Date.now();
     finished.value = false;
@@ -52,6 +54,7 @@ export function useRestTimer() {
     if (!Number.isFinite(endsAtMs) || endsAtMs <= Date.now()) return;
     endsAt.value = endsAtMs;
     now.value = Date.now();
+    totalSeconds.value = Math.max(1, Math.ceil((endsAtMs - now.value) / 1000));
     finished.value = false;
     ensureTick();
   }
@@ -63,13 +66,24 @@ export function useRestTimer() {
 
   function stop(): void {
     endsAt.value = null;
+    totalSeconds.value = 0;
     finished.value = false;
     stopTick();
   }
 
   function add(seconds: number): void {
     if (endsAt.value === null) return;
-    endsAt.value += seconds * 1000;
+    const next = endsAt.value + seconds * 1000;
+    now.value = Date.now();
+    if (next <= now.value) {
+      endsAt.value = null;
+      finished.value = true;
+      stopTick();
+      return;
+    }
+    endsAt.value = next;
+    const rem = Math.ceil((next - now.value) / 1000);
+    if (rem > totalSeconds.value) totalSeconds.value = rem;
   }
 
   const remaining = computed(() => {
@@ -77,9 +91,14 @@ export function useRestTimer() {
     return Math.max(0, Math.ceil((endsAt.value - now.value) / 1000));
   });
 
+  const progress = computed(() => {
+    if (endsAt.value === null || totalSeconds.value <= 0) return 0;
+    return Math.min(100, Math.max(0, Math.round((remaining.value / totalSeconds.value) * 100)));
+  });
+
   const running = computed(() => endsAt.value !== null && remaining.value > 0);
 
   onBeforeUnmount(stopTick);
 
-  return { remaining, running, finished, start, stop, add, restore, endsAtMs };
+  return { remaining, progress, running, finished, start, stop, add, restore, endsAtMs };
 }

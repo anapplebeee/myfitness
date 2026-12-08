@@ -78,20 +78,45 @@ const rest = useRestTimer();
  */
 const { unit, setUnit } = useLoadUnit();
 
-// 休息走完时震一下，并把会话里的结束时间清掉（通知由 useRestNotification 负责）
+function playRestChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+    osc.onended = () => { void ctx.close(); };
+  } catch {
+    /* 静默降级：浏览器限制自动播放音频时不报错 */
+  }
+}
+
+// 休息走完时震动并提示音，并把会话里的结束时间清掉（通知由 useRestNotification 负责）
 watch(rest.finished, (done) => {
   if (!done) return;
   syncRestPersist();
   navigator.vibrate?.([180, 80, 180]);
+  playRestChime();
 });
 const activeExIndex = ref(0);
 const showPicker = ref(false);
 const finishing = ref(false);
+const finishNote = ref('');
 const confirmDiscard = ref(false);
 const moreOpen = ref(false);
 const creditChoice = ref<string>('');
 const creditConfirmed = ref(false);
-const elapsed = ref(0);
+const elapsed = ref(
+  session.value ? Math.max(0, (Date.now() - new Date(session.value.startedAt).getTime()) / 1000) : 0,
+);
 /** 动作演示面板：非空时显示 */
 const demoId = ref<string | null>(null);
 const saving = ref(false);
@@ -111,7 +136,7 @@ useSheetBack(showPicker, () => { showPicker.value = false; });
 let elapsedTimer: number | null = null;
 elapsedTimer = window.setInterval(() => {
   const s = session.value;
-  if (s) elapsed.value = (Date.now() - new Date(s.startedAt).getTime()) / 1000;
+  if (s) elapsed.value = Math.max(0, (Date.now() - new Date(s.startedAt).getTime()) / 1000);
 }, 1000);
 
 const activeExercise = computed(() => session.value?.exercises[activeExIndex.value] ?? null);
@@ -408,21 +433,24 @@ const swapSuggestions = computed(() => {
   return suggestedAlternatives(ex.exerciseId, exclude, 3);
 });
 
+const pickerGroup = ref<string>('all');
+
 function openLibraryPicker(): void {
   pickerMode.value = 'library';
   pickerKeyword.value = '';
+  pickerGroup.value = 'all';
   showPicker.value = true;
 }
 
 function openSwapPicker(): void {
   pickerMode.value = 'swap';
   pickerKeyword.value = '';
+  pickerGroup.value = 'all';
   showPicker.value = true;
 }
 
 /**
- * 面板列出全部动作并支持搜索。
- * 原实现只列前 24 个，导致平板支撑、坡度快走等排在后面的动作根本选不到。
+ * 面板列出全部动作并支持搜索与部位筛选。
  */
 const pickerResults = computed(() => {
   /*
@@ -435,13 +463,27 @@ const pickerResults = computed(() => {
   const inSession = new Set(
     (store.findSession(props.sessionId)?.exercises ?? []).map((x) => x.exerciseId),
   );
-  const available = library.value.filter((e) => !inSession.has(e.id));
+  const available = library.value.filter((e) => {
+    if (inSession.has(e.id)) return false;
+    if (pickerGroup.value !== 'all' && e.group !== pickerGroup.value) return false;
+    return true;
+  });
   const q = pickerKeyword.value.trim().toLowerCase();
   if (!q) return available;
   return available.filter(
     (e) => e.name.toLowerCase().includes(q) || (e.alias ?? []).some((a) => a.includes(q)),
   );
 });
+
+/** 动作标签上的完成度角标（如 "✓" 或 "2/4"）。 */
+function exerciseProgressBadge(ex: { sets: SetRecord[] }): string {
+  const work = ex.sets.filter((s) => s.kind !== 'warmup');
+  if (!work.length) return '';
+  const done = work.filter((s) => s.status === 'completed').length;
+  if (done === work.length) return '✓';
+  if (done > 0) return `${done}/${work.length}`;
+  return '';
+}
 
 /** 目标提示按模式给：计时动作要写出秒数；下次目标只是意向。 */
 function targetHint(ex: { exerciseId: string; targetSets: number; repMin: number; repMax: number }): string {
@@ -460,9 +502,8 @@ function targetHint(ex: { exerciseId: string; targetSets: number; repMin: number
 /**
  * 杠铃片提示。
  *
- * Hevy / Strong 都有：加重量时不用心算"每边挂多少"。
- * 只对杠铃动作显示；解不出精确重量时如实说明实际是多少，
- * 而不是显示一个看起来正好、其实挂不出来的数字。
+ * 实时读取当前待做工作组的输入草稿（或首个有重量的工作组），
+ * 用户改重量时每边挂片方案立刻刷新，无需等勾选完成后才更新。
  */
 const plateHint = computed(() => {
   const ex = activeExercise.value;
@@ -470,8 +511,18 @@ const plateHint = computed(() => {
   const def = lookupExercise(ex.exerciseId);
   if (def?.equipment !== '杠铃') return null;
   const work = ex.sets.filter((s) => s.kind !== 'warmup');
-  const load = work.find((s) => (s.loadGrams ?? 0) > 0)?.loadGrams ?? null;
-  if (!load) return null;
+  const activeWork = work.find((s) => s.status === 'planned') ?? work.find((s) => (s.loadGrams ?? 0) > 0);
+  let load: number | null = null;
+  if (activeWork) {
+    const raw = draftFor(ex.exerciseId, activeWork).load;
+    const n = Number.parseFloat(raw.replace(',', '.'));
+    if (Number.isFinite(n) && n > 0) {
+      load = Math.round((unit.value === 'kg' ? n : n / 2.20462) * 1000);
+    } else {
+      load = activeWork.loadGrams ?? null;
+    }
+  }
+  if (!load || load <= 0) return null;
   const r = solvePlates(load);
   return { perSide: formatPlates(r.perSide), exact: r.exact, achieved: r.achievedGrams };
 });
@@ -651,15 +702,15 @@ function prevSetFor(
   return { loadGrams: rec.loadGrams, reps: rec.reps };
 }
 
-function prevLoadPlaceholder(exId: string, index: number, set: SetRecord): string {
-  const grams = prevSetFor(exId, index)?.loadGrams ?? set.loadGrams ?? 0;
+function prevLoadPlaceholder(exId: string, workIdx: number, set: SetRecord): string {
+  const grams = (set.kind === 'warmup' ? null : prevSetFor(exId, workIdx)?.loadGrams) ?? set.loadGrams ?? 0;
   if (!grams) return '0';
   const value = unit.value === 'kg' ? grams / 1000 : (grams / 1000) * 2.20462;
   return String(Math.round(value * 10) / 10);
 }
 
-function prevRepsPlaceholder(exId: string, index: number, fallback: number): string {
-  return String(prevSetFor(exId, index)?.reps ?? fallback);
+function prevRepsPlaceholder(exId: string, workIdx: number, fallback: number, isWarmup = false): string {
+  return String((isWarmup ? null : prevSetFor(exId, workIdx)?.reps) ?? fallback);
 }
 
 function finish(): void {
@@ -670,6 +721,7 @@ function finish(): void {
     push('至少完成一个工作组才能结束', 'error');
     return;
   }
+  finishNote.value = s.note ?? '';
   // 优先匹配同日的计划项目；无计划训练允许手动匹配本周未满足项目（09:48）
   const weekStart = mondayOf(s.businessDate);
   const weekState = computeWeek({
@@ -743,6 +795,9 @@ const comparison = computed(() => {
 async function confirmFinish(): Promise<void> {
   if (saving.value) return;
   saving.value = true;
+  if (finishNote.value.trim() !== (session.value?.note ?? '').trim()) {
+    store.updateSession(props.sessionId, { note: finishNote.value.trim() });
+  }
   const saved = await store.finishSession(props.sessionId, creditConfirmed.value && creditChoice.value ? creditChoice.value : null);
   saving.value = false;
   if (!saved) {
@@ -843,6 +898,8 @@ const progress = computed(() => {
       :running="rest.running.value"
       :finished="rest.finished.value"
       :remaining-text="formatRest(rest.remaining.value)"
+      :progress="rest.progress.value"
+      @sub15="rest.add(-15); syncRestPersist(); armRestNotification(rest.endsAtMs())"
       @add30="rest.add(30); syncRestPersist(); armRestNotification(rest.endsAtMs())"
       @skip="rest.stop(); syncRestPersist(); disarmRestNotification()"
       @dismiss="rest.stop(); syncRestPersist()"
@@ -859,6 +916,7 @@ const progress = computed(() => {
         @click="activeExIndex = i"
       >
         <template v-if="ex.supersetId && letters.get(ex.supersetId)">{{ letters.get(ex.supersetId) }} </template>{{ exerciseName(ex.exerciseId) }}
+        <span v-if="exerciseProgressBadge(ex)" class="live__ex-badge">{{ exerciseProgressBadge(ex) }}</span>
       </button>
       <button class="chip chip--action" data-testid="live-add-exercise" @click="openLibraryPicker">
         加动作
@@ -887,7 +945,7 @@ const progress = computed(() => {
           <p v-if="plateHint" class="tiny live__plates">
             每边 {{ plateHint.perSide }}
             <span v-if="!plateHint.exact" class="live__plates-warn">
-              · 实际 {{ (plateHint.achieved / 1000).toFixed(1) }} kg
+              · 实际 {{ formatLoad(plateHint.achieved, unit) }}
             </span>
           </p>
           <p class="tiny live__counts">
@@ -998,16 +1056,28 @@ const progress = computed(() => {
           </template>
           <template v-else-if="set.status === 'skipped'">
             <span class="set__skip">已跳过</span>
+            <button class="set__undo" :aria-label="`恢复第 ${idx + 1} 组`" title="恢复本组" @click="undoSet(set)">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 14 4 9l5-5" />
+                <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+              </svg>
+            </button>
           </template>
           <template v-else>
-            <div class="set__inputs">
+            <div
+              class="set__inputs"
+              :class="{
+                'set__inputs--single': modeOf(activeExercise.exerciseId) === 'reps' || modeOf(activeExercise.exerciseId) === 'duration',
+                'set__inputs--pair': modeOf(activeExercise.exerciseId) === 'distance_duration',
+              }"
+            >
               <template v-if="modeOf(activeExercise.exerciseId) === 'load_reps'">
                 <input
                   class="input input--lg set__input"
                   inputmode="decimal"
                   :aria-label="`${exerciseName(activeExercise.exerciseId)} 重量`"
                   :value="draftFor(activeExercise.exerciseId, set).load"
-                  :placeholder="prevLoadPlaceholder(activeExercise.exerciseId, idx, set)"
+                  :placeholder="prevLoadPlaceholder(activeExercise.exerciseId, Math.max(0, workIndex(activeExercise.sets, idx) - 1), set)"
                   @input="onDraftInput(activeExercise.exerciseId, set.id, { load: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__x">×</span>
@@ -1016,7 +1086,7 @@ const progress = computed(() => {
                   inputmode="numeric"
                   :aria-label="`${exerciseName(activeExercise.exerciseId)} 次数`"
                   :value="draftFor(activeExercise.exerciseId, set).reps"
-                  :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, idx, activeExercise.repMin)"
+                  :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, Math.max(0, workIndex(activeExercise.sets, idx) - 1), activeExercise.repMin, set.kind === 'warmup')"
                   @input="onDraftInput(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
                 />
               </template>
@@ -1027,7 +1097,7 @@ const progress = computed(() => {
                   inputmode="numeric"
                   aria-label="次数"
                   :value="draftFor(activeExercise.exerciseId, set).reps"
-                  :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, idx, activeExercise.repMin)"
+                  :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, Math.max(0, workIndex(activeExercise.sets, idx) - 1), activeExercise.repMin, set.kind === 'warmup')"
                   @input="onDraftInput(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
                 />
                 <span class="set__unit">次</span>
@@ -1246,6 +1316,18 @@ const progress = computed(() => {
             </p>
           </div>
 
+          <div class="field" style="margin-top: 14px">
+            <label class="tiny" for="finish-note">训练备注（可选）</label>
+            <textarea
+              id="finish-note"
+              v-model="finishNote"
+              class="textarea"
+              rows="2"
+              placeholder="记一下状态、手感或下次调整…"
+              style="min-height: 64px; margin-top: 6px"
+            />
+          </div>
+
           <div class="row gap-10" style="margin-top: 18px">
             <button class="btn btn--ghost btn--block" @click="finishing = false">继续练</button>
             <button class="btn btn--action btn--block" :disabled="saving" @click="confirmFinish">确认结束</button>
@@ -1256,7 +1338,7 @@ const progress = computed(() => {
 
     <!-- exercise picker -->
     <Transition name="sheet">
-      <div v-if="showPicker" class="sheet" @click.self="showPicker = false">
+      <div v-if="showPicker" class="sheet" role="dialog" aria-modal="true" :aria-label="pickerMode === 'swap' ? '换等价动作' : '选择动作'" @click.self="showPicker = false">
         <div class="sheet__panel">
           <div class="sheet__head">
             <div>
@@ -1266,6 +1348,19 @@ const progress = computed(() => {
             <button class="icon-btn" @click="showPicker = false" aria-label="关闭">✕</button>
           </div>
           <input v-model="pickerKeyword" class="input" type="search" placeholder="搜索动作，如 平板 / 快走" style="margin-bottom: 8px" />
+          <div class="scroll-x" style="margin-bottom: 8px">
+            <button class="chip chip--sm" :class="{ 'chip--on': pickerGroup === 'all' }" type="button" @click="pickerGroup = 'all'">全部</button>
+            <button
+              v-for="m in MUSCLES"
+              :key="m.id"
+              class="chip chip--sm"
+              :class="{ 'chip--on': pickerGroup === m.id }"
+              type="button"
+              @click="pickerGroup = m.id"
+            >
+              {{ m.label }}
+            </button>
+          </div>
           <button class="btn btn--ghost btn--block" type="button" style="margin-bottom: 10px" data-testid="custom-ex-open" @click="customOpen = true">
             新建自定义动作
           </button>
@@ -1370,8 +1465,15 @@ const progress = computed(() => {
 }
 
 .completion__warn {
-  color: var(--danger, #c0392b);
+  color: var(--clay);
   line-height: 1.55;
+}
+
+.live__ex-badge {
+  margin-left: 4px;
+  font-size: 11px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
 }
 
 .live__panel-actions {
@@ -1501,6 +1603,14 @@ const progress = computed(() => {
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.set__inputs--single {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.set__inputs--pair {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
 }
 
 .set__input {

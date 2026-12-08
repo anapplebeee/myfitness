@@ -144,13 +144,13 @@ function finish(): void {
           示例数据是两条明确的路径，而不是一个容易被忽略的勾选框：
           选"体验示例"会一直带着"示例数据"标记；选"从空白开始"才清空。
         -->
-        <div class="onb__choice" :class="{ 'is-on': keepDemo }" role="button" tabindex="0" @click="keepDemo = true" @keydown.enter.prevent="keepDemo = true">
+        <div class="onb__choice" :class="{ 'is-on': keepDemo }" role="button" tabindex="0" @click="keepDemo = true" @keydown.enter.prevent="keepDemo = true" @keydown.space.prevent="keepDemo = true">
           <span>
             <span class="h3">体验示例数据</span>
             <span class="tiny">预置 12 周记录，先看界面怎么用；顶栏会标"示例数据"</span>
           </span>
         </div>
-        <div class="onb__choice" :class="{ 'is-on': !keepDemo }" role="button" tabindex="0" @click="keepDemo = false" @keydown.enter.prevent="keepDemo = false">
+        <div class="onb__choice" :class="{ 'is-on': !keepDemo }" role="button" tabindex="0" @click="keepDemo = false" @keydown.enter.prevent="keepDemo = false" @keydown.space.prevent="keepDemo = false">
           <span>
             <span class="h3">从空白开始</span>
             <span class="tiny">清空示例记录，直接记自己的（不可撤销）</span>
@@ -299,9 +299,9 @@ function finish(): void {
 }
 
 .onb__goal.is-on {
-  border-color: var(--text);
-  background: var(--surface-ink);
-  color: var(--paper);
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 .onb__goal-num {

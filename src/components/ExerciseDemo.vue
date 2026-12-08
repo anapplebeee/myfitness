@@ -16,6 +16,7 @@ import { EPLEY_FORMULA_TEXT } from '../domain/personal-record';
 import { volumeEligible } from '../domain/tracking';
 import { formatLoad } from '../domain/units';
 import { useBackLayer } from '../composables/useBackLayer';
+import { useLoadUnit } from '../composables/useLoadUnit';
 import { formCuesOf, hasStructuredCues } from '../domain/exercise-cues';
 
 const props = defineProps<{ exerciseId: string }>();
@@ -76,12 +77,13 @@ const modeText = computed(() => {
 });
 
 /** 上次最好的一组，给"今天该打多少"一个参照。 */
+const { unit } = useLoadUnit();
 const best = computed(() => {
   const sets = lastExerciseSets([...store.state.sessions], props.exerciseId, null);
   if (!sets.length) return null;
   const top = sets.reduce((a, b) => ((b.loadGrams ?? 0) > (a.loadGrams ?? 0) ? b : a));
   if (top.loadGrams !== null && top.reps !== null) {
-    return `${formatLoad(top.loadGrams, 'kg')} × ${top.reps}`;
+    return `${formatLoad(top.loadGrams, unit.value)} × ${top.reps}`;
   }
   if (top.reps !== null) return `自重 × ${top.reps}`;
   if (top.durationSeconds !== null) return `${top.durationSeconds} 秒`;
@@ -96,7 +98,7 @@ const showsEpley = computed(() => {
 </script>
 
 <template>
-  <div class="sheet" @click.self="emit('close')">
+  <div class="sheet" role="dialog" aria-modal="true" :aria-label="exerciseName(exerciseId)" @click.self="emit('close')">
     <div class="sheet__panel demo">
       <div class="sheet__head">
         <div>
@@ -155,6 +157,7 @@ const showsEpley = computed(() => {
 
 <style scoped>
 .demo__figure {
+  position: relative;
   margin-top: 4px;
   border-radius: 18px;
   overflow: hidden;

@@ -60,6 +60,12 @@ const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessD
     </div>
 
     <div class="mb__rows">
+      <div class="mb__row mb__head" aria-hidden="true">
+        <span class="tiny">部位</span>
+        <span />
+        <span class="tiny mb__num">有效组</span>
+        <span class="tiny mb__rec">恢复</span>
+      </div>
       <div v-for="r in rows" :key="r.group" class="mb__row">
         <span class="tiny mb__name">{{ r.label }}</span>
         <span class="mb__bar">
@@ -98,9 +104,19 @@ const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessD
 
 .mb__row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 34px 38px;
+  grid-template-columns: 44px minmax(0, 1fr) 40px 38px;
   align-items: center;
   gap: 8px;
+}
+
+.mb__head {
+  color: var(--text-3);
+  margin-bottom: -4px;
+}
+
+.mb__head .mb__num {
+  color: var(--text-3);
+  font-weight: var(--fw-regular);
 }
 
 .mb__name {

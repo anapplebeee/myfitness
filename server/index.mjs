@@ -60,6 +60,7 @@ export async function startServer(options = {}) {
     mailer,
     service,
     async close() {
+      server.closeIdleConnections?.();
       await new Promise((resolve) => server.close(resolve));
       await store.close();
     },

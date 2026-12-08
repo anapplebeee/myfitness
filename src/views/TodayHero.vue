@@ -8,6 +8,7 @@ import { formatVolume, shortDate } from '../domain/units';
 import { completedSetCount, plannedSetCount, sessionVolumeGrams } from '../domain/metrics';
 import type { TodayTraining } from '../domain/today';
 import { todayHeroPrimaryLabel, todayHeroSecondaryLabel } from './todayStatus';
+import { useLoadUnit } from '../composables/useLoadUnit';
 
 interface PlanPreview {
   title: string;
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   (e: 'go-plan'): void;
   (e: 'go-train'): void;
 }>();
+
+const { unit } = useLoadUnit();
 
 const planChip = computed(() => {
   const plan = props.todayPlan;
@@ -76,7 +79,7 @@ function onPrimary(): void {
       <div class="hero__exercises">
         <span class="hero__ex">{{ todayInfo.session.exercises.length }} 个动作</span>
         <span class="hero__ex">{{ completedSetCount(todayInfo.session) }}/{{ plannedSetCount(todayInfo.session) }} 组</span>
-        <span class="hero__ex">{{ formatVolume(sessionVolumeGrams(todayInfo.session), 'kg') }} 容量</span>
+        <span class="hero__ex">{{ formatVolume(sessionVolumeGrams(todayInfo.session), unit) }} 容量</span>
       </div>
       <p v-if="todayInfo.state === 'partial'" class="tiny hero__plan-note">
         还没练完，可以继续这场把剩下的组记完。
@@ -110,6 +113,9 @@ function onPrimary(): void {
       <div class="hero__exercises">
         <span v-for="(ex, i) in todayPlan.exercises.slice(0, 4)" :key="ex.exerciseId + '-' + i" class="hero__ex">
           {{ exerciseName(ex.exerciseId) }}{{ ex.skip ? '（跳过）' : '' }}
+        </span>
+        <span v-if="todayPlan.exercises.length > 4" class="hero__ex">
+          +{{ todayPlan.exercises.length - 4 }} 项
         </span>
       </div>
       <p v-if="!todayInfo.occurrence" class="tiny hero__plan-note">

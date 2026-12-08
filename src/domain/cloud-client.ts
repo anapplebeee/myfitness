@@ -78,15 +78,34 @@ function normalizeBase(endpoint: string): string {
   return endpoint.replace(/\/$/, '');
 }
 
-function parseError(status: number, json: unknown, requestId: string | null): CloudClientError {
-  const body = (json ?? {}) as CloudErrorBody & { error?: CloudErrorBody; retryAfterSeconds?: number };
+export type OtpPurpose = 'login' | 'delete_dataset' | 'delete_account';
+
+function parseError(
+  status: number,
+  json: unknown,
+  requestId: string | null,
+  retryAfterHeader?: string | null,
+): CloudClientError {
+  const body = (json ?? {}) as CloudErrorBody & {
+    error?: CloudErrorBody & { retryAfterSeconds?: number };
+    retryAfterSeconds?: number;
+  };
   const inner = body.error ?? body;
+  const headerRetry = retryAfterHeader ? Number(retryAfterHeader) : NaN;
+  const retryAfter =
+    typeof inner.retryAfterSeconds === 'number'
+      ? inner.retryAfterSeconds
+      : typeof body.retryAfterSeconds === 'number'
+        ? body.retryAfterSeconds
+        : Number.isFinite(headerRetry) && headerRetry > 0
+          ? headerRetry
+          : undefined;
   return new CloudClientError(
     status,
     inner.code ?? (status === 0 ? 'NETWORK' : 'UNKNOWN'),
     inner.message ?? (status === 0 ? '网络错误' : '未知错误'),
     inner.requestId ?? requestId ?? undefined,
-    body.retryAfterSeconds,
+    retryAfter,
   );
 }
 
@@ -98,6 +117,8 @@ function safeJson(text: string): unknown {
     return null;
   }
 }
+
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
   getAccessToken: () => null,
@@ -115,30 +136,45 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
   } = {}, allowRefresh = true): Promise<CloudResponse<T>> {
     const headers: Record<string, string> = { ...(init.headers ?? {}) };
     if (init.body !== undefined) headers['content-type'] ??= 'application/json';
+    let usedToken: string | null = null;
     if (init.auth !== false) {
-      const token = hooks.getAccessToken();
-      if (token) headers.authorization = `Bearer ${token}`;
+      usedToken = hooks.getAccessToken();
+      if (usedToken) headers.authorization = `Bearer ${usedToken}`;
     }
     let res: Response;
+    const signal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        : undefined;
     try {
       res = await fetch(`${base}${path}`, {
         method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),
         headers,
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+        ...(signal ? { signal } : {}),
       });
     } catch (error) {
-      throw new CloudClientError(0, 'NETWORK', error instanceof Error ? error.message : '网络错误');
+      const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      throw new CloudClientError(
+        0,
+        isTimeout ? 'TIMEOUT' : 'NETWORK',
+        isTimeout ? '请求超时，请检查网络连接' : error instanceof Error ? error.message : '网络错误',
+      );
     }
 
     const text = await res.text();
     const json = safeJson(text);
     const requestId = res.headers.get('x-request-id');
     if (res.status === 401 && allowRefresh && init.auth !== false && hooks.getRefreshToken()) {
-      await refresh();
+      // 若其他并发请求已完成刷新且换上了新令牌，直接用新令牌重试，避免重复轮换
+      const latestToken = hooks.getAccessToken();
+      if (!latestToken || latestToken === usedToken) {
+        await refresh();
+      }
       return send<T>(path, init, false);
     }
     if (!res.ok) {
-      const err = parseError(res.status, json, requestId);
+      const err = parseError(res.status, json, requestId, res.headers.get('retry-after'));
       if (err.status === 401) hooks.onUnauthorized?.();
       throw err;
     }
@@ -151,11 +187,16 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
     };
   }
 
-  async function requestCode(email: string, purpose: 'login' | 'delete' = 'login'): Promise<void> {
+  async function requestCode(email: string, purpose: OtpPurpose = 'login'): Promise<void> {
     await send('/api/cloud/v1/auth/code', { body: { email, purpose }, auth: false });
   }
 
-  async function verify(email: string, code: string, deviceName: string, purpose: 'login' | 'delete' = 'login'): Promise<TokenPair> {
+  async function verify(
+    email: string,
+    code: string,
+    deviceName: string,
+    purpose: OtpPurpose = 'login',
+  ): Promise<TokenPair> {
     const res = await send<TokenPair>('/api/cloud/v1/auth/verify', {
       body: { email, code, deviceName, purpose },
       auth: false,
@@ -220,7 +261,22 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
     return send<DatasetView>('/api/cloud/v1/dataset', { method: 'PUT', body, headers });
   }
 
-  return { requestCode, verify, refresh, logout, health, getDataset, putDataset, send };
+  async function replaceDataset(input: {
+    snapshot: unknown;
+    epoch?: number | null;
+    idempotencyKey: string;
+    ifMatch: string;
+  }): Promise<CloudResponse<DatasetView>> {
+    const headers: Record<string, string> = {
+      'Idempotency-Key': input.idempotencyKey,
+      'If-Match': input.ifMatch,
+    };
+    const body: Record<string, unknown> = { snapshot: input.snapshot };
+    if (input.epoch != null) body.epoch = input.epoch;
+    return send<DatasetView>('/api/cloud/v1/dataset/replace', { method: 'POST', body, headers });
+  }
+
+  return { requestCode, verify, refresh, logout, health, getDataset, putDataset, replaceDataset, send };
 }
 
 export type CloudClient = ReturnType<typeof createCloudClient>;
