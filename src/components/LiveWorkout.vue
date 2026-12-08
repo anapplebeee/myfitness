@@ -926,63 +926,66 @@ const progress = computed(() => {
     <!-- active exercise -->
     <section v-if="activeExercise" class="card live__panel">
       <div class="live__panel-head">
-        <div>
+        <div class="live__panel-top">
           <p class="label">{{ MUSCLES.find((m) => m.id === lookupExercise(activeExercise!.exerciseId)?.group)?.label }}</p>
-          <div class="live__name">
-            <h2 class="h2">{{ exerciseName(activeExercise.exerciseId) }}</h2>
-            <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
+          <div class="live__panel-actions">
+            <div v-if="modeOf(activeExercise.exerciseId) === 'load_reps'" class="seg seg--mini">
+              <button class="seg__item" :class="{ 'is-on': unit === 'kg' }" @click="switchUnit('kg')">kg</button>
+              <button class="seg__item" :class="{ 'is-on': unit === 'lb' }" @click="switchUnit('lb')">lb</button>
+            </div>
+            <button
+              class="chip chip--sm"
+              type="button"
+              data-testid="superset-toggle"
+              :class="{ 'chip--on': activeInSuperset }"
+              :disabled="!canToggleActiveSuperset"
+              @click="toggleSuperset"
+            >
+              超级组
+            </button>
+            <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">
+              要领
+            </button>
           </div>
+        </div>
+
+        <div class="live__name">
+          <h2 class="h2">{{ exerciseName(activeExercise.exerciseId) }}</h2>
+          <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
+        </div>
+
+        <div class="live__meta">
           <p class="tiny">{{ lastHint(activeExercise.exerciseId) }} · {{ targetHint(activeExercise) }}</p>
           <p v-if="planExercise?.skip" class="tiny" data-testid="plan-skip-note">
             按计划跳过{{ planExercise.skipNote ? `：${planExercise.skipNote}` : '' }}。不要用别的动作顶上训练量。
           </p>
-          <p v-else-if="planExercise?.loadNote || planExercise?.nextTargetNote" class="tiny">
+          <p v-else-if="planExercise?.loadNote || planExercise?.nextTargetNote" class="tiny live__meta-note">
             <template v-if="planExercise.loadNote">{{ planExercise.loadNote }}</template>
             <template v-if="planExercise.nextTargetNote"> · {{ planExercise.nextTargetNote }}</template>
           </p>
           <p v-if="pairHint" class="tiny" data-testid="superset-hint">{{ pairHint }}</p>
-          <!-- 杠铃片：每边挂多少 -->
-          <p v-if="plateHint" class="tiny live__plates">
-            每边 {{ plateHint.perSide }}
-            <span v-if="!plateHint.exact" class="live__plates-warn">
-              · 实际 {{ formatLoad(plateHint.achieved, unit) }}
+          <div class="live__meta-bar">
+            <span v-if="plateHint" class="chip chip--sm live__plates-chip">
+              每边 {{ plateHint.perSide }}
+              <span v-if="!plateHint.exact" class="live__plates-warn">
+                · 实际 {{ formatLoad(plateHint.achieved, unit) }}
+              </span>
             </span>
-          </p>
-          <p class="tiny live__counts">
-            已完成 {{ setCounts.done }} · 跳过 {{ setCounts.skipped }} · 未记录 {{ setCounts.pending }}
-          </p>
-        </div>
-        <div class="live__panel-actions">
-          <!--
-            单位是全局偏好，不该独占一整行（原来占 46px 高、整行宽）。
-            收到动作名右侧，和「要领」并排。
-          -->
-          <div v-if="modeOf(activeExercise.exerciseId) === 'load_reps'" class="seg seg--mini">
-            <button class="seg__item" :class="{ 'is-on': unit === 'kg' }" @click="switchUnit('kg')">kg</button>
-            <button class="seg__item" :class="{ 'is-on': unit === 'lb' }" @click="switchUnit('lb')">lb</button>
+            <span class="tiny live__counts">
+              已完成 {{ setCounts.done }} · 跳过 {{ setCounts.skipped }} · 未记录 {{ setCounts.pending }}
+            </span>
           </div>
-          <button
-            class="chip chip--sm"
-            type="button"
-            data-testid="superset-toggle"
-            :class="{ 'chip--on': activeInSuperset }"
-            :disabled="!canToggleActiveSuperset"
-            @click="toggleSuperset"
-          >
-            超级组
-          </button>
-          <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">
-            要领
-          </button>
         </div>
       </div>
 
       <div v-if="showCuePanel" class="live__cues" data-testid="live-cues">
-        <p v-if="cueLine" class="tiny">{{ cueLine }}</p>
-        <p v-else class="tiny">点开可查看姿势要点、常见错误和呼吸。</p>
-        <button class="btn btn--ghost btn--sm" type="button" @click="cuesOpen = !cuesOpen">
-          {{ cuesOpen ? '收起要点' : '错误与呼吸' }}
-        </button>
+        <div class="live__cues-row">
+          <p v-if="cueLine" class="tiny live__cues-line">{{ cueLine }}</p>
+          <p v-else class="tiny live__cues-line">点开可查看姿势要点、常见错误和呼吸。</p>
+          <button class="live__cues-toggle" type="button" @click="cuesOpen = !cuesOpen">
+            {{ cuesOpen ? '收起' : '错误与呼吸' }}
+          </button>
+        </div>
         <div v-if="cuesOpen" class="live__cues-detail">
           <p v-if="formCuesOf(activeDef).length" class="tiny"><strong>姿势：</strong>{{ formCuesOf(activeDef).join('；') }}</p>
           <p v-if="cueMistakes.length" class="tiny"><strong>常见错误：</strong>{{ cueMistakes.join('；') }}</p>
@@ -1433,27 +1436,61 @@ const progress = computed(() => {
 
 .live__panel-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin-bottom: 12px;
+}
+
+.live__panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .live__name {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
 .live__name .h2 {
   margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.live__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live__meta-note {
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.live__meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.live__plates-chip {
+  background: var(--action-soft);
+  color: var(--action-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .live__swap {
   flex: none;
   height: 28px;
   min-width: 36px;
-  padding: 0 8px;
+  padding: 0 10px;
 }
 
 .picker__section {
@@ -1518,7 +1555,7 @@ const progress = computed(() => {
 .set {
   display: grid;
   /* 「上次」列已并入输入框 placeholder，行宽从 5 列回到 4 列，360px 不折行 */
-  grid-template-columns: 24px minmax(0, 1fr) 44px 44px;
+  grid-template-columns: 32px minmax(0, 1fr) 44px 44px;
   align-items: center;
   gap: 6px;
   padding: 10px;
@@ -1977,31 +2014,61 @@ const progress = computed(() => {
   color: var(--clay);
 }
 .live__cues {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(var(--ink-rgb), 0.04);
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(var(--ink-rgb), 0.035);
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.live__cues-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.live__cues-line {
+  color: var(--text-2);
+  line-height: 1.45;
+  flex: 1;
+  min-width: 0;
+}
+.live__cues-toggle {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 2px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
 }
 .live__cues-detail {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
 }
 
 /* 热身组：弱化但不隐藏——用户要能看到"先做这些再加重量" */
 .set--warmup {
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .set--warmup .set__idx {
+  width: 32px;
+  height: 22px;
+  border-radius: 999px;
   background: transparent;
   border: 1px dashed rgba(var(--ink-rgb), 0.28);
   color: var(--text-3);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0;
+  white-space: nowrap;
 }
 </style>
 

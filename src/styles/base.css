@@ -229,6 +229,11 @@ a {
  */
 .stage {
   position: relative;
+  overflow-x: clip;
+}
+
+.stage__pane {
+  position: relative;
 }
 
 /*
@@ -300,8 +305,8 @@ a {
 .slide-prev-leave-active {
   position: absolute;
   top: 0;
-  left: var(--shell-pad);
-  right: var(--shell-pad);
+  left: 0;
+  right: 0;
 }
 
 .slide-next-enter-from {

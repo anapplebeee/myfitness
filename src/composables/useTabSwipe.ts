@@ -81,9 +81,10 @@ export function useTabSwipe(options: TabSwipeOptions): void {
     const touch = event.touches[0]!;
     // 边缘让给返回手势
     if (touch.clientX <= edge || touch.clientX >= window.innerWidth - edge) return;
-    // 输入控件内不抢手势
+    // 输入控件与底部弹层内不抢手势
     const target = event.target as HTMLElement | null;
-    if (target?.closest('input, textarea, select, [data-no-swipe]')) return;
+    if (target?.closest('input, textarea, select, [data-no-swipe], .sheet')) return;
+    if (document.querySelector('.sheet')) return;
 
     /*
      * 嵌套横滑：优先让页面内的小标签滚动。
@@ -108,38 +109,41 @@ export function useTabSwipe(options: TabSwipeOptions): void {
   }
 
   function onMove(event: TouchEvent): void {
-    if (!tracking || event.touches.length !== 1) {
-      console.log('[swipe:skip]', tracking, event.touches.length);
-      return;
-    }
+    if (!tracking || event.touches.length !== 1) return;
     const touch = event.touches[0]!;
     dx = touch.clientX - startX;
     dy = touch.clientY - startY;
-    // 竖向为主：交还滚动
-    if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) {
-      cancelDrag();
-      return;
-    }
 
-    if (scroller) {
-      // 手指左滑 = 内容往右滚（scrollLeft 增大）；没到最右就先给内层
-      if (dx < 0 && !atRightStart) {
-        cancelDrag();
+    // 尚未锁定方向时，若竖向位移先占主导，立即放弃并交还给页面滚动
+    if (dirLocked === null) {
+      if (Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx)) {
+        reset();
         return;
       }
-      // 手指右滑 = 内容往左滚；没到最左就先给内层
-      if (dx > 0 && !atLeftStart) {
-        cancelDrag();
-        return;
+      if (scroller) {
+        // 手指左滑 = 内容往右滚（scrollLeft 增大）；没到最右就先给内层
+        if (dx < -4 && !atRightStart) {
+          reset();
+          return;
+        }
+        // 手指右滑 = 内容往左滚；没到最左就先给内层
+        if (dx > 4 && !atLeftStart) {
+          reset();
+          return;
+        }
+      }
+      // 必须明显偏向水平（|dx| >= 14 且 |dx| > |dy| * 1.5）才锁定跟手切页
+      if (Math.abs(dx) >= 14 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        dirLocked = dx < 0 ? 'next' : 'prev';
+        options.onDragStart?.(dirLocked);
       }
     }
 
-    // 锁定方向后进入跟手回报
-    if (dirLocked === null && Math.abs(dx) > 8) {
-      dirLocked = dx < 0 ? 'next' : 'prev';
-      options.onDragStart?.(dirLocked);
+    if (dirLocked) {
+      // 夹紧在锁定方向内，禁止拖过 0 点露出另一侧空白或反向误切页
+      const clampedDx = dirLocked === 'next' ? Math.min(0, dx) : Math.max(0, dx);
+      options.onDragMove?.(clampedDx);
     }
-    if (dirLocked) options.onDragMove?.(dx);
   }
 
   function onEnd(): void {
@@ -149,7 +153,8 @@ export function useTabSwipe(options: TabSwipeOptions): void {
     const lastDy = dy;
     reset();
     if (dragMode && locked) {
-      options.onDragEnd?.(lastDx, locked);
+      const clampedDx = locked === 'next' ? Math.min(0, lastDx) : Math.max(0, lastDx);
+      options.onDragEnd?.(clampedDx, locked);
       return;
     }
     const direction = resolveTabSwipe(lastDx, lastDy, threshold);

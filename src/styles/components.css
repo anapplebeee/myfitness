@@ -241,8 +241,7 @@ button.chip::after,
   background: var(--card);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
-  /* 边界统一用稍强的 hairline：浅色/深色主题下都能看出卡片从哪开始 */
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   padding: var(--card-pad);
 }
 
@@ -840,8 +839,10 @@ button.chip::after,
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 18px;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+  padding: 11px 16px;
   border-radius: 14px;
   background: var(--surface-ink);
   color: var(--text-inverse);

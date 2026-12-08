@@ -74,7 +74,7 @@
    * 这个渐变是它的左上角高光，必须跟着一起反相，否则深色下会出现
    * 一块突兀的墨绿。
    */
-  --ink-glow: #26301f;
+  --ink-glow: #20241f;
   /* 反色卡片上的强调色（如体重上升）：浅色下浅鲑，深色下深鲑 */
   --on-ink-warn: #ffb59a;
 
@@ -126,9 +126,9 @@
   --section-gap: 28px;
   --card-pad: 18px;
 
-  --shadow-card: 0 1px 2px rgba(17, 20, 17, 0.03), 0 12px 24px -20px rgba(17, 20, 17, 0.16);
-  --shadow-float: 0 10px 24px -8px rgba(17, 20, 17, 0.24), 0 30px 60px -30px rgba(17, 20, 17, 0.4);
-  --shadow-lime: 0 10px 24px -12px rgba(150, 196, 20, 0.9);
+  --shadow-card: 0 1px 2px rgba(17, 20, 17, 0.03), 0 8px 20px -14px rgba(17, 20, 17, 0.1);
+  --shadow-float: 0 10px 26px -10px rgba(17, 20, 17, 0.24), 0 24px 48px -28px rgba(17, 20, 17, 0.36);
+  --shadow-lime: 0 6px 16px -8px rgba(17, 20, 17, 0.22);
 
   /*
    * 语义色角色。取值目前都指向品牌酸橙，所以观感不变；

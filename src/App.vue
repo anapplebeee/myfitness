@@ -441,7 +441,8 @@ useTabSwipe({
   onDragEnd: (dx, dir) => {
     if (drag.phase !== 'dragging') return;
     const width = drag.paneW || window.innerWidth;
-    const shouldSwitch = Math.abs(dx) > Math.max(70, width * 0.22);
+    const threshold = Math.max(70, width * 0.22);
+    const shouldSwitch = dir === 'next' ? dx < -threshold : dx > threshold;
     drag.commit = shouldSwitch;
     drag.phase = 'animating';
     drag.dx = shouldSwitch ? (dir === 'next' ? -width : width) : 0;

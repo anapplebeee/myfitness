@@ -580,7 +580,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
           >
             采纳为热量目标（{{ adaptive.maintenanceKcal }} kcal）
           </button>
-          <p v-else-if="!targetKcal" class="tiny" style="margin-top: 6px" data-testid="tdee-hint">
+          <p v-else-if="!targetKcal" class="tiny" style="margin-top: 6px; color: rgba(var(--inv-rgb), 0.68)" data-testid="tdee-hint">
             {{ adaptiveTdeeHint(adaptive) }}
           </p>
         </div>
