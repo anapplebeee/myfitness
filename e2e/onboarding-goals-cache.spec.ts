@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectReady, goSeg, goTab, readState, resetApp } from './helpers';
+import { goSeg, goTab, readState, resetApp } from './helpers';
 
 /**
  * 引导第四步（可选目标）+ 清理缓存。
@@ -11,7 +11,12 @@ import { expectReady, goSeg, goTab, readState, resetApp } from './helpers';
  * 不能用 resetApp()：它会自动跳过引导，导致看不到引导流程。
  * 这是本项目早已记录的坑，这里必须自己清存储再 reload。
  */
-async function freshStart(page: import('@playwright/test').Page): Promise<void> {
+async function freshStart(
+  page: import('@playwright/test').Page,
+  at?: string,
+): Promise<void> {
+  // 需要固定业务日期时先装时钟（必须在导航前）
+  if (at) await page.clock.install({ time: new Date(at) });
   await page.goto('/');
   await page.evaluate(async () => {
     localStorage.clear();
@@ -27,7 +32,9 @@ async function freshStart(page: import('@playwright/test').Page): Promise<void> 
     );
   });
   await page.reload();
-  await expectReady(page);
+  // 远端给 TabBar 加了 onboarded 条件：全新状态下没有 tabbar，
+  // 这里要测引导本身，等引导出现即可（不能用 expectReady）。
+  await page.waitForSelector('.onb', { state: 'visible', timeout: 15_000 });
 }
 
 test.describe('引导 · 可选目标', () => {
@@ -120,6 +127,9 @@ test.describe('引导 · 可选目标', () => {
    * 刷新一次才恢复——新用户第一条路径就断在最核心的功能上。
    */
   test('从零开始后本周计划立即存在，不用刷新', async ({ page }) => {
+    // 固定到课表适用期内：今天是 12-09（最后一天）时没有未来训练日，
+    // 计划自然是空的，那不是"没重建"而是事实。用例要防的是清空后不重建。
+    await freshStart(page, '2026-12-03T09:00:00+08:00');
     // 勾选框在第二步（示例说明 → 每周几次），先走一步再取消
     await page.getByRole('button', { name: /知道了/ }).click();
     await page.waitForTimeout(400);

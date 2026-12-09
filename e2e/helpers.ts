@@ -22,8 +22,10 @@ export async function resetApp(page: Page): Promise<void> {
     );
   });
   await page.reload();
-  await expectReady(page);
+  // 远端给 TabBar 的 v-if 加了 onboarded 条件：必须先处理引导，
+  // 否则 expectReady 会一直等一个永远不会出现的 .tabbar（15s 超时）。
   await skipOnboarding(page);
+  await expectReady(page);
 }
 
 /**
@@ -34,6 +36,9 @@ export async function resetApp(page: Page): Promise<void> {
  * 需要测引导本身的用例，用 completeOnboardingViaUi()。
  */
 export async function skipOnboarding(page: Page): Promise<void> {
+  // reload 后 Vue 还没挂载，直接 count() 会误判"没有引导"。
+  // 等引导或主界面任一出现：有引导就跳过，已有 tabbar 说明已经 onboarded。
+  await page.waitForSelector('.onb, .tabbar', { state: 'visible', timeout: 15_000 });
   const onb = page.locator('.onb');
   if (await onb.count()) {
     await page.evaluate(async () => {
