@@ -11,10 +11,21 @@ describe('buildMealPlan', () => {
     const plan = buildMealPlan(2000, 150);
     expect(plan.map((p) => [p.slot, p.kcal, p.protein])).toEqual([
       ['breakfast', 500, 38],
-      ['lunch', 700, 53],
+      ['lunch', 700, 52],
       ['dinner', 600, 45],
       ['snack', 200, 15],
     ]);
+  });
+
+  it('逐餐取整不额外产生或丢失热量与蛋白', () => {
+    for (const kcal of [1799, 1800, 1801, 2001, 2002, 2007, 2345]) {
+      for (const protein of [120, 135, 149, 150, 150.5]) {
+        const plan = buildMealPlan(kcal, protein);
+        expect(plan.reduce((s, p) => s + p.kcal, 0)).toBe(kcal);
+        expect(plan.reduce((s, p) => s + p.protein, 0)).toBeCloseTo(protein, 8);
+      }
+    }
+    expect(buildMealPlan(Infinity, 150)).toEqual([]);
   });
 
   it('份额合计为 1，不会凭空多出或少掉热量', () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, onErrorCaptured, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, defineAsyncComponent, h, nextTick, onErrorCaptured, onMounted, onUnmounted, reactive, ref } from 'vue';
 import type { Component } from 'vue';
 import TodayView from './views/TodayView.vue';
 import OnboardingView from './views/OnboardingView.vue';
@@ -10,7 +10,7 @@ import { installPersistLifecycle } from './store/persistLifecycle';
 import { businessDate, shortDate, weekdayLabel } from './domain/units';
 import { ROUTES, type NavigatePayload, type Route } from './types/nav';
 import { immersive } from './composables/useImmersive';
-import { editingTemplateId, openSessionId, liveSessionId } from './composables/useOverlay';
+import { editingTemplateId, editingTemplateDraft, closeTemplateEditor, openSessionId, liveSessionId } from './composables/useOverlay';
 import { forgetArrival, originOf, setIntent } from './composables/useNavigation';
 import { useReminders } from './composables/useReminders';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
@@ -82,6 +82,12 @@ function prefetchSecondaryViews(): void {
 
 const route = ref<Route>('today');
 const booted = ref(false);
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const reducedMotion = ref(motionPreference?.matches ?? false);
+function syncMotionPreference(): void {
+  reducedMotion.value = motionPreference?.matches ?? false;
+  if (reducedMotion.value && drag.phase === 'animating') finishSwipe();
+}
 
 function routeFromHash(): Route {
   const raw = window.location.hash.replace('#', '') as Route;
@@ -110,6 +116,7 @@ onMounted(async () => {
   const { setupReminders } = useReminders();
   void setupReminders();
   window.addEventListener('hashchange', onHashChange);
+  motionPreference?.addEventListener?.('change', syncMotionPreference);
 
   /*
    * 切到后台时把防抖窗口里还未落盘的写入立刻提交。
@@ -152,6 +159,7 @@ onMounted(async () => {
 onUnmounted(() => {
   uninstallPersist?.();
   window.removeEventListener('hashchange', onHashChange);
+  motionPreference?.removeEventListener?.('change', syncMotionPreference);
   document.removeEventListener('visibilitychange', syncDayStamp);
   if (dayTimer) window.clearInterval(dayTimer);
   void removeBackButton?.remove();
@@ -229,10 +237,10 @@ const slideDir = ref<'next' | 'prev' | 'none'>('none');
  * 抑制后由"推出"这一下独自承担动效。
  */
 const suppressSlide = ref(false);
-const transitionName = computed(() => {
-  if (suppressSlide.value) return 'none';
-  return slideDir.value === 'none' ? 'rise' : `slide-${slideDir.value}`;
-});
+const transitionName = computed(() =>
+  slideDir.value === 'none' ? 'rise' : `slide-${slideDir.value}`,
+);
+const SWIPE_SETTLE_MS = 180;
 
 /*
  * 跟手拖拽：拖动时当前页与邻页并排跟手指走，
@@ -275,7 +283,7 @@ const paneStyleCurrent = computed(() => {
    * 它就会成为 position: fixed 后代的包含块——所有底部弹层会以它为准定位，
    * 结果就是超出屏幕、被底部导航盖住。实测踩过：月历面板高 1081px、视口 844px。
    */
-  if (drag.phase === 'idle') return {};
+  if (drag.phase === 'idle' || reducedMotion.value) return {};
   const x =
     drag.phase === 'animating' && drag.commit ? (drag.dir === 'next' ? -drag.paneW : drag.paneW) : drag.dx;
   return { transform: `translateX(${x}px)` };
@@ -296,8 +304,11 @@ const paneStyleNeighbor = computed(() => {
  * 带 from 的跳转会被记住，目的地的返回键优先回到来源，
  * 而不是一路退到应用外。这样"今日 → 训练 → 返回"才是直觉的。
  */
-function go(next: NavigatePayload): void {
+function go(next: NavigatePayload, withoutMotion = false): void {
   const target: Route = typeof next === 'string' ? next : next.to;
+  // 点标签能中断一次尚未结束的滑动，不能被旧手势的定时器切回去。
+  resetSwipe();
+  suppressSlide.value = withoutMotion;
 
   // 方向：按标签顺序判断，左滑（下一页）新页从右进，右滑反之
   const fromIdx = TAB_ORDER.indexOf(route.value);
@@ -318,8 +329,9 @@ function go(next: NavigatePayload): void {
 
   route.value = target;
   if (window.location.hash.replace('#', '') !== target) window.location.hash = target;
-  // 切页时瞬间回到顶部，避免和横向滑动叠在一起
-  window.scrollTo({ top: 0, behavior: slideDir.value === 'none' ? 'smooth' : 'auto' });
+  // 路由动画由入场接管，不额外滚动旧页面。
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (withoutMotion) void nextTick(() => { suppressSlide.value = false; });
 }
 
 /** 点标题：非今日页回今日；已在今日页就滚到顶部。 */
@@ -328,7 +340,7 @@ function tapBrand(): void {
     go('today');
     return;
   }
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo({ top: 0, behavior: motionPreference?.matches ? 'auto' : 'smooth' });
 }
 
 /**
@@ -383,27 +395,34 @@ useEdgeSwipeBack(() => {
 /**
  * 左右滑动切换标签页。
  *
- * 只在六个标签之间生效；训练中 / 会话详情 / 模板编辑时禁用，
+ * 只在底部四个标签之间生效；训练中 / 会话详情 / 模板编辑时禁用，
  * 避免用户在横向滑动图表或拖拽时误切页。
  * 屏幕边缘 28px 让给返回手势，横向滚动容器（.scroll-x）不接管。
  */
 let dragEndTimer: number | null = null;
-let dragSuppressTimer: number | null = null;
-
-function clearDragTimers(): void {
+function resetSwipe(): void {
   if (dragEndTimer !== null) {
     window.clearTimeout(dragEndTimer);
     dragEndTimer = null;
   }
-  if (dragSuppressTimer !== null) {
-    window.clearTimeout(dragSuppressTimer);
-    dragSuppressTimer = null;
-  }
+  drag.phase = 'idle';
+  drag.neighbor = null;
+  drag.dx = 0;
+  drag.commit = false;
 }
 
-onUnmounted(() => {
-  clearDragTimers();
-});
+function finishSwipe(): void {
+  if (drag.phase !== 'animating') return;
+  const target = drag.commit ? drag.neighbor : null;
+  if (target) go(target, true);
+  else resetSwipe();
+}
+
+function onSwipeTransitionEnd(event: TransitionEvent): void {
+  if (event.propertyName === 'transform') finishSwipe();
+}
+
+onUnmounted(resetSwipe);
 
 useTabSwipe({
   enabled: () =>
@@ -436,7 +455,7 @@ useTabSwipe({
     drag.paneW = stageEl.value?.getBoundingClientRect().width || window.innerWidth;
   },
   onDragMove: (dx) => {
-    if (drag.phase !== 'dragging') return;
+    if (drag.phase !== 'dragging' || reducedMotion.value) return;
     // 限制在锁定方向内跟手，避免反向回拖越过 0 露出空白背景
     drag.dx = drag.dir === 'next' ? Math.min(0, dx) : Math.max(0, dx);
   },
@@ -448,40 +467,19 @@ useTabSwipe({
     const sameDir = dir === 'next' ? dx < 0 : dx > 0;
     const absDx = Math.abs(dx);
     const shouldSwitch = sameDir && (absDx > threshold || (velocity >= 0.35 && absDx >= 34));
+    if (reducedMotion.value) {
+      const target = shouldSwitch ? drag.neighbor : null;
+      if (target) go(target, true);
+      else resetSwipe();
+      return;
+    }
     drag.commit = shouldSwitch;
     drag.phase = 'animating';
     drag.dx = shouldSwitch ? (dir === 'next' ? -width : width) : 0;
-    clearDragTimers();
-    dragEndTimer = window.setTimeout(() => {
-      dragEndTimer = null;
-      if (drag.commit && drag.neighbor) {
-        const target = drag.neighbor;
-        // 与点标签一致：这次跳转没有"来处"
-        forgetArrival(target);
-        // 页面已经整屏推出去了，别再叠一次入场动画
-        suppressSlide.value = true;
-        route.value = target;
-        if (window.location.hash.replace('#', '') !== target) window.location.hash = target;
-        window.scrollTo({ top: 0, behavior: 'auto' });
-        // 一帧后恢复：此时新页已经在位，Transition 不会再补动画
-        dragSuppressTimer = window.setTimeout(() => {
-          dragSuppressTimer = null;
-          suppressSlide.value = false;
-        }, 60);
-      }
-      drag.phase = 'idle';
-      drag.neighbor = null;
-      drag.dx = 0;
-      drag.commit = false;
-    }, 250);
+    // 主路径以 transitionend 为准；无位移、系统取消过渡时才走兜底。
+    dragEndTimer = window.setTimeout(finishSwipe, SWIPE_SETTLE_MS + 70);
   },
-  onDragCancel: () => {
-    clearDragTimers();
-    drag.phase = 'idle';
-    drag.neighbor = null;
-    drag.dx = 0;
-    drag.commit = false;
-  },
+  onDragCancel: resetSwipe,
 });
 </script>
 
@@ -510,7 +508,7 @@ useTabSwipe({
   <div v-else class="shell" :class="{ 'shell--immersive': immersive }">
     <div class="shell__inner">
       <!-- 训练中隐藏全局顶栏：把 70px 还给"这一组"和"还剩几组" -->
-      <header v-if="!liveSessionId" class="topbar">
+      <header v-if="!liveSessionId && !editingTemplateId" class="topbar">
         <!-- 标题可点：回到今日页；已经在今日页时滚到顶部 -->
         <button class="brand" type="button" aria-label="回到今日" @click="tapBrand">
           <span class="brand__mark">My</span>
@@ -533,7 +531,7 @@ useTabSwipe({
       </header>
 
       <div
-        v-if="store.state.demoMode && !demoBannerDismissed && !liveSessionId"
+        v-if="store.state.demoMode && !demoBannerDismissed && !liveSessionId && !editingTemplateId"
         class="demo-banner"
         role="status"
       >
@@ -557,12 +555,13 @@ useTabSwipe({
           <button class="btn btn--ghost" @click="store.flush()">重试保存</button>
         </section>
         <!-- 全屏编辑/详情优先于普通页面，统一进出场过渡避免模块切换突兀 -->
-        <Transition name="overlay" mode="out-in">
+        <Transition name="overlay" mode="out-in" :css="!reducedMotion">
           <TemplateEditorView
             v-if="editingTemplateId"
             key="overlay-template"
             :template-id="editingTemplateId"
-            @close="editingTemplateId = null"
+            :unsaved-template="editingTemplateDraft ?? undefined"
+            @close="closeTemplateEditor"
           />
           <LiveWorkout
             v-else-if="liveSessionId"
@@ -582,7 +581,8 @@ useTabSwipe({
           v-if="!editingTemplateId && !liveSessionId && !openSessionId"
           ref="stageEl"
           class="stage"
-          :class="{ 'stage--anim': drag.phase === 'animating', 'stage--drag': drag.phase === 'dragging' }"
+          :class="{ 'stage--anim': !reducedMotion && drag.phase === 'animating', 'stage--drag': !reducedMotion && drag.phase === 'dragging' }"
+          :style="{ '--swipe-settle': `${SWIPE_SETTLE_MS}ms` }"
         >
           <!--
             当前页永远是同一棵子树：拖拽起手不再重建页面。
@@ -594,9 +594,10 @@ useTabSwipe({
             KeepAlive 缓存标签页：来回切换不必重新挂载，
             代价是 5 个页面的 DOM 常驻内存，用 :max 兜住上限。
           -->
-          <div class="stage__pane" :style="paneStyleCurrent">
+          <div class="stage__pane" :style="paneStyleCurrent" @transitionend.self="onSwipeTransitionEnd">
             <Transition
               :name="transitionName"
+              :css="!reducedMotion && !suppressSlide"
               :mode="slideDir === 'none' || suppressSlide ? 'out-in' : 'default'"
             >
               <KeepAlive :max="6">
@@ -614,7 +615,7 @@ useTabSwipe({
             真正的邻页在松手提交后才挂载（那时才需要它的真实内容）。
           -->
           <div
-            v-if="drag.phase !== 'idle' && drag.neighbor"
+            v-if="!reducedMotion && drag.phase !== 'idle' && drag.neighbor"
             class="stage__pane stage__pane--neighbor"
             :style="paneStyleNeighbor"
             aria-hidden="true"
@@ -639,8 +640,8 @@ useTabSwipe({
 
 <style scoped>
 .sync-dot {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border-radius: 999px;
@@ -685,7 +686,7 @@ useTabSwipe({
   font-size: 12px;
   font-weight: 500;
   padding: 0 8px;
-  min-height: 32px;
+  min-height: 44px;
 }
 .demo-banner__close {
   min-width: 44px;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { canAdopt, describeStaleness, stateFingerprint } from './ai-adopt';
+import { computed, reactive } from 'vue';
+import { previewWeekTarget, stateFingerprint as fingerprint } from './ai-adopt';
 import type { AppState } from './types';
-import type { Draft } from './ai-draft';
+
 
 function baseState(over: Partial<AppState> = {}): AppState {
   return {
@@ -40,7 +41,20 @@ function baseState(over: Partial<AppState> = {}): AppState {
   };
 }
 
-const draft: Draft = { summary: 'x', exercises: [] };
+const today = '2026-12-16';
+const weekStart = '2026-12-14';
+const stateFingerprint = (state: AppState) => fingerprint(state, today);
+function scheduledState(): AppState {
+  return baseState({
+    weeklyGoal: 5,
+    weekGoals: [{ id: 'g', weekStart, originalPlannedCount: 4, minimumTarget: 4, adjustments: [] }],
+    occurrences: [14, 16, 18, 20].map((day) => ({
+      id: 'o' + day, weekStart, scheduledDate: '2026-12-' + day, originalDate: '2026-12-' + day,
+      slotId: 'slot' + day, planVersionId: 't@v1', title: '训练', exerciseIds: ['bb-bench'],
+      disposition: 'scheduled',
+    })),
+  });
+}
 
 describe('AC-AI04 · 状态指纹', () => {
   it('相同状态指纹相同', () => {
@@ -69,6 +83,7 @@ describe('AC-AI04 · 状态指纹', () => {
             businessDate: '2026-10-24',
             restEndsAt: null,
             note: '',
+            completionBasis: 'selfReported',
             exercises: [],
           },
         ],
@@ -125,116 +140,43 @@ describe('AC-AI04 · 状态指纹', () => {
   });
 });
 
-describe('AC-AI04 · 过期判定', () => {
-  const args = {
-    draft,
-    draftFingerprint: 'fp1',
-    currentFingerprint: 'fp1',
-    adoptedNonces: new Set<string>(),
-    nonce: 'n1',
-    acceptedCount: 2,
-    now: '2026-10-25T10:00:00.000Z',
-  };
-
-  it('指纹一致可以采纳', () => {
-    const r = canAdopt(args);
-    expect(r.ok).toBe(true);
-  });
-
-  it('指纹不一致拒绝并提示过时', () => {
-    const r = canAdopt({ ...args, currentFingerprint: 'fp2' });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.reason).toBe('stale');
-      expect(r.message).toContain('过时');
-    }
-  });
-
-  it('没有可用项时不能采纳', () => {
-    const r = canAdopt({ ...args, acceptedCount: 0 });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toBe('empty');
-  });
-
-  it('过期描述说明"哪里变了"而不是只说过期', () => {
-    expect(describeStaleness('a', 'b')).toContain('更新');
-  });
-
-  it('未变化时描述明确', () => {
-    expect(describeStaleness('a', 'a')).toContain('未变化');
-  });
-});
-
-describe('AC-AI04 · 同操作去重', () => {
-  const base = {
-    draft,
-    draftFingerprint: 'fp1',
-    currentFingerprint: 'fp1',
-    acceptedCount: 1,
-    now: '2026-10-25T10:00:00.000Z',
-  };
-
-  it('首次采纳成功并返回记录', () => {
-    const r = canAdopt({ ...base, adoptedNonces: new Set(), nonce: 'n1' });
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.record.nonce).toBe('n1');
-      expect(r.record.adoptedAt).toBe(base.now);
-    }
-  });
-
-  it('同一 nonce 第二次被拒（防重复写入）', () => {
-    const r = canAdopt({ ...base, adoptedNonces: new Set(['n1']), nonce: 'n1' });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.reason).toBe('duplicate');
-      expect(r.message).toContain('重复');
-    }
-  });
-
-  it('不同 nonce 可以分别采纳', () => {
-    const r = canAdopt({ ...base, adoptedNonces: new Set(['n1']), nonce: 'n2' });
-    expect(r.ok).toBe(true);
-  });
-
-  it('去重优先于过期检查（先拦住重复，不误导用户）', () => {
-    const r = canAdopt({
-      ...base,
-      currentFingerprint: 'fp2',
-      adoptedNonces: new Set(['n1']),
-      nonce: 'n1',
+describe('AC-AI04 · 只读周目标预览', () => {
+  it('周目标可单独预览，当前周下限和长期偏好不混淆', () => {
+    const s = scheduledState();
+    const before = structuredClone(s);
+    expect(previewWeekTarget({ weeklyGoal: 3 }, s, today)).toEqual({
+      status: 'change', weekStart, before: 4, after: 3, scheduled: 4,
     });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toBe('duplicate');
+    expect(s).toEqual(before);
+    expect(previewWeekTarget({}, s, today).status).toBe('none');
+    expect(previewWeekTarget({ weeklyGoal: 4 }, s, today).status).toBe('same');
   });
-});
-
-describe('AC-AI04 · 未采纳不改变事实', () => {
-  it('canAdopt 是纯函数，不修改传入的集合', () => {
-    const nonces = new Set<string>();
-    canAdopt({
-      draft,
-      draftFingerprint: 'fp1',
-      currentFingerprint: 'fp1',
-      adoptedNonces: nonces,
-      nonce: 'n1',
-      acceptedCount: 1,
-      now: '2026-10-25T10:00:00.000Z',
-    });
-    expect(nonces.size).toBe(0);
+  it('无计划、未达范围、豁免或演示状态拒绝复审入口', () => {
+    const s = scheduledState();
+    for (const weeklyGoal of [0, 2.5, 8, 999]) {
+      expect(previewWeekTarget({ weeklyGoal }, s, today).status).toBe('unavailable');
+    }
+    expect(previewWeekTarget({ weeklyGoal: 3 }, s, '2026-12-21').status).toBe('unavailable');
+    s.occurrences[0]!.disposition = 'excused';
+    expect(previewWeekTarget({ weeklyGoal: 4 }, s, today).status).toBe('unavailable');
+    s.demoMode = true;
+    expect(previewWeekTarget({ weeklyGoal: 2 }, s, today).status).toBe('unavailable');
   });
-
-  it('拒绝时也返回记录为 undefined（调用方拿不到可写入的凭据）', () => {
-    const r = canAdopt({
-      draft,
-      draftFingerprint: 'fp1',
-      currentFingerprint: 'fp2',
-      adoptedNonces: new Set(),
-      nonce: 'n1',
-      acceptedCount: 1,
-      now: '2026-10-25T10:00:00.000Z',
-    });
-    expect(r.ok).toBe(false);
-    expect('record' in r).toBe(false);
+  it('同 ID 数据、业务日期、装备与当前周最低目标变化触发响应式失效', () => {
+    const s = reactive(scheduledState());
+    const current = computed(() => stateFingerprint(s));
+    let before = current.value;
+    s.weights = [{ id: 'w', date: today, grams: 72000 }];
+    expect(current.value).not.toBe(before);
+    before = current.value;
+    s.weights[0]!.grams += 1000;
+    expect(current.value).not.toBe(before);
+    before = current.value;
+    s.profile.equipment = 'minimal';
+    expect(current.value).not.toBe(before);
+    before = current.value;
+    s.weekGoals[0]!.minimumTarget = 3;
+    expect(current.value).not.toBe(before);
+    expect(fingerprint(s, '2026-12-17')).not.toBe(current.value);
   });
 });

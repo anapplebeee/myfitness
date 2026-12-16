@@ -15,6 +15,24 @@ async function idbState(page: Page): Promise<Record<string, unknown> | null> {
   }));
 }
 
+async function blockAppWrites(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    const tx = IDBDatabase.prototype.transaction;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'lianji.v2.state') throw new DOMException('full', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof tx>) {
+      if (args[1] === 'readwrite') throw new DOMException('full', 'QuotaExceededError');
+      return tx.apply(this, args);
+    };
+    Object.defineProperty(window, '__restorePersistence', { configurable: true, value: () => {
+      Storage.prototype.setItem = set; IDBDatabase.prototype.transaction = tx;
+    } });
+  });
+}
+
 test('保存真实写入IndexedDB，移除LS副本后仍能恢复', async ({ page }) => {
   await resetApp(page);
   const before = await readState(page);
@@ -33,21 +51,7 @@ test('双存储写失败时录组不报成功，输入保留并可重试', async
   await expect(page.locator('.set:not(.set--warmup) .set__input').first()).toBeVisible({ timeout: 10_000 });
   await page.locator('.set:not(.set--warmup) .set__input').nth(0).fill('100');
   await page.locator('.set:not(.set--warmup) .set__input').nth(1).fill('5');
-  await page.evaluate(() => {
-    const set = Storage.prototype.setItem;
-    const tx = IDBDatabase.prototype.transaction;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'lianji.v2.state') throw new DOMException('full', 'QuotaExceededError');
-      return set.call(this, key, value);
-    };
-    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof tx>) {
-      if (args[1] === 'readwrite') throw new DOMException('full', 'QuotaExceededError');
-      return tx.apply(this, args);
-    };
-    Object.defineProperty(window, '__restorePersistence', { configurable: true, value: () => {
-      Storage.prototype.setItem = set; IDBDatabase.prototype.transaction = tx;
-    } });
-  });
+  await blockAppWrites(page);
   await page.locator('.set:not(.set--warmup) .set__check').first().click();
   await expect(page.locator('.save-error')).toContainText('保存失败');
   await expect(page.locator('.set:not(.set--warmup) .set__input').first()).toHaveValue('100');
@@ -231,4 +235,75 @@ test('上传期间新增本地变更，旧响应不能确认新generation', asyn
   })).toBe(1);
   const checkpoint = await page.evaluate(() => JSON.parse(localStorage.getItem('lianji.sync.state')!) as { generation: number; ackedGeneration: number });
   expect(checkpoint.generation).toBeGreaterThan(checkpoint.ackedGeneration);
+});
+
+test('换文件需重新确认；替换或恢复落盘失败，保留原记录且可重试', async ({ page }) => {
+  await resetApp(page);
+  await openDataPage(page);
+  const before = (await readState(page))!;
+  const count = (before.sessions as Session[]).length;
+  const upload = (name: string) => page.setInputFiles('input[type=file]', {
+    name: name + '.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      format: 'lianji-export', schemaVersion: 1, exportedAt: before.createdAt, datasetId: before.datasetId,
+      dataset: { createdAt: before.createdAt, appStateVersion: 2, accountingTimezone: 'Asia/Shanghai' },
+      records: {
+        profile: { ...before.profile as object, name, weeklyTarget: 0 },
+        sessions: [], weights: [], foods: [], water: [], occurrences: [], weekGoals: [], customTemplates: [],
+        activeTemplateId: null, activeTemplateSince: null, weeklyGoal: 0,
+        bodyGoalGrams: null, targetKcal: null, targetProtein: null, goals: [],
+      }, contentRefs: [],
+    })),
+  });
+  const submit = page.getByRole('button', { name: '确认替换', exact: true });
+  const confirm = page.locator('.credit__box');
+  const restore = page.getByRole('button', { name: '恢复到替换前' });
+  const displayed = page.locator('.data__grid .data__num').first();
+  const unblock = () => page.evaluate(() =>
+    (window as unknown as { __restorePersistence: () => void }).__restorePersistence());
+
+  await upload('第一份');
+  await page.getByRole('button', { name: '替换', exact: true }).click();
+  await confirm.check();
+  await upload('第二份');
+  await expect(page.locator('.upload__box')).toContainText('第二份.json');
+  await expect(page.locator('.preview')).toBeVisible();
+  await page.getByRole('button', { name: '替换', exact: true }).click();
+  await expect(submit).toBeDisabled();
+  await confirm.check();
+
+  await blockAppWrites(page);
+  await submit.click();
+  await expect(page.locator('.save-error')).toContainText('保存失败');
+  await expect(displayed).toHaveText(String(count));
+  await expect(page.locator('.toast', { hasText: '已替换' })).toHaveCount(0);
+  await expect(submit).toBeEnabled();
+  expect((await idbState(page))?.sessions).toEqual(before.sessions);
+
+  await unblock();
+  await submit.click();
+  await expect(restore).toBeVisible();
+  await expect.poll(async () => (await idbState(page))?.sessions).toEqual([]);
+  await page.reload();
+  await expect(displayed).toHaveText('0');
+  expect(await readState(page)).toMatchObject({
+    datasetId: before.datasetId, profile: { name: '第二份', weeklyTarget: 0 },
+    activeTemplateId: null, weeklyGoal: 0, bodyGoalGrams: null, targetKcal: null, targetProtein: null,
+  });
+
+  await blockAppWrites(page);
+  await restore.click();
+  await expect(page.locator('.save-error')).toContainText('保存失败');
+  await expect(displayed).toHaveText('0');
+  await expect(restore).toBeVisible();
+  await expect(page.locator('.toast', { hasText: '已恢复' })).toHaveCount(0);
+  await unblock();
+  await restore.click();
+  await expect.poll(async () => (await idbState(page))?.sessions).toEqual(before.sessions);
+  await page.reload();
+  await expect(displayed).toHaveText(String(count));
+  const after = (await readState(page))!;
+  for (const key of ['sessions', 'weights', 'foods', 'profile', 'reminders', 'water', 'goals', 'datasetId']) {
+    expect(after[key]).toEqual(before[key]);
+  }
 });

@@ -24,6 +24,7 @@ import { computeWeek, dayStatesForWeek } from '../domain/week';
 import { todayTraining } from '../domain/today';
 import { isPlaceholderDay } from '../domain/template';
 import { useToast } from '../composables/useToast';
+import { dayMacroSummary } from '../domain/food-macros';
 import { useLoadUnit } from '../composables/useLoadUnit';
 import {
   DEFAULT_WATER_GOAL_ML,
@@ -160,15 +161,9 @@ const weightChangeLabel = computed(() => {
   return formatWeightChange(weightDelta.value, series[0]!.date, series[series.length - 1]!.date);
 });
 
-const caloriesToday = computed(() => {
-  const foods = store.state.foods.filter((f) => f.date === today);
-  return {
-    kcal: foods.reduce((sum, f) => sum + f.kcal, 0),
-    protein: foods.reduce((sum, f) => sum + f.protein, 0),
-    // "几餐"按餐次去重，不能数食物条目（PM 评审 §3.2 P2）
-    slots: new Set(foods.map((f) => f.slot)).size,
-  };
-});
+const caloriesToday = computed(() =>
+  dayMacroSummary(store.state.foods.filter((f) => f.date === today)),
+);
 
 /**
  * 真正的空状态：训练、体重、饮食一条都没有。
@@ -353,18 +348,20 @@ function goFood(): void {
             <span class="tiny">热量</span>
             <span class="tiny">{{ kcalTarget ? `${kcalPct}%` : '—' }}</span>
           </div>
-          <div class="bar"><div class="bar__fill" :class="{ 'bar__fill--neutral': !kcalTarget }" :style="{ width: `${kcalPct}%` }" /></div>
+          <div class="bar"><div class="bar__fill" :class="{ 'bar__fill--neutral': !kcalTarget }" :style="{ '--fill-ratio': kcalPct / 100 }" /></div>
         </div>
         <div>
           <div class="row between nutrition__bar-head">
             <span class="tiny">蛋白质 {{ Math.round(caloriesToday.protein) }}g</span>
             <span class="tiny">{{ proteinTarget ? `${proteinPct}%` : '—' }}</span>
           </div>
-          <div class="bar"><div class="bar__fill" :class="proteinTarget ? 'bar__fill--clay' : 'bar__fill--neutral'" :style="{ width: `${proteinPct}%` }" /></div>
+          <div class="bar"><div class="bar__fill" :class="proteinTarget ? 'bar__fill--clay' : 'bar__fill--neutral'" :style="{ '--fill-ratio': proteinPct / 100 }" /></div>
         </div>
       </div>
       <p class="tiny nutrition__note">
-        {{ caloriesToday.slots === 0 ? '还没有记录今天的饮食，未记录不等于 0。' : `已记录 ${caloriesToday.slots} 餐，部分记录不代表全天。` }}
+        {{ caloriesToday.slots === 0 ? '尚无今日实录，未记录不等于 0。' : `已记录 ${caloriesToday.slots} 餐，部分记录不代表全天。` }}
+        <template v-if="caloriesToday.plans">{{ caloriesToday.plans }} 笔计划估算未计入。</template>
+        <template v-if="caloriesToday.uncertain">{{ caloriesToday.uncertain }} 笔待核对，未计入。</template>
       </p>
     </section>
 
@@ -405,7 +402,7 @@ function goFood(): void {
         <span class="tiny">{{ waterHint }}</span>
       </div>
       <div class="bar">
-        <div class="bar__fill bar__fill--water" :style="{ width: `${waterPct ?? 0}%` }" />
+        <div class="bar__fill bar__fill--water" :style="{ '--fill-ratio': (waterPct ?? 0) / 100 }" />
       </div>
       <div class="water__actions">
         <button v-for="ml in waterQuickAdd" :key="ml" class="btn btn--ghost btn--sm" @click="addWater(ml)">

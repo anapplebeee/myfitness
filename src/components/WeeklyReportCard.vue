@@ -103,7 +103,7 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
         <span class="tiny">周目标</span>
         <span class="tiny wr__goal-num">{{ goalPct }}%</span>
       </div>
-      <div class="bar"><div class="bar__fill" :style="{ width: `${goalPct}%` }" /></div>
+      <div class="bar"><div class="bar__fill" :style="{ '--fill-ratio': goalPct / 100 }" /></div>
     </div>
 
     <p v-if="bestName && report.bestLift" class="tiny wr__best">
@@ -123,8 +123,8 @@ const goalPct = computed(() => (report.value.goalRate === null ? null : Math.rou
 }
 
 .wr__nav {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   font-size: 16px;
 }
 

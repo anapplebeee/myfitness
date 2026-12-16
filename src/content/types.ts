@@ -33,17 +33,17 @@ export interface PlanExercise {
   supersetId?: string;
   /** 计划/参考重量（克）。用于计划卡展示与无历史时的预填，不是必须完成的处方。 */
   prescribedLoadGrams?: number | null;
-  /** 计时动作的参考时长（秒），例如平板上次 40 秒。 */
+  /** 计时动作的参考时长（秒）。 */
   prescribedDurationSeconds?: number | null;
-  /** 补充说明，如「一对 12.5 kg」「每只 10 kg」「自重」。 */
+  /** 补充说明，如单只或合计负荷。 */
   loadNote?: string;
-  /** 次数按每侧计，例如保加利亚分腿蹲 3×8/侧。 */
+  /** 次数按每侧计。 */
   perSide?: boolean;
   /** 意向重量（克）。须服从「同一重量连续两次打满再加」，不会自动跳档。 */
   nextTargetLoadGrams?: number | null;
   /** 计时动作的意向时长（秒）。 */
   nextTargetDurationSeconds?: number | null;
-  /** 下次目标说明，如「建议先 37.5」「下次先守 45」。 */
+  /** 下次目标说明，不自动改写当前重量。 */
   nextTargetNote?: string;
   /** 计划保留该动作，但开训时跳过，不在本场用替代动作补量。 */
   skip?: boolean;

@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
-import { goTab, readState, resetApp } from './helpers';
+import { goSeg, goTab, readState, resetApp } from './helpers';
 
 /**
  * AI 教练 E2E。
  *
  * 用真实的假模型服务端跑完整链路：
- * 配置 → 外发确认 → 提问 → 解析 → 校验 → 采纳。
+ * 配置 → 外发确认 → 提问 → 解析 → 校验 → 只读差异。
  * 不用 mock 函数，因为要验证的是 HTTP 契约与界面反馈。
  */
 
@@ -79,8 +79,50 @@ async function configure(page: import('@playwright/test').Page, model = 'ok'): P
   }
 }
 
+const TEST_WEEK = '2026-12-14';
+type TestPage = import('@playwright/test').Page;
+async function setFixture(page: TestPage, options: { week?: boolean; equipment?: 'gym' | 'minimal' } = {}): Promise<void> {
+  await page.evaluate(async ({ week, equipment, weekStart }) => {
+    const key = 'lianji.v2.state';
+    const state = JSON.parse(localStorage.getItem(key)!) as Record<string, unknown>;
+    state.profile = { ...(state.profile as Record<string, unknown>), equipment: equipment ?? 'gym', weeklyTarget: 5 };
+    state.weeklyGoal = 5;
+    state.demoMode = false;
+    state.activeTemplateId = null;
+    state.activeTemplateSince = null;
+    state.sessions = [];
+    state.weights = [];
+    state.foods = [];
+    state.occurrences = [];
+    state.weekGoals = [];
+    if (week) {
+      state.occurrences = [14, 16, 18, 20].map((day) => ({
+        id: 'fixture-occ-' + day, weekStart, scheduledDate: '2026-12-' + day, originalDate: '2026-12-' + day,
+        slotId: 'slot-' + day, planVersionId: 'fixture@v1', title: '训练', exerciseIds: ['bb-squat'],
+        disposition: 'scheduled',
+      }));
+      state.weekGoals = [{ id: 'fixture-goal', weekStart, originalPlannedCount: 4, minimumTarget: 4, adjustments: [] }];
+    }
+    localStorage.setItem(key, JSON.stringify(state));
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('lianji', 1);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('state', 'readwrite');
+        tx.objectStore('state').put(state, 'app');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }, { ...options, weekStart: TEST_WEEK });
+  await page.reload();
+  await expect(page.getByRole('button', { name: '配置模型' })).toBeVisible();
+}
+
 test.describe('AI 教练', () => {
   test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-16T02:00:00.000Z'));
     await resetApp(page);
     await goTab(page, '教练');
   });
@@ -144,7 +186,7 @@ test.describe('AI 教练', () => {
     expect(JSON.stringify(state)).not.toContain(TOKEN);
   });
 
-  test('提问后显示回答并可采纳', async ({ page }) => {
+  test('动作草稿仅供参考，不显示采纳或计划修改入口', async ({ page }) => {
     await configure(page);
     await page.locator('.ai__input').fill('这周深蹲要不要加重量？');
     await page.getByRole('button', { name: '问教练' }).click();
@@ -153,8 +195,9 @@ test.describe('AI 教练', () => {
     const ai = await page.locator('.ai').innerText();
     // 有草稿时不再显示原始 JSON，而是用人类可读的草稿区呈现
     expect(ai).toContain('建议草稿');
-    expect(ai).toContain('可采纳');
-    expect(ai).toContain('bb-squat');
+    expect(ai).toContain('通过基础校验 · 仅供参考');
+    expect(ai).toContain('杠铃深蹲');
+    await expect(page.getByRole('button', { name: /采纳|打开周目标手动调整/ })).toHaveCount(0);
     // 不应把原始 JSON 摊给用户
     expect(ai).not.toContain('{"summary"');
   });
@@ -168,14 +211,11 @@ test.describe('AI 教练', () => {
     const ai = await page.locator('.ai').innerText();
     expect(ai).toContain('已拒绝');
     expect(ai).toMatch(/999|超出/);
-    // 采纳按钮应禁用（无可采纳项）
-    const btn = page.getByRole('button', { name: /采纳建议|已采纳/ });
-    if (await btn.count()) {
-      await expect(btn).toBeDisabled();
-    }
+    await expect(page.getByRole('button', { name: /采纳|打开周目标手动调整/ })).toHaveCount(0);
   });
 
   test('无器械建议被拒（极简装备用户）', async ({ page }) => {
+    await setFixture(page, { equipment: 'minimal' });
     await configure(page, 'no-equip');
 
     await page.locator('.ai__input').fill('推荐腿部动作');
@@ -183,8 +223,9 @@ test.describe('AI 教练', () => {
     await page.waitForTimeout(2500);
 
     const ai = await page.locator('.ai').innerText();
-    // gym 装备下 leg-press 是允许的，所以这里主要验证链路可用
-    expect(ai).toMatch(/可采纳|已拒绝/);
+    expect(ai).toContain('已拒绝');
+    expect(ai).toContain('超出你当前的器械条件');
+    expect(ai).not.toContain('通过基础校验');
   });
 
   test('普通文字回答不产生草稿', async ({ page }) => {
@@ -221,25 +262,40 @@ test.describe('AI 教练', () => {
     expect(ai).toMatch(/Key 无效|检查 Key/);
   });
 
-  test('采纳后可关闭再打开，不会重复写入', async ({ page }) => {
-    await configure(page);
-    await page.locator('.ai__input').fill('加重量');
+  test('只有周目标也显示真实差异，点击只导航且重新加载后业务数据不变', async ({ page }) => {
+    await setFixture(page, { week: true });
+    const before = await readState(page);
+    await configure(page, 'weekly');
+    await page.locator('.ai__input').fill('把本周最低目标降到三次');
     await page.getByRole('button', { name: '问教练' }).click();
-    await page.waitForTimeout(2500);
-
-    const adopt = page.getByRole('button', { name: '采纳建议' });
-    if (await adopt.count()) {
-      await adopt.click();
-      await page.waitForTimeout(600);
-      // 采纳后按钮变为"已采纳"且禁用
-      const after = page.getByRole('button', { name: '已采纳' });
-      if (await after.count()) {
-        await expect(after).toBeDisabled();
-      }
+    const preview = page.getByTestId('coach-week-preview');
+    await expect(preview).toContainText('4 → 3 次');
+    await expect(preview).toContainText(TEST_WEEK);
+    await expect(preview).toContainText('保留 4 个安排');
+    await page.getByRole('button', { name: '打开周目标手动调整' }).click();
+    await expect(page.getByRole('button', { name: '调整最低目标' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: '调整最低目标' })).toBeVisible();
+    const after = await readState(page);
+    expect(after?.weeklyGoal).toBe(5);
+    for (const k of ['weekGoals', 'occurrences', 'sessions', 'activeTemplateId']) {
+      expect(after?.[k]).toEqual(before?.[k]);
     }
   });
+
+  test('草稿生成后更改计划偏好，回教练页立即标注过时', async ({ page }) => {
+    await setFixture(page, { week: true });
+    await configure(page, 'weekly');
+    await page.locator('.ai__input').fill('把本周最低目标降到三次');
+    await page.getByRole('button', { name: '问教练' }).click();
+    await expect(page.getByTestId('coach-week-preview')).toBeVisible();
+    await goTab(page, '我的');
+    await goSeg(page, '设置');
+    const goal = page.locator('input[type=number][min="1"][max="7"]').first();
+    await goal.fill('6');
+    await goal.press('Tab');
+    await goTab(page, '教练');
+    await expect(page.locator('.ai')).toContainText('建议已过时');
+    await expect(page.getByTestId('coach-week-preview')).toHaveCount(0);
+  });
 });
-
-
-
-

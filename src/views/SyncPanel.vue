@@ -9,7 +9,7 @@ import { computed, ref } from 'vue';
 import {
   backoffMs,
   INITIAL_SYNC_STATE,
-  detectConflict,
+  detectSnapshotConflict,
   httpTransport,
   pullSnapshot,
   pushSnapshot,
@@ -120,8 +120,9 @@ async function syncNow(allowReinitialize = false): Promise<void> {
     if (remote.snapshot) {
       remoteCleared.value = false;
       const remoteHash = await snapshotHash(remote.snapshot);
-      const verdict = detectConflict({ localHash, remoteHash, baseHash,
+      const verdict = await detectSnapshotConflict(snap, { localHash, remoteHash, baseHash,
         localDirty: baseHash === null || localHash !== baseHash });
+      if (store.generation.value !== sentGeneration) throw new Error('同步期间本地数据已变化，请重新同步');
       if (verdict.kind === 'fast_forward') {
         const err = store.applyExternalSnapshot(remote.snapshot);
         if (err) throw new Error(err);
@@ -149,7 +150,7 @@ async function syncNow(allowReinitialize = false): Promise<void> {
         return;
       }
       sync.value.remoteRevision = remote.revision ?? 0;
-      if (localHash === remoteHash) {
+      if (verdict.kind === 'none') {
         sync.value.lastSyncedHash = remoteHash;
         sync.value.serviceEndpoint = endpointKey;
         sync.value.ackedGeneration = sentGeneration;

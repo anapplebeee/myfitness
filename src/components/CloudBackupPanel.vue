@@ -33,6 +33,19 @@ const busy = ref(false);
 const preview = ref<BindPreview | null>(null);
 const hint = ref('');
 const showHelp = ref(false);
+let previewGeneration = 0;
+
+function requireUnchangedLocal(): BindPreview {
+  if (!preview.value || store.generation.value !== previewGeneration) {
+    preview.value = null;
+    throw new Error('本机记录已变化，请重新检查云端后再选择');
+  }
+  return preview.value;
+}
+
+async function requireLocalSave(): Promise<void> {
+  if (!(await store.flush())) throw new Error(store.saveError.value ?? '本机数据尚未保存');
+}
 
 const signedIn = computed(() => !!session.value);
 
@@ -79,10 +92,9 @@ function client() {
 }
 
 function localSnapshot(overrideDatasetId?: string | null) {
-  return snapshotFor({
-    ...store.state,
-    datasetId: overrideDatasetId || store.datasetId(),
-  });
+  // 固定发送内容，避免用户在哈希计算或网络等待期间改动响应式档案。
+  const snapshot = snapshotFor({ ...store.state, datasetId: overrideDatasetId || store.datasetId() });
+  return JSON.parse(JSON.stringify(snapshot)) as typeof snapshot;
 }
 
 async function run(task: () => Promise<void>): Promise<void> {
@@ -117,22 +129,27 @@ function verify(): void {
 
 function refreshPreview(): void {
   void run(async () => {
-    await store.flush();
+    preview.value = null;
+    await requireLocalSave();
     const checkpoint = loadCloudCheckpoint();
     const snap = localSnapshot(checkpoint.remoteDatasetId);
+    previewGeneration = store.generation.value;
     const hash = await snapshotHash(snap);
     const localDirty = !checkpoint.lastSyncedHash || hash !== checkpoint.lastSyncedHash;
     preview.value = await previewBinding(client(), snap, localDirty, checkpoint);
+    requireUnchangedLocal();
   });
 }
 
 function uploadLocal(): void {
   void run(async () => {
-    await store.flush();
+    await requireLocalSave();
+    requireUnchangedLocal();
     const checkpoint = loadCloudCheckpoint();
     const isConflictReplace = preview.value?.kind === 'conflict' && !!preview.value.remote.etag;
     const snap = localSnapshot(isConflictReplace ? null : checkpoint.remoteDatasetId);
     const hash = await snapshotHash(snap);
+    requireUnchangedLocal();
     const reuseKey = checkpoint.inflightKey && checkpoint.inflightHash === hash;
     const key = reuseKey ? checkpoint.inflightKey! : newIdempotencyKey();
     saveCloudCheckpoint({ ...checkpoint, inflightKey: key, inflightHash: hash });
@@ -146,7 +163,10 @@ function uploadLocal(): void {
     if (!result.ok) {
       hint.value = result.message ?? '上传失败';
       if (result.conflictRemote) {
+        preview.value = null;
+        previewGeneration = store.generation.value;
         preview.value = await previewBinding(client(), localSnapshot(result.checkpoint.remoteDatasetId), true, result.checkpoint);
+        requireUnchangedLocal();
       }
       push(hint.value, 'error');
       return;
@@ -158,24 +178,19 @@ function uploadLocal(): void {
 
 function keepRemote(): void {
   void run(async () => {
-    const view = preview.value?.remote ?? (await client().getDataset()).body;
+    const reviewed = requireUnchangedLocal().remote;
+    const view = (await client().getDataset()).body;
+    requireUnchangedLocal();
+    if (view.status !== 'active' || view.datasetId !== reviewed.datasetId ||
+        view.etag !== reviewed.etag || view.revision !== reviewed.revision ||
+        view.epoch !== reviewed.epoch || view.snapshotHash !== reviewed.snapshotHash) {
+      preview.value = null;
+      throw new Error('云端记录已变化，请重新检查后再选择');
+    }
     const remote = remoteSnapshotOf(view);
-    if (!remote) {
-      push('云端没有可应用的快照', 'error');
-      return;
-    }
-    const err = store.applyExternalSnapshot(remote);
-    if (err) {
-      push(err, 'error');
-      return;
-    }
-    try {
-      await store.flush();
-    } catch {
-      store.restoreBackup();
-      push('本机存储写入失败，已自动回退到应用前的数据', 'error');
-      return;
-    }
+    if (!remote) throw new Error('云端没有可应用的快照');
+    const result = await store.commitTransfer(() => store.applyExternalSnapshot(remote));
+    if (!result.ok) throw new Error(result.error);
     saveCloudCheckpoint({
       ...loadCloudCheckpoint(),
       lastSyncedHash: view.snapshotHash ?? null,

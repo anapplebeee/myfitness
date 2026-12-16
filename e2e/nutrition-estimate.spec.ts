@@ -52,7 +52,7 @@ async function seedProfile(page: import('@playwright/test').Page): Promise<void>
 }
 
 test.describe('营养目标估算', () => {
-  test('点一下按钮就能算出目标并写入 state', async ({ page }) => {
+  test('核对预览后才能写入，取消和目标变化使预览失效', async ({ page }) => {
     await resetApp(page);
     await seedProfile(page);
     await page.reload();
@@ -65,6 +65,30 @@ test.describe('营养目标估算', () => {
     await expect(btn).toBeVisible();
     await btn.click();
 
+    const draft = page.getByTestId('nutrition-draft');
+    const adopt = page.getByRole('button', { name: '采纳估算' });
+    const scope = draft.getByRole('checkbox', { name: /我已成年/ });
+    await expect(adopt).toBeDisabled();
+    await expect(draft).toContainText('不适用');
+    await scope.check();
+    await expect(draft).toContainText('活动系数 1.55');
+    await expect(draft).toContainText('未设置 →');
+    expect((await readState(page))?.targetKcal).toBeNull();
+    await page.getByRole('button', { name: '取消估算' }).click();
+    await expect(draft).toHaveCount(0);
+    await btn.click();
+    await scope.check();
+    const target = page.locator('#nutrition-goals input[type="number"]').first();
+    await target.fill('1800');
+    await target.blur();
+    await expect(draft).toHaveCount(0);
+    await expect.poll(async () => (await readState(page))?.targetKcal).toBe(1800);
+    await btn.click();
+    await scope.check();
+    await expect(draft).toContainText('1800 →');
+    await adopt.click();
+    await expect(draft).toHaveCount(0);
+
     // 关键断言：不能出现"活动系数无效"
     await expect(page.getByText(/活动系数无效/)).toHaveCount(0);
 
@@ -73,7 +97,7 @@ test.describe('营养目标估算', () => {
         const s = await readState(page);
         return s?.targetKcal ?? null;
       })
-      .not.toBeNull();
+      .not.toBe(1800);
 
     const state = await readState(page);
     const kcal = Number(state?.targetKcal);
@@ -81,6 +105,12 @@ test.describe('营养目标估算', () => {
     expect(kcal).toBeGreaterThan(1200);
     expect(kcal).toBeLessThan(5000);
     expect(Number(state?.targetProtein)).toBeGreaterThan(50);
+    await page.getByRole('button', { name: '用蛋白参考' }).click();
+    await scope.check();
+    await expect(draft).toContainText('热量目标不变');
+    await adopt.click();
+    await expect(draft).toHaveCount(0);
+    expect((await readState(page))?.targetKcal).toBe(kcal);
   });
 
   test('身体数据不全时明确说缺什么，而不是报一个看不懂的错', async ({ page }) => {

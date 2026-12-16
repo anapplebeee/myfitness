@@ -229,3 +229,46 @@ describe('MEDIUM · 信封形态与 schema 版本', () => {
     }
   });
 });
+
+describe('备份与本机偏好边界', () => {
+  it('自定不排课和显式空目标往返，不继承旧设备目标', () => {
+    const current = state({ bodyGoalGrams: 68000, targetKcal: 2400, targetProtein: 90 });
+    const source = state({ profile: { ...current.profile, weeklyTarget: 0 }, weeklyGoal: 0 });
+    const preview = previewOf(legalEnvelope(source), current);
+    expect(preview.ok).toBe(true);
+    expect(applyImport(preview, current, 'replace').state).toMatchObject({
+      weeklyGoal: 0, activeTemplateId: null, bodyGoalGrams: null, targetKcal: null, targetProtein: null,
+    });
+  });
+
+  it('合并饮水记录不替用户开启提醒；明确选择替换才采用备份的偏好', () => {
+    const reminders = {
+      workoutEnabled: false, workoutTime: '06:00', waterEnabled: false,
+      waterIntervalMin: 60, waterStart: '09:00', waterEnd: '18:00',
+    };
+    const current = state({ waterGoalMl: 1500, reminders });
+    const source = state({
+      waterGoalMl: 2400, reminders: { ...reminders, workoutEnabled: true },
+      water: [{ id: 'drink', date: '2026-12-16', ml: 200, createdAt: '2026-12-16T02:00:00Z' }],
+    });
+    const preview = previewOf(legalEnvelope(source), current);
+    expect(applyImport(preview, current, 'merge').state).toMatchObject({
+      waterGoalMl: 1500, reminders, water: source.water,
+    });
+    expect(applyImport(preview, current, 'replace').state).toMatchObject({
+      waterGoalMl: 2400, reminders: source.reminders, water: source.water,
+    });
+  });
+
+  it('饮水、组次和缺损记录进入可恢复的校验提示而非抛错', () => {
+    for (const records of [{ water: {} }, { goals: [null] }, { sessions: [null] },
+      { sessions: [{ exercises: [{}] }] }, { sessions: [{ exercises: [{ sets: [null] }] }] }]) {
+      const raw = JSON.stringify({ format: 'myfit-export', schemaVersion: 1, records });
+      expect(previewOf(raw, state())).toMatchObject({ ok: false, envelope: null });
+    }
+  });
+
+  it('按 UTF-8 字节而非字符数判断中文备份是否达到上限', () => {
+    expect(previewOf('饭'.repeat(6_000_000), state()).issues[0]?.code).toBe('too_large');
+  });
+});

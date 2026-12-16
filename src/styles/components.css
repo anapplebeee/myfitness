@@ -482,6 +482,7 @@ button.chip::after,
 .tap-head {
   cursor: pointer;
   min-width: 0;
+  min-height: 44px;
 }
 
 .tap-head:active {
@@ -604,7 +605,9 @@ button.chip::after,
   border-radius: 999px;
   /* 用 --ink 而不是 --surface-ink：后者在深色下与卡片同色，进度条会看不见 */
   background: var(--ink);
-  transition: width 0.6s var(--ease-out);
+  transform-origin: left center;
+  transform: scaleX(var(--fill-ratio, 0));
+  transition: transform 180ms var(--ease-out);
 }
 
 .bar__fill--neutral {
@@ -769,9 +772,16 @@ button.chip::after,
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  /* 去掉整屏模糊：弹层打开时下面整页都会被迫重采样一次 */
-  background: rgba(14, 17, 14, 0.5);
   padding: var(--sp-4);
+}
+
+/* 遮罩单独淡入，面板内容保持实色；虚元素不抢遮罩点击。 */
+.sheet::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(14, 17, 14, 0.5);
+  pointer-events: none;
 }
 
 @media (min-width: 720px) {
@@ -781,6 +791,7 @@ button.chip::after,
 }
 
 .sheet__panel {
+  position: relative;
   width: min(560px, 100%);
   max-height: min(88dvh, 780px);
   overflow: auto;
@@ -831,12 +842,6 @@ button.chip::after,
   font-size: var(--fs-label);
   font-weight: var(--fw-medium);
   box-shadow: var(--shadow-float);
-  animation: toast-in 0.3s var(--ease-spring);
-}
-
-@keyframes toast-in {
-  from { transform: translateY(10px) scale(0.96); opacity: 0; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
 /* ---------- misc ---------- */

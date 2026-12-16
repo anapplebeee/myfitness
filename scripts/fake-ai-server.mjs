@@ -141,6 +141,10 @@ const server = createServer(async (req, res) => {
     reply(res, 200, wrap(JSON.stringify(draftHuge)));
     return;
   }
+  if (model === 'weekly') {
+    reply(res, 200, wrap(JSON.stringify({ summary: '建议将本周最低目标改为三次', weeklyGoal: 3 })));
+    return;
+  }
   if (model === 'no-equip') {
     reply(res, 200, wrap(JSON.stringify(draftNoEquip)));
     return;

@@ -8,6 +8,7 @@ import {
   applyMinimumTargetChange,
   canDispose,
   canSetMinimumTarget,
+  computeHistoryStreak,
   computeWeek,
   dayStatesForWeek,
   foldStreak,
@@ -58,6 +59,32 @@ function workSet(id: string): SetRecord {
     completedAt: '2026-10-20T10:00:00.000Z',
   };
 }
+
+describe('历史达标投影', () => {
+  it('与逐周结算一致，保留无计划间隔、已删除关联、进行中周和筛选边界', () => {
+    const first = '2026-09-28';
+    const second = '2026-10-12';
+    const plan = [
+      occ('old', 0, 'scheduled', { weekStart: first, originalDate: first, scheduledDate: first }),
+      occ('second', 0, 'scheduled', { weekStart: second, originalDate: second, scheduledDate: second }),
+      occ('ongoing', 0),
+      occ('outside', 0, 'scheduled', { weekStart: '2026-10-26', originalDate: '2026-10-26', scheduledDate: '2026-10-26' }),
+    ];
+    const sessions = [
+      session('valid', second, { occurrenceId: 'second', credit: true }),
+      { ...session('deleted', first, { occurrenceId: 'old', credit: true }), deletedAt: '2026-10-05T01:00:00Z' },
+    ];
+    const starts = [first, second, WEEK];
+    const goalForWeek = (w: string) => initialWeekGoal(w, plan);
+    const expected = foldStreak(starts.map((weekStart) => computeWeek({
+      weekStart, goal: goalForWeek(weekStart), occurrences: plan, sessions, now: NOW_DURING,
+    })));
+    expect(expected).toBe(1);
+    expect(computeHistoryStreak({
+      throughWeek: WEEK, occurrences: plan, sessions, goalForWeek, now: NOW_DURING,
+    })).toBe(expected);
+  });
+});
 
 function warmupOnly(id: string): SetRecord {
   return { ...workSet(id), kind: 'warmup' };

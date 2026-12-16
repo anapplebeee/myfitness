@@ -2,6 +2,7 @@
 
 import type { FoodEntry, Slot } from './types';
 import { addDays } from './units';
+import { foodEvidence } from './food-evidence';
 
 export const FREQUENT_LOOKBACK_DAYS = 30;
 export const FREQUENT_LIMIT = 8;
@@ -26,10 +27,6 @@ export function cleanFoodLabel(label: string): string {
     .trim();
 }
 
-function isPlanPlaceholder(entry: FoodEntry): boolean {
-  return entry.source === 'plan';
-}
-
 function groupKey(entry: FoodEntry): string {
   if (entry.foodId) return `id:${entry.foodId}`;
   return `label:${cleanFoodLabel(entry.label)}`;
@@ -45,7 +42,7 @@ export function frequentFoods(
   const groups = new Map<string, FrequentFood>();
 
   const recent = entries.filter((e) => {
-    if (isPlanPlaceholder(e)) return false;
+    if (foodEvidence(e) !== 'recorded') return false;
     return e.date >= from && e.date <= options.asOf;
   });
 
@@ -88,14 +85,14 @@ export function frequentFoods(
 }
 
 export function copyableEntries(entries: FoodEntry[], date: string, slot?: Slot): FoodEntry[] {
-  return entries.filter((e) => e.date === date && !isPlanPlaceholder(e) && (slot ? e.slot === slot : true));
+  return entries.filter((e) => e.date === date && foodEvidence(e) === 'recorded' && (slot ? e.slot === slot : true));
 }
 
 /** 指定日期之前、最近一次有可复制记录（可限定餐次）的日期。 */
 export function previousLoggedDate(entries: FoodEntry[], beforeDate: string, slot?: Slot): string | null {
   let best: string | null = null;
   for (const entry of entries) {
-    if (isPlanPlaceholder(entry)) continue;
+    if (foodEvidence(entry) !== 'recorded') continue;
     if (entry.date >= beforeDate) continue;
     if (slot && entry.slot !== slot) continue;
     if (!best || entry.date > best) best = entry.date;
@@ -120,4 +117,18 @@ export function entriesToCopy(
   const list = copyableEntries(entries, sourceDate, slot);
   if (!list.length) return null;
   return { sourceDate, entries: list };
+}
+
+/** 一次按日期和过敏原筛选，供餐卡及弹层共享；历史日志本身不受影响。 */
+export function frequentFoodLists(entries: readonly FoodEntry[], asOf: string, allowedIds?: ReadonlySet<string>) {
+  const from = addDays(asOf, 1 - FREQUENT_LOOKBACK_DAYS);
+  const recent = entries.filter((entry) => entry.date >= from && entry.date <= asOf &&
+    (!allowedIds || (entry.foodId && allowedIds.has(entry.foodId))));
+  const all = frequentFoods(recent, { asOf });
+  const bySlot = new Map<Slot, FrequentFood[]>();
+  for (const slot of ['breakfast', 'lunch', 'dinner', 'snack'] as const) {
+    const picks = frequentFoods(recent.filter((entry) => entry.slot === slot), { asOf, limit: 4 });
+    bySlot.set(slot, picks.length ? picks : all.slice(0, 4));
+  }
+  return { all, bySlot };
 }

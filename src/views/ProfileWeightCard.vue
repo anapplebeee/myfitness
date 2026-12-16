@@ -114,7 +114,7 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
   text-align: right;
   text-decoration: underline;
   text-underline-offset: 3px;
-  min-height: 32px;
+  min-height: 44px;
 }
 .weight__dates {
   display: flex;

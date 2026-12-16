@@ -188,3 +188,39 @@ describe('AC-AI01 · 隐私边界', () => {
     expect(ctx.actual.sessionCount).toBe(0);
   });
 });
+
+describe('教练上下文的来源与数据边界', () => {
+  it('自由标题及动作名不外发，工作组 RPE 可查', () => {
+    const s = session('2026-10-24', [{ ...set(50000, 10), rpe: 10 }], { title: '不应外发的自由标题' });
+    const text = renderContext(buildAiContext(baseState({ sessions: [s] }), TODAY));
+    expect(text).not.toContain('不应外发的自由标题');
+    expect(text).toContain('50kg×10 · RPE 10');
+    s.exercises[0]!.exerciseId = '私人动作 ID';
+    expect(renderContext(buildAiContext(baseState({ sessions: [s] }), TODAY))).not.toContain('私人动作 ID');
+  });
+  it('内置模板不是未选择', () => {
+    const ctx = buildAiContext(baseState({ activeTemplateId: 'upper-lower-4' }), TODAY);
+    expect(ctx.planned.activeTemplate).toEqual({ known: true, value: '已选训练模板（4 个计划日）' });
+  });
+  it('排除按计划完成的估算，不把已记录数当全日摄入', () => {
+    const foods: FoodEntry[] = [
+      { id: 'estimate', source: 'plan', date: TODAY, slot: 'breakfast', label: '按计划', kcal: 480, protein: 30, createdAt: '' },
+      { id: 'actual', date: TODAY, slot: 'lunch', label: '已记录', kcal: 200, protein: 20, createdAt: '' },
+    ];
+    const ctx = buildAiContext(baseState({ foods }), TODAY);
+    expect(ctx.actual.todayNutrition).toEqual({ known: true, value: { kcal: 200, proteinG: 20, entries: 1 } });
+    expect(renderContext(ctx)).toContain('不代表完整摄入');
+    expect(renderContext(ctx)).toContain('已排除');
+    expect(renderContext(ctx)).not.toContain('480 kcal');
+  });
+  it('示例模式不会把体重、饮食或训练发送为实际记录', () => {
+    const ctx = buildAiContext(baseState({
+      demoMode: true, sessions: [session('2026-10-24', [set(50000, 10)])],
+      weights: [{ id: 'w', date: TODAY, grams: 73000 }],
+      foods: [{ id: 'f', date: TODAY, slot: 'breakfast', label: '示例', kcal: 480, protein: 30, createdAt: '' }],
+    }), TODAY);
+    expect(ctx.actual.sessionCount).toBe(0);
+    expect(ctx.actual.latestWeightKg.known).toBe(false);
+    expect(ctx.actual.todayNutrition.known).toBe(false);
+  });
+});

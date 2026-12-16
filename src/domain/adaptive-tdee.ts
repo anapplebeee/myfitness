@@ -1,23 +1,11 @@
 /**
- * 自适应 TDEE：用体重变化反推真实维持热量。
- *
- * 为什么重要：静态公式（Mifflin-St Jeor × 活动系数）的误差常在 ±300–500 kcal，
- * 而减脂失败最常见的原因就是"目标热量和真实消耗脱节"。
- * 我们有体重记录、也有每日摄入记录，完全可以反推：
- *
- *   能量守恒：摄入 − 消耗 = 体重变化 × 7700 kcal/kg
- *   ⇒ 消耗 ≈ 平均摄入 − (体重变化kg × 7700 ÷ 天数)
- *
- * 这是 MacroFactor 一类产品的核心，只是他们的模型更复杂（会做平滑、
- * 处理水分波动、区分lean mass）。这里做一个诚实的最小版本。
- *
- * 三条硬约束（不做就会给出危险数字）：
- * 1. 记录天数不够就不算——半份记录会让"平均摄入"严重偏低
- * 2. 体重变化太小（水分波动量级）就不算——会被噪声放大成巨大误差
- * 3. 结果落在生理不可能区间就不算——宁可不说，也不给一个能误导人的数
+ * 维持热量估算：平均摄入 − 体重变化 kg × 7700 ÷ 间隔天数。
+ * 这是以有限样本反推的估算，不是实测值。用户日志必须先经过完整度核对。
  */
 
-import type { AppState } from './types';
+import type { AppState, FoodEntry } from './types';
+import { nutritionOutOfScope } from './nutrition-draft';
+import { splitFoodDay } from './food-evidence';
 import { addDays } from './units';
 
 /** 1 kg 体重约对应 7700 kcal。 */
@@ -46,7 +34,7 @@ const MAX_PLAUSIBLE_KCAL = 6000;
 export interface AdaptiveTdeeInput {
   /** 体重记录（按日期升序） */
   weights: Array<{ date: string; grams: number }>;
-  /** 每日摄入 kcal，只放"有记录"的日期 */
+  /** 每日摄入 kcal，调用方仅传核对完整的日期（同一天一条汇总） */
   intakeByDate: Array<{ date: string; kcal: number }>;
   /** 统计窗口的最后一天（含） */
   endDate: string;
@@ -60,7 +48,11 @@ export type AdaptiveTdeeBlocked =
   | 'weight-flat'
   | 'rate-too-fast'
   | 'implausible'
-  | 'no-weight-data';
+  | 'no-weight-data'
+  | 'needs-review'
+  | 'records-changed'
+  | 'invalid-sample'
+  | 'out-of-scope';
 
 export interface AdaptiveTdeeResult {
   /** 估算的维持热量；不可信时为 null */
@@ -71,7 +63,7 @@ export interface AdaptiveTdeeResult {
   weeklyChangeKg: number;
   /** 平均每日摄入 */
   avgIntakeKcal: number;
-  /** 有摄入记录的天数 */
+  /** 核对前为可核对天数，核对后为实际用于估算的完整天数。 */
   loggedDays: number;
   /** 数据覆盖天数 */
   spanDays: number;
@@ -79,31 +71,44 @@ export interface AdaptiveTdeeResult {
   blocked: AdaptiveTdeeBlocked | null;
 }
 
-/**
- * 估算维持热量。
- *
- * 窗口取"最近 windowDays 天"：太短会被水分波动带偏，
- * 太长则跟不上体重与活动量的变化。
- */
+export function requiredLoggedDays(spanDays: number): number {
+  return Math.max(MIN_LOGGED_DAYS, Math.ceil(spanDays * MIN_COVERAGE));
+}
+
+function inWindow(date: string, from: string, end: string): boolean {
+  return date >= from && date <= end && addDays(date, 0) === date;
+}
+
+function windowWeights(input: Pick<AdaptiveTdeeInput, 'weights' | 'endDate' | 'windowDays'>) {
+  const from = addDays(input.endDate, 1 - (input.windowDays ?? 28));
+  return input.weights.filter((w) => inWindow(w.date, from, input.endDate))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** 纯计算入口只接收完整日汇总；应用状态须经下方的本次核对。 */
 export function estimateAdaptiveTdee(input: AdaptiveTdeeInput): AdaptiveTdeeResult {
-  const windowDays = input.windowDays ?? 28;
-  const from = addDays(input.endDate, -(windowDays - 1));
+  return calculateTdee(input, 'confirmed');
+}
 
-  const weights = input.weights
-    .filter((w) => w.date >= from && w.date <= input.endDate && w.grams > 0)
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-
-  const intake = input.intakeByDate.filter((d) => d.date >= from && d.date <= input.endDate);
+function calculateTdee(
+  input: AdaptiveTdeeInput,
+  readiness: 'confirmed' | 'needs-review' | 'records-changed' | 'out-of-scope',
+): AdaptiveTdeeResult {
+  const weights = windowWeights(input);
 
   const base: Omit<AdaptiveTdeeResult, 'blocked'> = {
     maintenanceKcal: null,
     weightDeltaKg: 0,
     weeklyChangeKg: 0,
     avgIntakeKcal: 0,
-    loggedDays: intake.length,
+    loggedDays: 0,
     spanDays: 0,
   };
 
+  if (readiness === 'records-changed' || readiness === 'out-of-scope') return { ...base, blocked: readiness };
+  if (weights.some((w, i) => !Number.isFinite(w.grams) || w.grams <= 0 || weights[i - 1]?.date === w.date)) {
+    return { ...base, blocked: 'invalid-sample' };
+  }
   if (weights.length < 2) {
     return { ...base, blocked: 'no-weight-data' };
   }
@@ -113,18 +118,15 @@ export function estimateAdaptiveTdee(input: AdaptiveTdeeInput): AdaptiveTdeeResu
   const spanDays = Math.max(1, daysBetween(first.date, last.date));
   const weightDeltaKg = (last.grams - first.grams) / 1000;
 
-  /*
-   * 摄入只能取"两次体重记录之间"的天数。
-   *
-   * 原实现按窗口取，再除以 intake.length，于是窗口边缘 10 天的记录
-   * 会被当成整段 27 天都这么吃 —— 后 17 天完全没记，照样给出一个
-   * 精确到 kcal 的结论。先把区间对齐到体重跨度，再要求覆盖率。
-   */
-  const intakeInSpan = intake.filter((d) => d.date >= first.date && d.date <= last.date);
-  const coverage = intakeInSpan.length / spanDays;
+  // [首次称重日, 末次称重日)：不把末次称重当日尚未结束的摄入算进去。
+  const intakeInSpan = input.intakeByDate.filter((d) => d.date >= first.date && d.date < last.date);
+  if (new Set(intakeInSpan.map((d) => d.date)).size !== intakeInSpan.length ||
+      intakeInSpan.some((d) => !inWindow(d.date, first.date, last.date) || !Number.isFinite(d.kcal) || d.kcal <= 0)) {
+    return { ...base, spanDays, blocked: 'invalid-sample' };
+  }
 
   const avgIntakeKcal =
-    intakeInSpan.length > 0
+    readiness === 'confirmed' && intakeInSpan.length > 0
       ? Math.round(intakeInSpan.reduce((s, d) => s + d.kcal, 0) / intakeInSpan.length)
       : 0;
 
@@ -140,29 +142,24 @@ export function estimateAdaptiveTdee(input: AdaptiveTdeeInput): AdaptiveTdeeResu
   if (spanDays < MIN_SPAN_DAYS) {
     return { ...filled, blocked: 'span-too-short' };
   }
-  if (intakeInSpan.length < MIN_LOGGED_DAYS || coverage < MIN_COVERAGE) {
+  if (intakeInSpan.length < requiredLoggedDays(spanDays)) {
     return { ...filled, blocked: 'too-few-logged-days' };
   }
-  /*
-   * 体重几乎没动时不估算。
-   *
-   * 理论上"没变"意味着摄入≈消耗，可以直接用平均摄入当 TDEE；
-   * 但 0.3 kg 以内的变化本身就在水分波动范围内，
-   * 用它做除数会得到巨大误差。宁可让用户继续记录。
-   */
   if (Math.abs(weightDeltaKg) < MIN_WEIGHT_DELTA_KG) {
     return { ...filled, blocked: 'weight-flat' };
   }
 
-  const weekly = filled.weeklyChangeKg;
+  const weekly = (weightDeltaKg / spanDays) * 7;
   if (Math.abs(weekly) > MAX_WEEKLY_CHANGE_KG) {
     return { ...filled, blocked: 'rate-too-fast' };
   }
 
+  // 在用户勾选前只给覆盖情况，不计算平均摄入或维持热量。
+  if (readiness === 'needs-review') return { ...filled, blocked: readiness };
   const dailyBalance = (weightDeltaKg * KCAL_PER_KG) / spanDays;
   const maintenanceKcal = Math.round(avgIntakeKcal - dailyBalance);
 
-  if (maintenanceKcal < MIN_PLAUSIBLE_KCAL || maintenanceKcal > MAX_PLAUSIBLE_KCAL) {
+  if (!Number.isFinite(maintenanceKcal) || maintenanceKcal < MIN_PLAUSIBLE_KCAL || maintenanceKcal > MAX_PLAUSIBLE_KCAL) {
     return { ...filled, blocked: 'implausible' };
   }
 
@@ -172,12 +169,20 @@ export function estimateAdaptiveTdee(input: AdaptiveTdeeInput): AdaptiveTdeeResu
 /** 把结果翻成一句人话，供界面直接显示。 */
 export function adaptiveTdeeHint(r: AdaptiveTdeeResult): string {
   switch (r.blocked) {
+    case 'out-of-scope':
+      return '当前资料或目标不在估算适用范围内，可继续手工记录';
+    case 'records-changed':
+      return '记录或目标已变化，请重新核对';
+    case 'needs-review':
+      return `可核对 ${r.loggedDays} 天饮食，确认完整后再估算维持热量`;
+    case 'invalid-sample':
+      return '记录有重复或异常，请先核对日期和数值';
     case 'no-weight-data':
       return '还需要至少两次体重记录';
     case 'span-too-short':
       return `记录跨度 ${r.spanDays} 天，至少需要 ${MIN_SPAN_DAYS} 天`;
     case 'too-few-logged-days':
-      return `只有 ${r.loggedDays} 天记了饮食，至少需要 ${MIN_LOGGED_DAYS} 天`;
+      return `${r.loggedDays} 天记了饮食，估算需 ${requiredLoggedDays(r.spanDays)} 天完整记录（不少于 ${MIN_LOGGED_DAYS} 天且覆盖 ${MIN_COVERAGE * 100}%）`;
     case 'weight-flat':
       return '体重变化太小，暂时无法推算（继续记录即可）';
     case 'rate-too-fast':
@@ -185,7 +190,7 @@ export function adaptiveTdeeHint(r: AdaptiveTdeeResult): string {
     case 'implausible':
       return '按现有数据推算出的数值不合理，先检查记录是否完整';
     default:
-      return `近 ${r.spanDays} 天实测维持热量约 ${r.maintenanceKcal} kcal`;
+      return `按 ${r.spanDays} 天中已核对的 ${r.loggedDays} 天估算，维持热量约 ${r.maintenanceKcal} kcal`;
   }
 }
 
@@ -199,30 +204,81 @@ function daysBetween(from: string, to: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-/** 从应用状态里抽出输入：只取窗口内的体重与每日摄入。 */
-export function adaptiveTdeeFromState(
-  state: AppState,
-  endDate: string,
-  windowDays = 28,
-): AdaptiveTdeeResult {
-  const from = addDays(endDate, -(windowDays - 1));
-
-  const weights = state.weights
-    .filter((w) => w.date >= from && w.date <= endDate)
-    .map((w) => ({ date: w.date, grams: w.grams }));
-
-  // 同一天多条记录会重复计数，先按日期汇总
-  const perDate = new Map<string, number>();
-  for (const f of state.foods) {
-    if (f.date < from || f.date > endDate) continue;
-    perDate.set(f.date, (perDate.get(f.date) ?? 0) + f.kcal);
-  }
-  const intakeByDate = [...perDate.entries()].map(([date, kcal]) => ({ date, kcal }));
-
-  return estimateAdaptiveTdee({ weights, intakeByDate, endDate, windowDays });
+export interface TdeeReviewDay {
+  date: string;
+  status: 'recorded' | 'missing' | 'plan' | 'uncertain';
+  kcal: number | null;
+  slots: number;
 }
 
+export interface TdeeConfirmation {
+  /** 仅在本次界面核对和提交间比对；不保存、不发送。 */
+  revision: string;
+  completeDates: readonly string[];
+  inScope: boolean;
+}
 
+type ReviewState = Pick<AppState, 'datasetId' | 'foods' | 'weights' | 'targetKcal' | 'targetProtein' | 'tdeeAdoption' | 'bodyGoalGrams'> & {
+  profile: Pick<AppState['profile'], 'birthYear' | 'heightCm'>;
+};
+
+/** 只展示有依据的样本。含估算的混合日也整体排除，避免把剩下的几餐当全天。 */
+export function prepareTdeeReview(state: ReviewState, endDate: string, windowDays = 28) {
+  const weights = windowWeights({ weights: state.weights, endDate, windowDays });
+  const first = weights[0]?.date;
+  const last = weights.at(-1)?.date;
+  const days: TdeeReviewDay[] = [];
+  const foods = new Map<string, FoodEntry[]>();
+  if (first && last) {
+    for (const entry of state.foods) {
+      if (entry.date < first || entry.date >= last) continue;
+      const rows = foods.get(entry.date) ?? [];
+      rows.push(entry);
+      foods.set(entry.date, rows);
+    }
+    const span = daysBetween(first, last);
+    for (let i = 0; i < span; i++) {
+      const date = addDays(first, i);
+      const { recorded, plans, uncertain } = splitFoodDay(foods.get(date) ?? []);
+      const kcal = recorded.reduce((sum, entry) => sum + entry.kcal, 0);
+      const status = uncertain ? 'uncertain' : plans ? 'plan' : !recorded.length ? 'missing'
+        : Number.isFinite(kcal) && kcal > 0 ? 'recorded' : 'uncertain';
+      days.push({ date, status, kcal: status === 'recorded' ? kcal : null, slots: new Set(recorded.map((e) => e.slot)).size });
+    }
+  }
+  // 不能只比较天数或合计：同 ID 等热量换餐、换数据集及目标变化都必须失效。
+  const { birthYear, heightCm } = state.profile ?? {};
+  const excluded = nutritionOutOfScope({ birthYear, heightCm }, weights.at(-1)?.grams, state.bodyGoalGrams, endDate);
+  const revision = JSON.stringify([
+    state.datasetId, endDate, windowDays, state.targetKcal, state.targetProtein, state.tdeeAdoption,
+    birthYear, heightCm, state.bodyGoalGrams, weights, [...foods.values()],
+  ]);
+  return { revision, weights, days, endDate, windowDays, excluded };
+}
+
+export function evaluateTdeeReview(
+  review: ReturnType<typeof prepareTdeeReview>,
+  confirmation?: TdeeConfirmation,
+): AdaptiveTdeeResult {
+  const selected = confirmation && new Set(confirmation.completeDates);
+  const intakeByDate = review.days.flatMap(({ date, kcal }) =>
+    kcal != null && (!selected || selected.has(date)) ? [{ date, kcal }] : [],
+  );
+  const input = { ...review, intakeByDate };
+  if (review.excluded) return calculateTdee(input, 'out-of-scope');
+  if (confirmation?.inScope !== true || !selected) return calculateTdee(input, 'needs-review');
+  const changed = confirmation.revision !== review.revision || selected.size !== intakeByDate.length;
+  return calculateTdee(input, changed ? 'records-changed' : 'confirmed');
+}
+
+export function adaptiveTdeeFromState(
+  state: ReviewState,
+  endDate: string,
+  windowDays = 28,
+  confirmation?: TdeeConfirmation,
+): AdaptiveTdeeResult {
+  return evaluateTdeeReview(prepareTdeeReview(state, endDate, windowDays), confirmation);
+}
 
 /**
  * 指数加权移动平均（EWMA）趋势体重：平滑单日水分/钠盐波动（对标 MacroFactor 趋势体重）。

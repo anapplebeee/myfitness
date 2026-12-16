@@ -15,7 +15,6 @@ import {
   type DayCell,
   type PlannedOccurrence,
   type WeekGoal,
-  type WeekResult,
 } from './week';
 
 export interface MonthCell extends DayCell {
@@ -54,8 +53,8 @@ export function monthRange(anchor: string): MonthRange {
 export interface MonthCellsInput {
   /** 该月任意一天 */
   anchor: string;
-  occurrences: PlannedOccurrence[];
-  sessions: Session[];
+  occurrences: readonly PlannedOccurrence[];
+  sessions: readonly Session[];
   goalForWeek: (weekStart: string) => WeekGoal | null;
   today: string;
   now?: Date;
@@ -64,28 +63,53 @@ export interface MonthCellsInput {
 export function monthCells(input: MonthCellsInput): MonthCell[] {
   const range = monthRange(input.anchor);
   const now = input.now ?? new Date();
-  const results = new Map<string, WeekResult>();
   const cells: MonthCell[] = [];
+  const weekDates = new Map<string, string[]>();
+  const dateWeek = new Map<string, string>();
+  for (let w = 0; w < range.rows; w++) {
+    const weekStart = addDays(range.from, w * 7);
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+    weekDates.set(weekStart, dates);
+    for (const date of dates) dateWeek.set(date, weekStart);
+  }
+  const occurrenceWeeks = new Map<string, PlannedOccurrence[]>();
+  for (const o of input.occurrences) {
+    const week = o.weekStart;
+    if (week < range.from || week > range.to) continue;
+    const slots = occurrenceWeeks.get(week);
+    if (slots) slots.push(o);
+    else occurrenceWeeks.set(week, [o]);
+  }
+  const daySessions = new Map<string, Session[]>();
+  const weekSessions = new Map<string, Session[]>();
+  for (const s of input.sessions) {
+    const date = s.businessDate;
+    const weekStart = dateWeek.get(date);
+    if (!weekStart) continue;
+    const day = daySessions.get(date);
+    if (day) day.push(s);
+    else daySessions.set(date, [s]);
+    const week = weekSessions.get(weekStart);
+    if (week) week.push(s);
+    else weekSessions.set(weekStart, [s]);
+  }
 
-  for (let i = 0; i < range.rows * 7; i += 1) {
-    const date = addDays(range.from, i);
-    const weekStart = weekStartOf(date);
-    let result = results.get(weekStart);
-    if (!result) {
-      result = computeWeek({
-        weekStart,
-        goal: input.goalForWeek(weekStart),
-        occurrences: input.occurrences,
-        sessions: input.sessions,
-        now,
-      });
-      results.set(weekStart, result);
-    }
-    cells.push({
-      ...dayState(date, input.occurrences, input.sessions, result, input.today),
-      inMonth: date.slice(0, 7) === range.month,
+  for (const [weekStart, dates] of weekDates) {
+    const weekOccurrences = occurrenceWeeks.get(weekStart) ?? [];
+    const result = computeWeek({
       weekStart,
+      goal: input.goalForWeek(weekStart),
+      occurrences: weekOccurrences,
+      sessions: weekSessions.get(weekStart) ?? [],
+      now,
     });
+    for (const date of dates) {
+      cells.push({
+        ...dayState(date, weekOccurrences, daySessions.get(date) ?? [], result, input.today),
+        inMonth: date.slice(0, 7) === range.month,
+        weekStart,
+      });
+    }
   }
   return cells;
 }
@@ -126,7 +150,7 @@ export function monthSummary(input: {
     sessionCount: valid.length,
     plannedCount: planned.length,
     doneDays: inMonth.filter((c) => c.primary === 'done').length,
-    missedDays: inMonth.filter((c) => c.primary === 'missed' || c.primary === 'partial').length,
+    missedDays: inMonth.filter((c) => c.missedCount > 0).length,
   };
 }
 

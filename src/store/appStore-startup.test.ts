@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAiContext } from '../domain/ai-context';
 import { buildSnapshot } from '../domain/snapshot';
-import { USER_CYCLE_PLAN_ID, USER_CYCLE_REFERENCE_SESSION_ID } from '../domain/user-cycle-plan';
+import { FIXTURE_PLAN_ID, FIXTURE_REFERENCE_SESSION_ID } from '../domain/fixtures/synthetic-cycle';
 import { seedState } from './seed';
 import { KEYS } from './storageKeys';
 
@@ -75,6 +75,24 @@ describe('真实 store 与持久化边界：启动不创建个人课表或参考
     expect(store.state.sessions.map((s) => s.id)).toEqual(['synthetic']);
   });
 
+  it.each([false, true])('无引导或示例标记的旧档保留已有训练与删除标记（已删除：%s）', async (deleted) => {
+    const state = existingState();
+    if (deleted) state.sessions[0]!.deletedAt = '2026-12-15T12:00:00Z';
+    data.set(KEYS.state, JSON.stringify({
+      ...state, onboarded: undefined, demoMode: undefined,
+    }));
+    const { store } = await import('./appStore');
+    await store.init();
+    expect(store.state.onboarded).toBe(true);
+    expect(store.state.demoMode).toBe(false);
+    store.completeOnboarding({ templateId: '', weeklyGoal: 0, keepDemoData: false });
+    expect(await store.flush()).toBe(true);
+    await store.init();
+    expect(store.state.sessions).toEqual(state.sessions);
+    expect(store.state.activeTemplateId).toBe('full-2');
+    expect(store.state.weeklyGoal).toBe(2);
+  });
+
   it('同模板重复启用不重写启用日；切回先前模板并重启后仍使用原安排', async () => {
     const { store } = await import('./appStore');
     await store.init();
@@ -110,7 +128,10 @@ describe('真实 store 与持久化边界：启动不创建个人课表或参考
       expect(store.state.sessions).toEqual(state.sessions);
       expect(store.state.activeTemplateId).toBe('full-2');
       expect(store.state.customTemplates).toEqual([]);
-      expect(buildAiContext(store.state, TODAY).actual.recentSessions.map((s) => s.title)).toEqual(['自建的第一场']);
+      const context = buildAiContext(store.state, TODAY);
+      expect(context.actual.sessionCount).toBe(1);
+      expect(context.actual.recentSessions.map((s) => s.businessDate)).toEqual([state.sessions[0]!.businessDate]);
+      expect(JSON.stringify(context)).not.toContain('自建的第一场');
     };
     check();
     store.updateProfile({ name: '编辑昵称' });
@@ -150,10 +171,10 @@ describe('真实 store 与持久化边界：启动不创建个人课表或参考
 
   it('已有同 ID 的自定义模板、修改过的同 ID 训练保持原样，不凭 ID 删除或升级', async () => {
     const state = existingState();
-    state.sessions[0]!.id = USER_CYCLE_REFERENCE_SESSION_ID;
-    state.activeTemplateId = USER_CYCLE_PLAN_ID;
+    state.sessions[0]!.id = FIXTURE_REFERENCE_SESSION_ID;
+    state.activeTemplateId = FIXTURE_PLAN_ID;
     state.customTemplates = [{
-      id: USER_CYCLE_PLAN_ID, version: 1, title: '自己改过的模板', subtitle: '', daysPerWeek: 0,
+      id: FIXTURE_PLAN_ID, version: 1, title: '自己改过的模板', subtitle: '', daysPerWeek: 0,
       level: 'beginner', equipment: 'gym', progression: '', days: [],
     }];
     data.set(KEYS.state, JSON.stringify(state));

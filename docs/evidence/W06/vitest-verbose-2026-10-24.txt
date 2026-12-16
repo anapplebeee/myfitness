@@ -1,5 +1,5 @@
 
- RUN  v3.0.5 C:/Users/hqm/backup_D_code_20261003/bk/code/myfitness
+ RUN  v3.0.5 <project>/myfitness
 
  ✓ src/domain/metrics.test.ts > AC-T10 · 有效完成判定 > 只有完成且至少一个工作组才算有效
  ✓ src/domain/metrics.test.ts > AC-T10 · 有效完成判定 > 只有热身组不算有效训练

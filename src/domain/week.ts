@@ -9,7 +9,7 @@
  */
 
 import type { Session } from './types';
-import { addDays, businessDate } from './units';
+import { addDays, businessDate, weekStartOf } from './units';
 import { isValidCompleted } from './metrics';
 
 export type Disposition = 'scheduled' | 'excused' | 'cancelled';
@@ -256,6 +256,45 @@ export function foldStreak(results: WeekResult[]): number {
   return streak;
 }
 
+/** 先分周，再沿用 computeWeek；不为每个历史周重扫所有记录。 */
+export function computeHistoryStreak(input: {
+  throughWeek: string;
+  occurrences: readonly PlannedOccurrence[];
+  sessions: readonly Session[];
+  goalForWeek: (weekStart: string) => WeekGoal | null;
+  now: Date;
+}): number {
+  const occurrencesByWeek = new Map<string, PlannedOccurrence[]>();
+  for (const o of input.occurrences) {
+    if (o.weekStart > input.throughWeek) continue;
+    const week = occurrencesByWeek.get(o.weekStart);
+    if (week) week.push(o);
+    else occurrencesByWeek.set(o.weekStart, [o]);
+  }
+  const starts = [...occurrencesByWeek.keys()].sort();
+  const first = starts[0];
+  if (!first) return 0;
+  const { to } = weekRange(input.throughWeek);
+  const sessionsByWeek = new Map<string, Session[]>();
+  for (const s of input.sessions) {
+    if (s.deletedAt) continue;
+    const date = s.businessDate;
+    if (date < first || date >= to) continue;
+    const weekStart = weekStartOf(date);
+    if (!occurrencesByWeek.has(weekStart)) continue;
+    const week = sessionsByWeek.get(weekStart);
+    if (week) week.push(s);
+    else sessionsByWeek.set(weekStart, [s]);
+  }
+  return foldStreak(starts.map((weekStart) => computeWeek({
+    weekStart,
+    goal: input.goalForWeek(weekStart),
+    occurrences: occurrencesByWeek.get(weekStart)!,
+    sessions: sessionsByWeek.get(weekStart) ?? [],
+    now: input.now,
+  })));
+}
+
 /** 连续达标只统计已结束周，输入按 weekStart 升序。 */
 export function streakOfEndedWeeks(results: WeekResult[]): number {
   const ended = results
@@ -372,6 +411,8 @@ export interface DayCell {
   excusedCount: number;
   movedCount: number;
   inProgress: boolean;
+  /** 过去日期仍未满足的计划项；没有计划的放弃/部分训练不算漏做。 */
+  missedCount: number;
   /** 一天完成一项漏一项时的"另有 N 项未完成"。 */
   missedNote: string | null;
 }
@@ -425,6 +466,7 @@ export function dayState(
     excusedCount: excused.length,
     movedCount,
     inProgress: live.length > 0,
+    missedCount,
     missedNote: primary === 'done' && missedCount > 0 ? `另有 ${missedCount} 项未完成` : null,
   };
 }

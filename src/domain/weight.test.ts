@@ -56,6 +56,14 @@ describe('增肌（目标高于当前）', () => {
 });
 
 describe('持平', () => {
+  it('从任一方向恰好达到目标都不反标；越过目标按实际距离判断', () => {
+    expect(weightTrendTone(-5, 75, 75)).toBe('good');
+    expect(weightTrendTone(5, 75, 75)).toBe('good');
+    expect(weightTrendTone(-6, 74, 75)).toBe('good');
+    expect(weightTrendTone(-10, 70, 75)).toBe('neutral');
+    expect(weightTrendTone(-11, 69, 75)).toBe('bad');
+  });
+
   it('变化很小时中性', () => {
     expect(weightTrendTone(0.02, 80, 72)).toBe('neutral');
   });

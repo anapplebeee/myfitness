@@ -43,12 +43,12 @@ function baseState(overrides: Partial<AppState> = {}): AppState {
 const SNAPSHOT_OPTS = { ruleVersion: 1, accountingTimezone: 'Asia/Shanghai' };
 
 describe('自定义食物进出备份与快照', () => {
-  it('空的 customFoods 不改变快照哈希', async () => {
+  it('缺省和空 customFoods 都明确编码为 []，快照哈希一致', async () => {
     const withoutField = buildSnapshot(baseState(), SNAPSHOT_OPTS);
     const withEmpty = buildSnapshot(baseState({ customFoods: [] }), SNAPSHOT_OPTS);
     expect(snapshotCanonical(withEmpty)).toBe(snapshotCanonical(withoutField));
     expect(await snapshotHash(withEmpty)).toBe(await snapshotHash(withoutField));
-    expect(withoutField.records.customFoods).toBeUndefined();
+    expect(withoutField.records.customFoods).toEqual([]);
   });
 
   it('有自定义食物时随快照与导出往返', () => {

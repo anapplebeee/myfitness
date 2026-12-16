@@ -96,6 +96,44 @@ describe('monthRange', () => {
 });
 
 describe('monthCells', () => {
+  it('漏做只统计过去未满足安排：无计划的放弃不算，有完成也有漏项时仍计当天', () => {
+    const date = '2026-10-07';
+    const week = '2026-10-05';
+    const occurrences = [occurrence('done', date, week), occurrence('missed', date, week)];
+    const sessions = [
+      { ...session('discarded', '2026-10-06'), status: 'discarded' as const },
+      session('completed', date, 'done'),
+    ];
+    const cells = monthCells({ anchor: date, occurrences, sessions, goalForWeek: goalsFor(occurrences), today: '2026-10-08' });
+    expect(cells.find((c) => c.date === '2026-10-06')).toMatchObject({ primary: 'partial', missedCount: 0 });
+    expect(cells.find((c) => c.date === date)).toMatchObject({ primary: 'done', missedCount: 1 });
+    expect(monthSummary({ month: '2026-10', cells, sessions, occurrences })).toMatchObject({ missedDays: 1 });
+    expect(monthSummary({ month: '2026-10', cells: cells.filter((c) => c.date === date), sessions, occurrences }).missedDays).toBe(1);
+    expect(monthSummary({ month: '2026-10', cells: cells.filter((c) => c.date !== date), sessions, occurrences }).missedDays).toBe(0);
+  });
+
+  it('大历史只索引一次，仍保留月边界的计划、当天场次和删除标记规则', () => {
+    let outOfRangeReads = 0;
+    const records = Array.from({ length: 600 }, (_, i) => {
+      const old = session('old-' + i, '2025-01-01');
+      Object.defineProperty(old, 'businessDate', { get: () => { outOfRangeReads++; return '2025-01-01'; } });
+      return old;
+    });
+    const edge = occurrence('edge', '2026-09-30', '2026-09-28');
+    const empty = occurrence('only-deleted', '2026-10-01', '2026-09-28');
+    const occurrences = [edge, empty];
+    const cells = monthCells({
+      anchor: '2026-10-15', occurrences, goalForWeek: goalsFor(occurrences), today: '2026-10-03',
+      sessions: [
+        ...records, session('done', '2026-09-30', 'edge'),
+        { ...session('deleted', '2026-10-01', 'only-deleted'), deletedAt: '2026-10-02T08:00:00Z' },
+      ],
+    });
+    expect(outOfRangeReads).toBe(records.length);
+    expect(cells.find((c) => c.date === '2026-09-30')).toMatchObject({ inMonth: false, primary: 'done' });
+    expect(cells.find((c) => c.date === '2026-10-01')).toMatchObject({ inMonth: true, primary: 'missed' });
+  });
+
   it('格子数为整周，且当月天数正确', () => {
     const cells = monthCells({
       anchor: '2026-10-15',

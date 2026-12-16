@@ -1,0 +1,70 @@
+import { activePlan, newCoachTemplate, scheduleSignature, type TrainingReply } from '../domain/coach-conversation';
+import type { TrainingConstraints } from '../domain/coach-constraints';
+import type { CoachBasis } from '../domain/coach-protocol';
+import { nutritionDraft, type NutritionChoice, type NutritionDraft } from '../domain/nutrition-draft';
+import { snapshotFor } from '../domain/sync';
+import { canonicalJson } from '../domain/transfer';
+import { businessDate } from '../domain/units';
+import { derived, store } from './appStore';
+import { loadState } from './repository';
+
+export type Basis = CoachBasis;
+export type NutritionPreview = Extract<NutritionDraft, { ok: true }> & { choice: NutritionChoice };
+type Result = { ok: false; error: string } | { ok: true; message: string };
+const failure = (error: string): Result => ({ ok: false, error });
+export const staleMessage = '资料、日期或其他记录已改变，请重新生成后核对。';
+
+export function liveBasis(): Basis {
+  return { dataset: store.state.datasetId, date: businessDate(), generation: store.generation.value };
+}
+
+export function current(basis: Basis): boolean {
+  return store.ready.value && !store.initError.value && !store.state.demoMode
+    && basis.dataset === store.state.datasetId && basis.date === businessDate()
+    && basis.generation === store.generation.value;
+}
+
+/** Only UI confirmation calls this path. Existing store owns the actual write and rollback. */
+async function confirmed(basis: Basis, change: () => string | null | void, message: string): Promise<Result> {
+  if (!current(basis)) return failure(staleMessage);
+  try {
+    if (!await store.flushPending()) return failure('本机尚有未保存的记录，请先检查存储空间。');
+    const disk = await loadState();
+    if (!current(basis) || !disk || disk.demoMode ||
+        canonicalJson(snapshotFor(disk)) !== canonicalJson(snapshotFor(store.state))) {
+      return failure('本机数据已变化，请刷新后重新生成。');
+    }
+    const result = await store.commitTransfer(() => current(basis) ? change() : staleMessage);
+    return result.ok ? { ok: true, message } : failure(result.error);
+  } catch { return failure('未能确认本机保存，请检查存储空间并重试。'); }
+}
+
+export function confirmPlan(basis: Basis, draft: TrainingReply, id: string, constraints: TrainingConstraints): Promise<Result> {
+  // Freeze the exact edit the user confirmed; do not read a mutable form after await.
+  const next = newCoachTemplate(draft, store.state.profile, id, constraints);
+  if (!next || !id.startsWith('tpl_ai_')) return Promise.resolve(failure('草稿不完整，请核对后重试。'));
+  return confirmed(basis, () => {
+    const signature = scheduleSignature(next);
+    const active = activePlan(store.state);
+    if (store.templateById(id) || (active && scheduleSignature(active) === signature) ||
+        store.state.customTemplates.some(t => scheduleSignature(t) === signature)) {
+      return '已有相同训练安排，请在训练页查看，或修改草稿再保存。';
+    }
+    return store.saveTemplate(next, { applyToPlan: false });
+  }, '已保存「' + next.title + '」，尚未启用。');
+}
+
+export function estimateTargets(choice: NutritionChoice) {
+  return nutritionDraft(store.state, derived.latestWeight.value, businessDate(), choice);
+}
+
+export function confirmTargets(basis: Basis, draft: NutritionPreview, accepted: boolean): Promise<Result> {
+  if (!accepted) return Promise.resolve(failure('请先核对适用范围。'));
+  const { choice, revision, kcal, protein } = draft;
+  return confirmed(basis, () => {
+    const next = estimateTargets(choice);
+    if (!next.ok || next.revision !== revision || next.kcal !== kcal || next.protein !== protein) return staleMessage;
+    if (kcal === store.state.targetKcal && protein === store.state.targetProtein) return '与当前目标相同，无需更新。';
+    store.setTargets(next.kcal, next.protein);
+  }, '已更新每日目标，饮食日记未改动。');
+}

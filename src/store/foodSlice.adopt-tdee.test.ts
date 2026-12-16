@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prepareTdeeReview } from '../domain/adaptive-tdee';
 import { addDays } from '../domain/units';
 import { foodSlice } from './foodSlice';
 import { state } from './runtime';
@@ -33,6 +34,11 @@ function fillTrustworthyData(): void {
   }));
 }
 
+function confirmAll() {
+  const { revision, days } = prepareTdeeReview(state, END);
+  return { revision, inScope: true, completeDates: days.map((d) => d.date) };
+}
+
 beforeEach(() => {
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   state.weights = [];
@@ -53,12 +59,34 @@ afterEach(() => {
 });
 
 describe('采纳自适应 TDEE 到本机目标', () => {
+  it('未核对或核对后样本变化时不能直接采纳', () => {
+    fillTrustworthyData();
+    expect(foodSlice.adoptAdaptiveTdee(END).ok).toBe(false);
+    const confirmed = confirmAll();
+    state.foods[3]!.kcal -= 10;
+    expect(foodSlice.adoptAdaptiveTdee(END, confirmed)).toEqual({ ok: false, error: '记录或目标已变化，请重新核对' });
+    expect(state.targetKcal).toBeNull();
+    expect(state.tdeeAdoption).toBeUndefined();
+  });
+
+  it('仅编辑蛋白时保留原热量目标的撤销，重复采纳不能覆盖原值', () => {
+    fillTrustworthyData();
+    state.targetKcal = 1800;
+    const confirmed = confirmAll();
+    expect(foodSlice.adoptAdaptiveTdee(END, confirmed).ok).toBe(true);
+    expect(foodSlice.adoptAdaptiveTdee(END, confirmed).ok).toBe(false);
+    foodSlice.setTargets(state.targetKcal, 130);
+    expect(foodSlice.undoAdoptedAdaptiveTdee().ok).toBe(true);
+    expect(state.targetKcal).toBe(1800);
+    expect(state.targetProtein).toBe(130);
+  });
+
   it('数据可信时只改当前热量目标，蛋白与日记不动，并可撤销', () => {
     fillTrustworthyData();
     const foodCount = state.foods.length;
     const firstFood = { ...state.foods[0]! };
 
-    const adopted = foodSlice.adoptAdaptiveTdee(END, '2026-10-28T12:00:00.000Z');
+    const adopted = foodSlice.adoptAdaptiveTdee(END, confirmAll(), '2026-10-28T12:00:00.000Z');
     expect(adopted.ok).toBe(true);
     expect(state.targetKcal).toBeGreaterThan(2400);
     expect(state.targetKcal).toBeLessThan(2700);
@@ -102,7 +130,7 @@ describe('采纳自适应 TDEE 到本机目标', () => {
   it('手改目标后清除采纳记录，不能再按旧采纳撤销', () => {
     fillTrustworthyData();
     state.targetKcal = 2300;
-    expect(foodSlice.adoptAdaptiveTdee(END, '2026-10-28T12:00:00.000Z').ok).toBe(true);
+    expect(foodSlice.adoptAdaptiveTdee(END, confirmAll(), '2026-10-28T12:00:00.000Z').ok).toBe(true);
     const adopted = state.targetKcal;
     foodSlice.setTargets(2100, state.targetProtein);
     expect(state.tdeeAdoption).toBeUndefined();

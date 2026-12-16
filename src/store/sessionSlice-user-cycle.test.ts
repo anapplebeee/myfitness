@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  USER_CYCLE_PLAN_ID,
-  buildUserCyclePlanTemplate,
-  buildUserCycleCReferenceSession,
-  userCyclePlanDay,
-} from '../domain/user-cycle-plan';
+  FIXTURE_PLAN_ID,
+  buildTestCyclePlanTemplate,
+  buildTestCycleCReferenceSession,
+  testCycleDay,
+} from '../domain/fixtures/synthetic-cycle';
 import { sessionSlice } from './sessionSlice';
 import { completionSummary } from '../domain/completion';
 import { plannedSetCount } from '../domain/metrics';
-import { state } from './runtime';
+import { cancelScheduledPersist, state } from './runtime';
 
 const original = {
   sessions: state.sessions,
@@ -21,11 +21,12 @@ beforeEach(() => {
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   state.sessions = [];
   state.occurrences = [];
-  state.customTemplates = [buildUserCyclePlanTemplate()];
-  state.activeTemplateId = USER_CYCLE_PLAN_ID;
+  state.customTemplates = [buildTestCyclePlanTemplate()];
+  state.activeTemplateId = FIXTURE_PLAN_ID;
 });
 
 afterEach(() => {
+  cancelScheduledPersist();
   state.sessions = [...original.sessions];
   state.customTemplates = [...original.customTemplates];
   state.activeTemplateId = original.activeTemplateId;
@@ -35,30 +36,30 @@ afterEach(() => {
 
 describe('从力量循环课表开训', () => {
   it('空训练日或占位日不能开一场空课', () => {
-    const tpl = buildUserCyclePlanTemplate();
+    const tpl = buildTestCyclePlanTemplate();
     tpl.days.push({ id: 'empty-day', title: '占位', slot: 0, placeholder: true, exercises: [] });
     state.customTemplates = [tpl];
     expect(sessionSlice.startSessionFromDay('empty-day')).toBeNull();
   });
 
-  it('A 下肢按计划预填重量，平板支撑预填 40 秒', () => {
-    const day = userCyclePlanDay('a')!;
+  it('无历史记录时预填合成参考值和时长', () => {
+    const day = testCycleDay('a')!;
     const session = sessionSlice.startSessionFromDay(day.id);
     expect(session).toBeTruthy();
     const goblet = session!.exercises.find((e) => e.exerciseId === 'goblet-squat')!;
     const work = goblet.sets.filter((s) => s.kind === 'work');
-    expect(work).toHaveLength(4);
-    expect(work.every((s) => s.status === 'planned' && s.loadGrams === 15000 && s.reps === 10)).toBe(true);
+    expect(work).toHaveLength(3);
+    expect(work.every((s) => s.status === 'planned' && s.loadGrams === 9000 && s.reps === 8)).toBe(true);
     expect(session!.exercises[1]!.exerciseId).toBe('db-rdl');
     const plank = session!.exercises.find((e) => e.exerciseId === 'plank')!;
-    expect(plank.repMin).toBe(40);
-    expect(plank.repMax).toBe(40);
-    expect(plank.sets.filter((s) => s.kind === 'work').every((s) => s.durationSeconds === 40 && s.reps == null)).toBe(true);
+    expect(plank.repMin).toBe(25);
+    expect(plank.repMax).toBe(25);
+    expect(plank.sets.filter((s) => s.kind === 'work').every((s) => s.durationSeconds === 25 && s.reps == null)).toBe(true);
   });
 
-  it('腿举按计划跳过，不生成热身，也不加替代动作', () => {
-    state.sessions = [buildUserCycleCReferenceSession()];
-    const day = userCyclePlanDay('c')!;
+  it('使用历史组预填并区分热身与预跳过', () => {
+    state.sessions = [buildTestCycleCReferenceSession()];
+    const day = testCycleDay('c')!;
     const session = sessionSlice.startSessionFromDay(day.id)!;
     expect(session.exercises.map((e) => e.exerciseId)).toEqual(day.exercises.map((e) => e.exerciseId));
     const press = session.exercises.find((e) => e.exerciseId === 'leg-press')!;
@@ -70,13 +71,13 @@ describe('从力量循环课表开训', () => {
     expect(plannedSetCount(session)).toBe(target);
     const deadlift = session.exercises.find((e) => e.exerciseId === 'ext-barbell-deadlift')!;
     const work = deadlift.sets.filter((s) => s.kind === 'work');
-    expect(work).toHaveLength(3);
-    expect(work.every((s) => s.loadGrams === 45000 && s.reps === 5)).toBe(true);
+    expect(work).toHaveLength(2);
+    expect(work.every((s) => s.loadGrams === 55000 && s.reps === 6)).toBe(true);
     expect(deadlift.sets.some((s) => s.kind === 'warmup')).toBe(true);
   });
 
   it('预跳过可恢复；随后手动跳过仍留在计划分母中', () => {
-    const session = sessionSlice.startSessionFromDay(userCyclePlanDay('c')!.id)!;
+    const session = sessionSlice.startSessionFromDay(testCycleDay('c')!.id)!;
     const press = session.exercises.find((e) => e.exerciseId === 'leg-press')!;
     const first = press.sets[0]!;
     const before = completionSummary(session).plannedWorkSets;

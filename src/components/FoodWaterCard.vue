@@ -6,7 +6,7 @@
 withDefaults(
   defineProps<{
     totalMl: number;
-    goalMl: number;
+    goalMl: number | null;
     pct: number | null;
     hint: string;
     amounts: readonly number[];
@@ -23,14 +23,16 @@ const emit = defineEmits<{ (e: 'add', ml: number): void }>();
     <div class="water-card__main">
       <div class="water-card__text">
         <p class="label">{{ isToday ? '今日饮水' : '当日饮水' }}</p>
-        <p class="h3">{{ totalMl }}<span class="tiny"> / {{ goalMl }} ml</span></p>
-        <p class="tiny">{{ hint }}</p>
+        <p class="h3">{{ totalMl || '—' }}<span class="tiny"> ml</span></p>
+        <p v-if="goalMl" class="tiny">参考目标 {{ goalMl }} ml</p>
+        <p class="tiny">{{ totalMl ? hint : '暂无记录' }}</p>
       </div>
       <div
+        v-if="totalMl && goalMl && pct !== null"
         class="ring ring--water"
         :style="{ '--pct': pct ?? 0 }"
         role="img"
-        :aria-label="`饮水 ${totalMl} 毫升，目标 ${goalMl} 毫升`"
+        :aria-label="`已记饮水 ${totalMl} 毫升，参考目标 ${goalMl} 毫升`"
       >
         <div class="ring__inner ring__inner--water">
           <svg
@@ -78,7 +80,7 @@ const emit = defineEmits<{ (e: 'add', ml: number): void }>();
     radial-gradient(closest-side, var(--card) 76%, transparent 77% 100%),
     conic-gradient(var(--sky) calc(var(--pct) * 1%), rgba(var(--ink-rgb), 0.08) 0);
 }
-.ring__inner--water { gap: 1px; }
+.ring__inner--water { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .water-drop { width: 20px; height: 20px; color: var(--sky); }
 .ring__num--water { font-size: 12px; line-height: 1; }
 .ring__num--water span { font-size: 11px; color: var(--text-3); }

@@ -37,7 +37,7 @@ export interface DraftExercise {
 export interface Draft {
   summary: string;
   exercises: DraftExercise[];
-  /** 模型可能建议修改周目标 */
+  /** 本周最低目标的建议值；仅做只读预览。 */
   weeklyGoal?: number | null;
 }
 
@@ -51,7 +51,6 @@ export interface DraftIssue {
     | 'sets_out_of_range'
     | 'no_equipment'
     | 'allergen'
-    | 'weekly_goal_out_of_range'
     | 'duplicate_exercise';
   message: string;
 }
@@ -61,10 +60,6 @@ export interface DraftValidation {
   accepted: DraftExercise[];
   /** 被拒的项与原因 */
   rejected: DraftIssue[];
-  /** 整体是否可以采纳 */
-  adoptable: boolean;
-  /** 采纳后会改变的事实摘要，供用户确认 */
-  effects: string[];
 }
 
 /** 数值上限按人体常见极限设定，超出即判为不可信。 */
@@ -79,7 +74,7 @@ export const LIMITS = {
 } as const;
 
 /** 用户装备能做什么。key 是 Exercise.equipment 的中文值。 */
-const EQUIPMENT_ALLOWED: Record<Profile['equipment'], string[]> = {
+export const EQUIPMENT_ALLOWED: Record<Profile['equipment'], string[]> = {
   // 商业健身房：几乎都能做
   gym: ['杠铃', '哑铃', '器械', '绳索', '自重', '壶铃', '弹力带', '其他'],
   // 家庭：有哑铃和自重
@@ -114,7 +109,6 @@ export function resolveExercise(token: string): { id: string; name: string; equi
 export function validateDraft(draft: Draft, profile: Profile): DraftValidation {
   const rejected: DraftIssue[] = [];
   const accepted: DraftExercise[] = [];
-  const effects: string[] = [];
   const seen = new Set<string>();
 
   const allowed = EQUIPMENT_ALLOWED[profile.equipment] ?? EQUIPMENT_ALLOWED.minimal;
@@ -188,36 +182,7 @@ export function validateDraft(draft: Draft, profile: Profile): DraftValidation {
     accepted.push({ ...item, exercise: resolved.id });
   });
 
-  // 周目标建议
-  if (draft.weeklyGoal !== null && draft.weeklyGoal !== undefined) {
-    const g = draft.weeklyGoal;
-    if (!Number.isInteger(g) || g < 1 || g > LIMITS.maxWeeklyGoal) {
-      rejected.push({
-        index: -1,
-        code: 'weekly_goal_out_of_range',
-        message: `建议的每周训练次数 ${g} 不合理（1–${LIMITS.maxWeeklyGoal}）`,
-      });
-    } else if (g !== profile.weeklyTarget) {
-      effects.push(`每周训练次数：${profile.weeklyTarget} → ${g}`);
-    }
-  }
-
-  for (const item of accepted) {
-    const name = lookupExercise(item.exercise)?.name ?? item.exercise;
-    const parts = [`${name}`];
-    if (item.sets !== null) parts.push(`${item.sets} 组`);
-    if (item.loadKg !== null) parts.push(`${item.loadKg}kg`);
-    if (item.reps !== null) parts.push(`×${item.reps}`);
-    effects.push(parts.join(' '));
-  }
-
-  return {
-    accepted,
-    rejected,
-    // 至少有一条可用，且不是全部被拒，才允许"采纳"
-    adoptable: accepted.length > 0,
-    effects,
-  };
+  return { accepted, rejected };
 }
 
 /**
@@ -300,9 +265,10 @@ export function parseDraft(content: string): Draft | null {
       const v = JSON.parse(s) as unknown;
       if (typeof v !== 'object' || v === null) return null;
       const o = v as Record<string, unknown>;
-      if (!Array.isArray(o.exercises)) return null;
+      const proposed = Array.isArray(o.exercises) ? o.exercises : null;
+      if (!proposed && (o.exercises !== undefined || typeof o.weeklyGoal !== 'number')) return null;
       const exercises: DraftExercise[] = [];
-      for (const raw of o.exercises) {
+      for (const raw of proposed ?? []) {
         if (typeof raw !== 'object' || raw === null) continue;
         const r = raw as Record<string, unknown>;
         const name = typeof r.exercise === 'string' ? r.exercise : typeof r.name === 'string' ? r.name : '';

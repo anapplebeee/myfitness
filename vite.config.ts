@@ -1,8 +1,43 @@
-import { defineConfig } from 'vitest/config';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { defineConfig, type Plugin } from 'vitest/config';
 import vue from '@vitejs/plugin-vue';
 
+/**
+ * 只读取本次 Rollup 产物：dist 会保留旧哈希文件，遍历目录会把已下线的版本一起打包。
+ * 包含懒加载视图的 JS 和 CSS；动作示意图按需缓存，不让 100 多张图片阻塞首次安装。
+ */
+function offlineShell(): Plugin {
+  return {
+    name: 'myfit-offline-shell',
+    apply: 'build',
+    enforce: 'post',
+    writeBundle({ dir }, bundle) {
+      if (!dir) this.error('缺少 PWA 构建目录');
+      // Vite 最后还会改写动态 import 的依赖；必须对实际落盘的字节计算摘要。
+      const files: Record<string, string> = {};
+      const integrity = (data: Uint8Array) =>
+        'sha256-' + createHash('sha256').update(data).digest('base64');
+      for (const file of Object.keys(bundle).sort()) {
+        if (file !== 'index.html' && !/^assets\/.*\.(js|css)$/.test(file)) continue;
+        files[file] = integrity(readFileSync(join(dir, file)));
+      }
+      if (!files['index.html']) this.error('缺少 PWA 外壳 index.html');
+      const icons = readdirSync('public/icons').filter((name) => name.endsWith('.png')).sort();
+      for (const file of ['manifest.webmanifest', ...icons.map((name) => 'icons/' + name)]) {
+        files[file] = integrity(readFileSync(join(dir, file)));
+      }
+      const worker = readFileSync('scripts/pwa-worker.js', 'utf8');
+      const manifest = JSON.stringify(files);
+      const version = createHash('sha256').update(worker).update(manifest).digest('hex').slice(0, 20);
+      writeFileSync(join(dir, 'sw.js'), `const VERSION = '${version}';\nconst PRECACHE = ${manifest};\n${worker}`);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), offlineShell()],
   build: {
     target: 'es2022',
     sourcemap: false,

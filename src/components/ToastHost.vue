@@ -56,12 +56,12 @@ function act(id: number, run: () => void): void {
 .toast-move,
 .toast-enter-active,
 .toast-leave-active {
-  transition: transform 0.24s var(--ease-smooth), opacity 0.24s var(--ease-smooth);
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
 }
 
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translateY(8px) scale(0.96);
+  transform: translateY(6px);
 }
 </style>

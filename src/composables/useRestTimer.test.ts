@@ -33,6 +33,14 @@ describe('休息计时器 (useRestTimer)', () => {
     expect(timer.endsAtMs()).toBeNull();
   });
 
+  it('整秒文案不变时，进度仍可在半秒处更新', () => {
+    const timer = useRestTimer();
+    timer.start(180);
+    vi.advanceTimersByTime(500);
+    expect(timer.remaining.value).toBe(180);
+    expect(timer.progress.value).toBeCloseTo(179.5 / 180 * 100);
+  });
+
   it('restore 忽略过期时间戳，有效时间戳正常续跑', () => {
     const timer = useRestTimer();
     timer.restore(Date.now() - 1000);

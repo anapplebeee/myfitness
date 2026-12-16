@@ -24,10 +24,7 @@ export interface Snapshot {
     sessions: Session[];
     weights: AppState['weights'];
     foods: AppState['foods'];
-    /**
-     * 饮水记录。旧快照没有这个字段，所以保持可选：
-     * 没有饮水数据时快照形状与旧版完全一致，不会凭空产生假冲突。
-     */
+    /** 旧快照可能缺字段。完整快照使用 [] 明确表示已清空。 */
     water?: AppState['water'];
     waterGoalMl?: number;
     /** 提醒设置。换机恢复时跟随快照；设备侧会按它重新排程。 */
@@ -35,13 +32,8 @@ export interface Snapshot {
     occurrences: AppState['occurrences'];
     weekGoals: AppState['weekGoals'];
     customTemplates: AppState['customTemplates'];
-    /**
-     * 用户自建食物。空或缺省时省略，避免改变已有快照哈希。
-     */
+    /** 旧快照可能缺字段。完整快照使用 [] 明确表示已清空。 */
     customFoods?: AppState['customFoods'];
-    /**
-     * 用户自建动作。空或缺省时省略，避免改变已有快照哈希。
-     */
     customExercises?: AppState['customExercises'];
     bodyGoalGrams: number | null;
     /*
@@ -52,7 +44,8 @@ export interface Snapshot {
     goals?: Goal[];
     targetKcal: number | null;
     targetProtein: number | null;
-    tdeeAdoption?: AppState['tdeeAdoption'];
+    /** null 是明确未采纳，旧快照缺字段仍保留本机值。 */
+    tdeeAdoption?: AppState['tdeeAdoption'] | null;
     weeklyGoal: number;
     activeTemplateId: string | null;
     activeTemplateSince: string | null;
@@ -68,7 +61,7 @@ function byId<T extends { id: string }>(list: T[]): T[] {
  * 物化快照。
  * - 保留 tombstone（deletedAt 非空），不用"移除"表达删除
  * - 不写入任何派生值（容量/PR/周完成数）
- * - 缺省字段补 null 还是省略：这里统一补 undefined→省略，null 保留
+ * - 可清空的记录明确写 [] / null；旧快照仍按原字节校验，不改写旧回执。
  */
 export function buildSnapshot(
   state: AppState,
@@ -91,20 +84,19 @@ export function buildSnapshot(
       })),
       weights: byId(state.weights),
       foods: byId(state.foods),
-      // 只有真的有饮水数据才写字段，避免旧数据哈希被改变
-      ...(state.water?.length ? { water: byId(state.water) } : {}),
+      water: byId(state.water ?? []),
       ...(state.waterGoalMl ? { waterGoalMl: state.waterGoalMl } : {}),
       ...(state.reminders ? { reminders: state.reminders } : {}),
       occurrences: byId(state.occurrences),
       weekGoals: byId(state.weekGoals),
       customTemplates: byId(state.customTemplates),
-      ...(state.customFoods?.length ? { customFoods: byId(state.customFoods) } : {}),
-      ...(state.customExercises?.length ? { customExercises: byId(state.customExercises) } : {}),
+      customFoods: byId(state.customFoods ?? []),
+      customExercises: byId(state.customExercises ?? []),
       bodyGoalGrams: state.bodyGoalGrams,
       goals: state.goals,
       targetKcal: state.targetKcal,
       targetProtein: state.targetProtein,
-      ...(state.tdeeAdoption ? { tdeeAdoption: state.tdeeAdoption } : {}),
+      tdeeAdoption: state.tdeeAdoption ?? null,
       weeklyGoal: state.weeklyGoal,
       activeTemplateId: state.activeTemplateId,
       activeTemplateSince: state.activeTemplateSince,

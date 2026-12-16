@@ -3,11 +3,13 @@ import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import FoodWaterCard from '../components/FoodWaterCard.vue';
 import { FOOD_GROUPS, nutritionFor, portionText, searchFoods, unitOf, type Food } from '../content/foods';
-import { entriesToCopy, frequentFoods } from '../domain/food-log';
+import { entriesToCopy, frequentFoodLists, type FrequentFood } from '../domain/food-log';
 import { dayMacroSummary, formatFoodEntryMacros, formatMacroGrams, macroPartialHint } from '../domain/food-macros';
 import { addDays, businessDate, shortDate } from '../domain/units';
 import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
-import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
+import { isActiveTdeeAdoption } from '../domain/adopt-tdee';
+import { nutritionNumber, portionGrams } from '../domain/nutrition-input';
+import { foodEvidence } from '../domain/food-evidence';
 import {
   DEFAULT_WATER_GOAL_ML,
   WATER_QUICK_ADD,
@@ -58,7 +60,8 @@ function goToday(): void {
 const showCalendar = ref(false);
 const calAnchor = ref(selectedDate.value);
 const calRange = computed(() => monthRange(calAnchor.value));
-const loggedDates = computed(() => new Set(store.state.foods.map((f) => f.date)));
+const loggedDates = computed(() => new Set(store.state.foods.filter((f) => foodEvidence(f) === 'recorded').map((f) => f.date)));
+const otherDates = computed(() => new Set(store.state.foods.filter((f) => foodEvidence(f) !== 'recorded').map((f) => f.date)));
 
 interface FoodCalCell {
   date: string;
@@ -123,9 +126,9 @@ const keyword = ref('');
 const group = ref<Food['group'] | 'all'>('all');
 const selected = ref<Food | null>(null);
 /** 按克录入的数值。 */
-const amount = ref(100);
+const amount = ref<number | string>(100);
 /** 按份数录入的数值（个/根/片…）。 */
-const count = ref(1);
+const count = ref<number | string>(1);
 const byCount = ref(true);
 const manualKcal = ref('');
 const manualProtein = ref('');
@@ -180,10 +183,10 @@ const macros = computed(() => dayMacroSummary(foodsOnDate.value));
  * 环形进度用冷色，和热量环的酸橙分开，避免两个环看起来是同一个指标。
  */
 const waterQuickAdd = WATER_QUICK_ADD;
-const waterGoal = computed(() => store.state.waterGoalMl ?? DEFAULT_WATER_GOAL_ML);
+const waterGoal = computed(() => isToday.value ? store.state.waterGoalMl ?? DEFAULT_WATER_GOAL_ML : null);
 const waterTotalMl = computed(() => waterTotal(store.state.water, selectedDate.value));
 const waterPct = computed(() => waterProgress(waterTotalMl.value, waterGoal.value));
-const waterHint = computed(() => waterText(waterTotalMl.value, waterGoal.value));
+const waterHint = computed(() => isToday.value ? waterText(waterTotalMl.value, waterGoal.value) : '仅显示当日记录');
 
 function addWater(ml: number): void {
   const entry = store.addWater(ml, selectedDate.value);
@@ -214,7 +217,7 @@ function slotPlan(slot: Slot): MealPlanItem | null {
 
 function completeByPlan(slot: Slot): void {
   const plan = slotPlan(slot);
-  if (!plan) return;
+  if (!plan || selectedDate.value !== businessDate() || slotEntries(slot).length) return;
   store.addFood({
     date: selectedDate.value,
     slot,
@@ -223,7 +226,7 @@ function completeByPlan(slot: Slot): void {
     protein: plan.protein,
     source: 'plan',
   });
-  push('已按计划完成', 'success');
+  push('已记计划估算，不计入实录', 'success');
 }
 
 /**
@@ -233,32 +236,15 @@ function completeByPlan(slot: Slot): void {
  * "目标"变成假数字（PM 评审 §4.3 数据诚实）。没设置就如实说没设置，
  * 不画进度环，也不编一个默认值。
  */
-const targetKcal = computed(() => store.state.targetKcal);
-const targetProtein = computed(() => store.state.targetProtein);
-const adaptive = computed(() => adaptiveTdeeFromState(store.state, businessDate(), 28));
-const canAdoptAdaptive = computed(() => canAdoptAdaptiveTdee(adaptive.value));
-const activeTdeeAdoption = computed(() =>
-  isActiveTdeeAdoption(store.state.tdeeAdoption, store.state.targetKcal),
-);
-
-function adoptAdaptiveTarget(): void {
-  const result = store.adoptAdaptiveTdee(businessDate());
-  if (!result.ok) {
-    push(result.error, 'error');
-    return;
-  }
-  push(`已将 ${store.state.targetKcal} kcal 设为当前热量目标，不过往日记`, 'success', {
-    label: '撤销',
-    onAction: () => {
-      const undone = store.undoAdoptedAdaptiveTdee();
-      if (undone.ok) push('已恢复之前的热量目标', 'success');
-      else push(undone.error, 'error');
-    },
-  });
-}
+// v2 没有目标版本，不把今天的尺子套回过去，也不能拿当前目标补过去的计划。
+const targetKcal = computed(() => isToday.value ? store.state.targetKcal : null);
+const targetProtein = computed(() => isToday.value ? store.state.targetProtein : null);
+const adaptive = computed(() => adaptiveTdeeFromState(store.state, businessDate()));
+const canReview = computed(() => adaptive.value.blocked === 'needs-review' &&
+  !isActiveTdeeAdoption(store.state.tdeeAdoption, store.state.targetKcal));
 
 const kcalPct = computed(() =>
-  targetKcal.value && targetKcal.value > 0
+  macros.value.entryCount && targetKcal.value && targetKcal.value > 0
     ? Math.min(100, Math.round((macros.value.kcal / targetKcal.value) * 100))
     : null,
 );
@@ -290,24 +276,16 @@ const excludedCount = computed(() => filterResult.value.excluded.length);
 /** 当前食物的计数单位（鸡蛋=个、面包=片…），没有可数单位时返回 null。 */
 const unit = computed(() => (selected.value ? unitOf(selected.value) : null));
 
-/** 输入框清空时 v-model.number 会给出空串，统一收敛成合法份数。 */
-const safeCount = computed(() => {
-  const v = Number(count.value);
-  return Number.isFinite(v) && v > 0 ? v : 1;
+// 不用 v-model.number：它会把 "2xx" 截成 2，也不能把空输入写成默认 1 份。
+const grams = computed(() => byCount.value && unit.value
+  ? portionGrams(count.value, unit.value.grams)
+  : portionGrams(amount.value));
+const preview = computed(() => {
+  if (!selected.value || !grams.value) return null;
+  const macros = nutritionFor(selected.value, grams.value);
+  return Object.values(macros).every((value) => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER)
+    ? macros : null;
 });
-
-const safeAmount = computed(() => {
-  const v = Number(amount.value);
-  return Number.isFinite(v) && v > 0 ? v : 100;
-});
-
-/** 最终计入的克数：按份数时由单位重量换算。 */
-const grams = computed(() => {
-  if (byCount.value && unit.value) return Math.max(1, Math.round(safeCount.value * unit.value.grams));
-  return Math.max(1, Math.round(safeAmount.value));
-});
-
-const preview = computed(() => (selected.value ? nutritionFor(selected.value, grams.value) : null));
 
 function openSheet(slot: Slot): void {
   sheet.value = { slot };
@@ -322,12 +300,12 @@ function openSheet(slot: Slot): void {
 }
 
 function addFromFood(): void {
-  if (!selected.value || !sheet.value || !preview.value) return;
+  if (!selected.value || !sheet.value || !preview.value || !grams.value) return;
   const food = selected.value;
   const u = unit.value;
   const label =
     byCount.value && u
-      ? `${food.name} ${trimNum(safeCount.value)}${u.label}（${grams.value}g）`
+      ? `${food.name} ${nutritionNumber(count.value)}${u.label}（${grams.value}g）`
       : `${food.name} ${grams.value}g`;
   store.addFood({
     date: selectedDate.value,
@@ -346,23 +324,24 @@ function addFromFood(): void {
 }
 
 function addManual(): void {
-  const kcal = Number.parseInt(manualKcal.value, 10);
-  const protein = Number.parseFloat(manualProtein.value);
-  // 碳水/脂肪是可选：空串表示"没填"，存 undefined 而不是 0
-  const carb = Number.parseFloat(manualCarb.value);
-  const fat = Number.parseFloat(manualFat.value);
-  if (!Number.isFinite(kcal) || kcal <= 0 || !sheet.value) {
-    push('请填写热量', 'error');
+  const kcal = nutritionNumber(manualKcal.value);
+  const protein = nutritionNumber(manualProtein.value);
+  const carb = manualCarb.value.trim() ? nutritionNumber(manualCarb.value) : undefined;
+  const fat = manualFat.value.trim() ? nutritionNumber(manualFat.value) : undefined;
+  if (!Number.isInteger(kcal) || kcal <= 0 || !sheet.value) {
+    push('请填写正整数热量', 'error');
+    return;
+  }
+  if (!Number.isFinite(protein) || Number.isNaN(carb) || Number.isNaN(fat)) {
+    push('请填写蛋白质，营养数值不能为负', 'error');
     return;
   }
   store.addFood({
     date: selectedDate.value,
     slot: sheet.value.slot,
     label: '手工记录',
-    kcal,
-    protein: Number.isFinite(protein) ? protein : 0,
-    carb: Number.isFinite(carb) && carb >= 0 ? carb : undefined,
-    fat: Number.isFinite(fat) && fat >= 0 ? fat : undefined,
+    source: 'manual',
+    kcal, protein, carb, fat,
   });
   manualKcal.value = '';
   manualProtein.value = '';
@@ -380,19 +359,14 @@ function selectFood(food: Food): void {
   byCount.value = unitOf(food) !== null;
 }
 
-/** 去掉 2.0 这类多余小数，让记录标签干净。 */
-function trimNum(value: number): string {
-  return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
-}
-
 function stepCount(delta: number): void {
   const step = unit.value?.step ?? 1;
-  const next = Math.round((safeCount.value + delta * step) * 10) / 10;
-  count.value = Math.max(step, next);
+  const current = nutritionNumber(count.value) || 0;
+  count.value = Math.max(step, Math.round((current + delta * step) * 100) / 100);
 }
 
 function stepGrams(delta: number): void {
-  amount.value = Math.max(10, Math.round(safeAmount.value + delta));
+  amount.value = Math.max(10, Math.round((nutritionNumber(amount.value) || 0) + delta));
 }
 
 function removeEntry(id: string): void {
@@ -409,23 +383,24 @@ function removeEntry(id: string): void {
   });
 }
 
-const frequent = computed(() =>
-  frequentFoods([...store.state.foods], { asOf: selectedDate.value }),
-);
-
-function frequentForSlot(slot: Slot) {
-  const slotFoods = store.state.foods.filter((f) => f.slot === slot);
-  const bySlot = frequentFoods(slotFoods, { asOf: selectedDate.value, limit: 4 });
-  return bySlot.length ? bySlot : frequent.value.slice(0, 4);
+const shortcuts = computed(() => {
+  const ids = restrictions.value.length
+    ? new Set(filterFoods(searchFoods(''), FOOD_ALLERGENS, restrictions.value).allowed.map((f) => f.id))
+    : undefined;
+  return frequentFoodLists(store.state.foods, selectedDate.value, ids);
+});
+const frequent = computed(() => shortcuts.value.all);
+function frequentForSlot(slot: Slot): FrequentFood[] {
+  return shortcuts.value.bySlot.get(slot) ?? [];
 }
 
-function addFrequent(item: ReturnType<typeof frequentFoods>[number]): void {
+function addFrequent(item: FrequentFood): void {
   if (!sheet.value) return;
   addFrequentToSlot(sheet.value.slot, item);
   sheet.value = null;
 }
 
-function addFrequentToSlot(slot: Slot, item: ReturnType<typeof frequentFoods>[number]): void {
+function addFrequentToSlot(slot: Slot, item: FrequentFood): void {
   const last = item.lastEntry;
   store.addFood({
     date: selectedDate.value,
@@ -485,11 +460,11 @@ function copyPreviousSlot(slot: Slot): void {
 function saveCustomFood(): void {
   const d = customDraft.value;
   const name = d.name.trim();
-  const kcal = Number.parseFloat(d.kcal);
-  const protein = Number.parseFloat(d.protein);
-  const carb = Number.parseFloat(d.carb);
-  const fat = Number.parseFloat(d.fat);
-  const portionGrams = Number.parseFloat(d.portionGrams);
+  const kcal = nutritionNumber(d.kcal);
+  const protein = nutritionNumber(d.protein);
+  const carb = nutritionNumber(d.carb);
+  const fat = nutritionNumber(d.fat);
+  const portionGrams = nutritionNumber(d.portionGrams);
   const portionLabel = d.portionLabel.trim() || '一份';
   if (!name) {
     push('请填写食物名称', 'error');
@@ -558,29 +533,22 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
     <section class="card card--ink nutrition">
       <div class="nutrition__top">
         <div>
-          <p class="label">{{ isToday ? '今日摄入' : '当日摄入' }}</p>
+          <p class="label">{{ isToday ? '今日实录' : '当日实录' }}</p>
           <p class="nutrition__kcal">
-            {{ macros.kcal }}<span v-if="targetKcal">/ {{ targetKcal }} kcal</span><span v-else> kcal</span>
+            {{ macros.entryCount ? macros.kcal : '—' }}<span v-if="targetKcal">/ {{ targetKcal }} kcal</span><span v-else> kcal</span>
           </p>
           <button
-            v-if="!targetKcal"
+            v-if="isToday && (!targetKcal || canReview)"
             type="button"
             class="nutrition__unset nutrition__unset--btn"
             @click="emit('navigate', { to: 'me', from: 'food', focus: { kind: 'nutrition' } })"
           >
-            去设置目标
+            {{ canReview ? '核对饮食并估算目标' : '去设置目标' }}
           </button>
-          <button
-            v-if="canAdoptAdaptive && !activeTdeeAdoption"
-            type="button"
-            class="btn btn--action btn--sm"
-            style="margin-top: 8px"
-            data-testid="tdee-adopt"
-            @click="adoptAdaptiveTarget"
-          >
-            采纳为热量目标（{{ adaptive.maintenanceKcal }} kcal）
-          </button>
-          <p v-else-if="!targetKcal" class="tiny" style="margin-top: 6px; color: rgba(var(--inv-rgb), 0.68)" data-testid="tdee-hint">
+          <p v-if="!isToday" class="tiny nutrition__note">未保存当日目标，仅显示记录</p>
+          <p v-if="macros.plans" class="tiny nutrition__note">{{ macros.plans }} 笔计划估算未计入</p>
+          <p v-if="macros.uncertain" class="tiny nutrition__note">{{ macros.uncertain }} 笔待核对，未计入</p>
+          <p v-if="isToday && !targetKcal && !canReview" class="tiny nutrition__note" data-testid="tdee-hint">
             {{ adaptiveTdeeHint(adaptive) }}
           </p>
         </div>
@@ -641,7 +609,8 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             </div>
           </div>
           <div class="meal__actions">
-            <span v-if="slotEntries(slot.id).length" class="chip chip--sm chip--success">✓ 已完成</span>
+            <span v-if="slotEntries(slot.id).some((f) => f.source === 'plan')" class="chip chip--sm">计划估算</span>
+            <span v-else-if="slotEntries(slot.id).length" class="chip chip--sm chip--success">已记录</span>
             <button v-else-if="slotPlan(slot.id)" class="btn btn--ghost btn--sm" @click="completeByPlan(slot.id)">
               按计划完成
             </button>
@@ -671,7 +640,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             <span class="recent__body">
               <span class="h3">{{ f.label }}</span>
               <span class="tiny">
-                {{ formatFoodEntryMacros(f) }}
+                {{ foodEvidence(f) === 'uncertain' ? '来源或数值待核对' : formatFoodEntryMacros(f) }}
               </span>
             </span>
             <button class="meal__del" aria-label="删除" @click="removeEntry(f.id)">✕</button>
@@ -682,7 +651,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
     </section>
 
     <p class="tiny me__note">
-      未记录的餐次按 0 展示，不代表实际为 0；部分记录不等于全天完整。
+      未记录不等于 0。按计划完成只记估算，同餐补记实录会替换估算。
     </p>
 
     <!-- 饮食月历：只负责选日期，不复制记录逻辑 -->
@@ -720,7 +689,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
                     'is-future': cell.future,
                   }"
                   :disabled="cell.future"
-                  :aria-label="`${cell.date}${cell.hasLog ? ' 有记录' : ' 无记录'}`"
+                  :aria-label="`${cell.date}${cell.hasLog ? ' 有记录' : otherDates.has(cell.date) ? ' 仅估算或待核对' : ' 无记录'}`"
                   @click="pickDate(cell)"
                 >
                   <span class="fcal__num">{{ Number(cell.date.slice(8)) }}</span>
@@ -730,7 +699,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             </div>
 
             <p class="tiny fcal__hint">
-              本月已记 {{ monthLoggedCount }} 天。有圆点的日子记过饮食，点一天就能补记。
+              本月已记 {{ monthLoggedCount }} 天。圆点仅表示有实录，不代表已记全。点一天可补记。
             </p>
             <button class="btn btn--ghost btn--block" @click="showCalendar = false">关闭</button>
           </div>
@@ -807,7 +776,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
               </button>
             </div>
             <p v-if="excludedCount > 0" class="add__notice">
-              已按你的过敏原设置隐藏 {{ excludedCount }} 项食物。
+              已按你的过敏原设置隐藏 {{ excludedCount }} 项食物。常吃也会排除未标注的食物。
             </p>
             <div class="add__list">
               <button v-for="f in results.slice(0, 40)" :key="f.id" class="add__item" @click="selectFood(f)">
@@ -828,7 +797,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
               新建自定义食物
             </button>
             <div class="divider" />
-            <p class="tiny">找不到？直接填总量</p>
+            <p class="tiny">手工记录 · 热量和蛋白必填</p>
             <!--
               四个字段放两行：一行塞四个 input 在 390px 下每个只有 60px，
               连"1200"都显示不全。
@@ -860,22 +829,23 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 
               <div v-if="byCount && unit" class="confirm__amount">
                 <button class="icon-btn" aria-label="减少" @click="stepCount(-1)">−</button>
-                <input v-model.number="count" class="input input--lg confirm__input" inputmode="decimal" />
+                <input v-model="count" aria-label="份数" class="input input--lg confirm__input" inputmode="decimal" />
                 <span class="small">{{ unit.label }}</span>
                 <button class="icon-btn" aria-label="增加" @click="stepCount(1)">+</button>
               </div>
               <div v-else class="confirm__amount">
                 <button class="icon-btn" aria-label="减少" @click="stepGrams(-10)">−</button>
-                <input v-model.number="amount" class="input input--lg confirm__input" inputmode="numeric" />
+                <input v-model="amount" aria-label="克数" class="input input--lg confirm__input" inputmode="numeric" />
                 <span class="small">g</span>
                 <button class="icon-btn" aria-label="增加" @click="stepGrams(10)">+</button>
               </div>
 
-              <p v-if="byCount && unit" class="tiny confirm__hint">
-                {{ trimNum(safeCount) }}{{ unit.label }} ≈ {{ grams }}g（1{{ unit.label }}约 {{ Math.round(unit.grams) }}g）
+              <p v-if="preview && byCount && unit" class="tiny confirm__hint">
+                {{ nutritionNumber(count) }}{{ unit.label }} ≈ {{ grams }}g（1{{ unit.label }}约 {{ Math.round(unit.grams) }}g）
               </p>
 
-              <div v-if="preview" class="grid-2 confirm__stats">
+              <p v-if="!preview" class="tiny confirm__hint" role="status">请填写有效份量，换算后至少 1 克。</p>
+              <div v-else class="grid-2 confirm__stats">
                 <div class="stat"><span class="stat__value">{{ preview.kcal }}</span><span class="stat__label">kcal</span></div>
                 <div class="stat"><span class="stat__value">{{ preview.protein }}<span class="stat__unit">g</span></span><span class="stat__label">蛋白</span></div>
                 <div class="stat"><span class="stat__value">{{ preview.carb }}<span class="stat__unit">g</span></span><span class="stat__label">碳水</span></div>
@@ -893,7 +863,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             </button>
             <div class="row gap-10" style="margin-top: 18px">
               <button class="btn btn--ghost btn--block" @click="selected = null">返回</button>
-              <button class="btn btn--action btn--block" @click="addFromFood">记录</button>
+              <button class="btn btn--action btn--block" :disabled="!preview" @click="addFromFood">记录</button>
             </div>
           </template>
         </div>
@@ -923,7 +893,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -936,8 +906,8 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 }
 
 .date-nav .icon-btn {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .date-nav .icon-btn:disabled {
@@ -957,6 +927,8 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   gap: 14px;
 }
 
+.nutrition__note { margin-top: 6px; color: rgba(var(--inv-rgb), 0.76); }
+.nutrition__top > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .nutrition__kcal {
   font-size: 40px;
   font-weight: 700;
@@ -964,14 +936,26 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   line-height: 1;
 }
 
+.nutrition .label,
+.nutrition .tiny,
 .nutrition__kcal span {
+  color: rgba(var(--inv-rgb), 0.76);
+}
+.nutrition__kcal span {
+  display: inline-block;
+  white-space: nowrap;
   font-size: 14px;
-  color: rgba(var(--inv-rgb), 0.5);
   font-weight: 500;
   letter-spacing: 0;
   margin-left: 4px;
 }
 
+@media (max-width: 360px) {
+  .nutrition__kcal span {
+    display: block;
+    margin: 5px 0 0;
+  }
+}
 .ring__inner {
   display: flex;
   flex-direction: column;
@@ -1288,7 +1272,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   padding: 0;
   text-decoration: underline;
   text-underline-offset: 3px;
-  min-height: 32px;
+  min-height: 44px;
 }
 .meal__frequent {
   display: flex;

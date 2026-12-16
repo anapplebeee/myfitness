@@ -17,7 +17,7 @@ export interface TdeeAdoption {
 export function canAdoptAdaptiveTdee(
   result: AdaptiveTdeeResult,
 ): result is AdaptiveTdeeResult & { maintenanceKcal: number; blocked: null } {
-  return result.blocked === null && typeof result.maintenanceKcal === 'number' && result.maintenanceKcal > 0;
+  return result.blocked === null && result.maintenanceKcal != null && Number.isFinite(result.maintenanceKcal) && result.maintenanceKcal > 0;
 }
 
 export type AdoptTdeeDecision =

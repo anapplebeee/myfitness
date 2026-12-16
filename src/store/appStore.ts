@@ -1,8 +1,7 @@
-import { computed, readonly, toRaw } from 'vue';
+import { computed, readonly } from 'vue';
 import type { AppState, Profile, ReminderSettings, WeightEntry } from '../domain/types';
 import { normalizeReminders } from '../domain/reminders';
 import { validateGoal, type Goal } from '../domain/goals';
-import { stateFingerprint } from '../domain/ai-adopt';
 import { loadState } from './repository';
 import { emptyState, seedState } from './seed';
 import { normalizeActivityFactor } from '../domain/nutrition-policy';
@@ -73,6 +72,12 @@ export const store = {
         restored.occurrences ??= [];
         restored.weekGoals ??= [];
         restored.goals ??= [];
+        // 早期存档可能没有引导标记；已有的真实记录（包括删除标记）不能走示例清空。
+        if (!restored.onboarded && restored.demoMode !== true && (
+          restored.sessions.length || restored.weights.length || restored.foods.length || restored.water?.length ||
+          restored.customTemplates.length || restored.customExercises.length || restored.customFoods.length ||
+          restored.goals.length || restored.occurrences.length || restored.weekGoals.length
+        )) restored.onboarded = true;
         const loadedActivity = restored.profile.activity;
         restored.profile.activity = normalizeActivityFactor(loadedActivity);
         Object.assign(state, restored);
@@ -109,7 +114,8 @@ export const store = {
     // 防止重复点击再次清掉首次引导后录入的真实记录。
     if (state.onboarded) return;
     const today = businessDate();
-    if (!input.keepDemoData) {
+    const hasDemo = state.demoMode === true;
+    if (!input.keepDemoData && hasDemo) {
       // 清空示例业务数据，但保留 datasetId 与内容包
       state.sessions = [];
       state.weights = [];
@@ -134,7 +140,7 @@ export const store = {
         birthYear: null,
         activity: null,
       };
-    } else if (state.demoMode && state.activeTemplateId !== input.templateId) {
+    } else if (input.keepDemoData && hasDemo && state.activeTemplateId !== input.templateId) {
       // 用户选择了另一种频率：不能把示例模板的预排和新模板叠加。
       // 只处理首次引导的示例日程，不动历史周及已关联场次的项目。
       const from = weekStartOf(today);
@@ -143,7 +149,7 @@ export const store = {
       state.weekGoals = state.weekGoals.filter((g) => g.weekStart < from);
     }
     // 示例数据标识跟着用户的选择走：顶栏会一直显示"示例数据"
-    state.demoMode = input.keepDemoData;
+    state.demoMode = hasDemo && input.keepDemoData;
     state.activeTemplateId = input.templateId || null;
     state.activeTemplateSince = today;
     state.weeklyGoal = input.weeklyGoal;
@@ -250,26 +256,6 @@ export const store = {
 
   newId(prefix: string): string {
     return nextId(prefix);
-  },
-
-  // ---------- AI 教练 ----------
-
-  /**
-   * 当前状态指纹，用于判断 AI 建议是否已过期。
-   *
-   * 由 domain/ai-adopt 定义"哪些字段算相关"，
-   * 商店只负责把当前状态交给它，不重复定义口径。
-   */
-  aiStateFingerprint(): string {
-    return stateFingerprint(toRaw(state) as AppState);
-  },
-
-  /** 采纳 AI 建议：只改周目标与训练目标，不直接写训练记录。 */
-  adoptAiWeeklyGoal(weeklyGoal: number): void {
-    if (!Number.isInteger(weeklyGoal) || weeklyGoal < 1 || weeklyGoal > 21) return;
-    state.weeklyGoal = weeklyGoal;
-    state.profile.weeklyTarget = weeklyGoal;
-    schedulePersist();
   },
 
   // ---------- 导出 / 导入 / 备份 ----------

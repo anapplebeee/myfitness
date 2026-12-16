@@ -14,7 +14,7 @@ import { formatPlates, solvePlates } from '../domain/plates';
 import { lastExerciseSets } from '../domain/metrics';
 import { evaluatePersonalRecord, formatPersonalRecordToast } from '../domain/personal-record';
 import { completionSummary, shouldDefaultCredit } from '../domain/completion';
-import { suggestNextLoad } from '../domain/next-load';
+import { exerciseLoadGuidance, guidanceHistory } from '../domain/load-guidance';
 import { sessionTargetHint } from '../domain/session-target';
 import { cueSummaryLine, formCuesOf, hasStructuredCues } from '../domain/exercise-cues';
 import { useRestTimer } from '../composables/useRestTimer';
@@ -180,22 +180,14 @@ const setCounts = computed(() => {
 /** 上次同动作的工作组（按顺序），逐组提示与建议都用它。 */
 const lastWorkSets = computed(() =>
   activeExercise.value
-    ? lastExerciseSets([...store.state.sessions], activeExercise.value.exerciseId, props.sessionId)
+    ? lastExerciseSets(guidanceHistory(store.state.sessions), activeExercise.value.exerciseId, props.sessionId)
     : [],
 );
 
 /** 下次重量建议；样本不足返回 null，只展示记录、不硬给结论。辅助配重不加重量。 */
 const loadSuggestion = computed(() => {
   const ex = activeExercise.value;
-  if (!ex) return null;
-  const def = lookupExercise(ex.exerciseId);
-  if (def?.load === 'assistance') return null;
-  return suggestNextLoad({
-    sets: lastWorkSets.value,
-    repMin: ex.repMin,
-    repMax: ex.repMax,
-    incrementGrams: ex.incrementGrams,
-  });
+  return ex ? exerciseLoadGuidance(ex, lastWorkSets.value) : null;
 });
 
 const planExercise = computed(() => {
@@ -739,8 +731,6 @@ function pickExercise(exerciseId: string): void {
   showPicker.value = false;
   push(swapping ? '已更新本场动作，仅影响本次' : '已加入本场，仅影响本次');
 }
-
-const progress = computed(() => completion.value.plannedWorkSets ? completion.value.ratio * 100 : 0);
 </script>
 
 <template>
@@ -764,7 +754,7 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
       </div>
     </header>
     <div v-if="completion.plannedWorkSets" class="bar live__progress" aria-hidden="true">
-      <div class="bar__fill" :style="{ width: `${progress}%` }" />
+      <div class="bar__fill" :style="{ '--fill-ratio': completion.ratio }" />
     </div>
 
     <!-- rest timer + 结束后的停留提示（抽到 LiveRestBar） -->
@@ -800,7 +790,14 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
         <button class="btn btn--ghost btn--sm live__swap" type="button" :disabled="saving" @click="openSwapPicker">换动作</button>
       </div>
 
-      <p class="live__target">{{ targetHint(activeExercise) }}</p>
+      <div class="live__brief">
+        <p class="live__target">{{ targetHint(activeExercise) }}</p>
+        <div v-if="activeDef?.mode === 'load_reps'" class="seg seg--mini" role="group" aria-label="重量单位">
+          <button v-for="value in (['kg', 'lb'] as const)" :key="value" class="seg__item"
+            :class="{ 'is-on': unit === value }" :aria-pressed="unit === value" :disabled="saving" @click="switchUnit(value)"
+          >{{ value }}</button>
+        </div>
+      </div>
       <p v-if="planExercise?.skip" class="small live__note" data-testid="plan-skip-note">
         按计划跳过{{ planExercise.skipNote ? `：${planExercise.skipNote}` : '' }}。不要用别的动作顶上训练量。
       </p>
@@ -810,18 +807,15 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
       <p v-if="pairHint" class="small live__note" data-testid="superset-hint">{{ pairHint }}</p>
 
       <div class="live__previous">
-        <div>
-          <p>{{ previousHint }}</p>
-          <p v-if="plateHint" class="small">
-            每边 {{ plateHint.perSide }}
-            <span v-if="!plateHint.exact" class="live__plates-warn"> · 实际 {{ formatLoad(plateHint.achieved, unit) }}</span>
-          </p>
-        </div>
-        <div v-if="activeDef?.mode === 'load_reps'" class="seg seg--mini" role="group" aria-label="重量单位">
-          <button v-for="value in (['kg', 'lb'] as const)" :key="value" class="seg__item"
-            :class="{ 'is-on': unit === value }" :aria-pressed="unit === value" :disabled="saving" @click="switchUnit(value)"
-          >{{ value }}</button>
-        </div>
+        <p>{{ previousHint }}</p>
+        <p v-if="plateHint">
+          每边 {{ plateHint.perSide }}
+          <span v-if="!plateHint.exact" class="live__plates-warn"> · 实际 {{ formatLoad(plateHint.achieved, unit) }}</span>
+        </p>
+      </div>
+      <div class="live__work-head">
+        <p>逐组记录</p>
+        <span v-if="setCounts.pending">高亮 · 当前待录组</span>
       </div>
 
       <LiveSetTable
@@ -889,13 +883,13 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
     </div>
 
     <!-- actions -->
-    <div class="live__actions">
+    <div class="live__actions" aria-label="本场训练操作">
       <button class="btn btn--ghost btn--lg live__more" aria-label="更多操作" :disabled="saving" @click="moreOpen = true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
         </svg>
       </button>
-      <button class="btn btn--primary btn--lg live__finish" :disabled="saving" @click="finish">结束训练</button>
+      <button class="btn btn--ghost btn--lg live__finish" :disabled="saving" @click="finish">结束训练</button>
     </div>
 
     <!-- 更多操作：放弃低频且危险，收进来别和逐组确认抢位置 -->
@@ -940,8 +934,8 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
 
     <!-- finish sheet -->
     <Transition name="sheet">
-      <div v-if="finishing" class="sheet" @click.self="finishing = false">
-        <div class="sheet__panel">
+      <div v-if="finishing" class="sheet" role="dialog" aria-modal="true" aria-label="本场总结" @click.self="finishing = false">
+        <div class="sheet__panel live__summary-sheet">
           <div class="sheet__head">
             <div>
               <p class="label">结束</p>
@@ -949,7 +943,7 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
             </div>
             <button class="icon-btn" @click="finishing = false" aria-label="关闭">✕</button>
           </div>
-          <div class="grid-2">
+          <div class="grid-2 live__summary-stats">
             <div class="stat"><span class="stat__value">{{ completion.completedWorkSets }}</span><span class="stat__label">工作组</span></div>
             <div class="stat"><span class="stat__value">{{ completion.completedWorkSets }}/{{ completion.plannedWorkSets }}</span><span class="stat__label">全场完成/计划</span></div>
           </div>
@@ -1050,7 +1044,7 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
             />
           </div>
 
-          <div class="row gap-10" style="margin-top: 18px">
+          <div class="live__summary-actions">
             <button class="btn btn--ghost btn--block" @click="finishing = false">继续练</button>
             <button class="btn btn--action btn--block" :disabled="saving" @click="confirmFinish">确认结束</button>
           </div>
@@ -1123,13 +1117,14 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
 .live {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   padding-top: var(--sp-3);
   max-width: 720px;
   margin: 0 auto;
 }
 .live__head,
 .live__name,
+.live__brief,
 .live__previous,
 .live__counts,
 .live__assist,
@@ -1141,16 +1136,16 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
 }
 .live__head .icon-btn, .live__name .btn { flex: none; }
 .live__title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.live__title .h2 { font-weight: var(--fw-bold); }
-.live__progress { height: 5px; margin-top: -2px; }
+.live__title .h2 { font-weight: var(--fw-bold); text-wrap: balance; word-break: keep-all; }
+.live__progress { height: 4px; }
 .live__progress .bar__fill { background: var(--success-ink); }
 .live__head-right { flex: none; display: grid; justify-items: end; gap: 2px; }
 .live__head-right strong { font-size: 20px; line-height: 1.1; }
 .live__save { padding: 2px 7px; font-size: var(--fs-micro); border-radius: 6px; }
 .live__empty { display: grid; gap: var(--sp-2); }
 .live__panel {
-  padding: var(--sp-4);
-  scroll-margin-top: 105px;
+  padding: var(--sp-3) var(--sp-4);
+  scroll-margin-top: 94px;
 }
 .live__position { font-size: var(--fs-caption); color: var(--text-2); }
 .live__name h2 {
@@ -1159,19 +1154,31 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
   margin-top: var(--sp-1);
   overflow-wrap: anywhere;
 }
-.live__target { color: var(--text-2); margin-top: 5px; font-size: var(--fs-body); line-height: 1.45; }
+.live__target { color: var(--text-2); font-size: var(--fs-label); line-height: 1.45; }
+.live__brief { min-height: 44px; gap: var(--sp-2); }
 .live__note { margin-top: var(--sp-1); }
 .live__previous {
-  padding-top: var(--sp-2);
-  margin-top: var(--sp-3);
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-label);
-  line-height: 1.55;
-  font-weight: var(--fw-medium);
+  flex-wrap: wrap;
+  padding: 5px 0;
+  gap: 2px var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: 1.45;
 }
+.live__work-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-block: 7px 2px;
+}
+.live__work-head p { font-size: var(--fs-h3); font-weight: var(--fw-bold); }
+.live__work-head span { color: var(--action-ink); font-size: var(--fs-caption); text-align: right; }
 .live__plates-warn, .live__warm-hint, .completion__warn { color: var(--clay); }
 .completion__warn { line-height: 1.55; }
-.seg--mini { padding: 2px; border-radius: var(--radius-sm); flex: none; }
+.seg--mini { padding: 0; border-radius: 10px; flex: none; }
 .seg--mini .seg__item {
   flex: none;
   padding: 0;
@@ -1180,7 +1187,7 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
   font-size: var(--fs-label);
   border-radius: 10px;
 }
-.live__counts { flex-wrap: wrap; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.live__counts { flex-wrap: wrap; gap: 2px 8px; padding-block: 4px; border-top: 1px solid var(--line); }
 .live__tools {
   margin-top: var(--sp-2);
   justify-content: flex-start;
@@ -1192,10 +1199,16 @@ const progress = computed(() => completion.value.plannedWorkSets ? completion.va
 .live__next { white-space: normal; overflow-wrap: anywhere; }
 .live__assist { padding-block: var(--sp-2); margin-top: var(--sp-2); }
 .live__assist strong { color: var(--text); }
-.live__actions { display: flex; gap: 10px; }
-.live__more { flex: none; width: 56px; padding: 0; }
-.live__actions .btn { min-height: 50px; border-radius: var(--radius-control); }
-.live__finish { flex: 1; }
+.live__actions { display: flex; gap: var(--sp-2); border-top: 1px solid var(--line); padding-block: var(--sp-2) max(var(--sp-2), var(--workflow-safe-bottom)); }
+.live__more { flex: none; width: 48px; padding: 0; }
+.live__actions .btn { min-height: 46px; border-radius: var(--radius-sm); }
+.live__actions .live__finish { flex: 1; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-weight: var(--fw-bold); }
+.live__summary-sheet { padding-bottom: max(var(--sp-3), var(--workflow-safe-bottom)); }
+.live__summary-stats { gap: var(--sp-2); }
+.live__summary-stats .stat { padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm); background: var(--paper-card); border: 1px solid var(--line); }
+.live__summary-actions { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.3fr); gap: var(--sp-2); margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--line); }
+.live__summary-actions .btn { padding-inline: var(--sp-2); }
+
 .picker__section { margin: 8px 0 4px; }
 @media (max-width: 359px) {
   .live__panel { padding: var(--sp-3); }

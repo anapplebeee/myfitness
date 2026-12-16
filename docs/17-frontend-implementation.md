@@ -156,7 +156,7 @@ views/    只读 store，通过 store 方法修改
 | 未录组 | `skipRemainingSets` 显式标记跳过，`pendingSetCount` 提示还剩几组 |
 | 补录 | `buildBackfill` 允许任意过去日期（不限制 7 天），拒绝未来日期 |
 | 自报完成 | `completionBasis='selfReported'`，计入次数与周目标，但不计容量与 PR（09:50） |
-| 进步反馈 | `suggestProgression` 达上限加配重、连续两次低于下限减 10%、否则保持 |
+| 进步反馈 | 教练与现场共用 `exerciseLoadGuidance`：只比较同重、完整的工作组；计入用力评分，无明确目标时不推测 |
 
 ### 6.3 S6 导入导出与备份
 

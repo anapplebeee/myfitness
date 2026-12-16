@@ -23,17 +23,33 @@ const SHARES: ReadonlyArray<{ slot: Slot; share: number }> = [
   { slot: 'snack', share: 0.1 },
 ];
 
+/** 对累计份额取整再做差，四餐合计等于一次取整的全日目标。 */
+function distribute(total: number, scale = 1): number[] {
+  let allocated = 0;
+  let percent = 0;
+  return SHARES.map(({ share }) => {
+    percent += Math.round(share * 100);
+    const next = Math.round(total * scale * percent / 100);
+    const part = (next - allocated) / scale;
+    allocated = next;
+    return part;
+  });
+}
+
 /** 没有热量目标就没有计划：不编一份假目标。 */
 export function buildMealPlan(
   targetKcal: number | null | undefined,
   targetProtein: number | null | undefined,
 ): MealPlanItem[] {
-  if (!targetKcal || targetKcal <= 0) return [];
-  return SHARES.map(({ slot, share }) => ({
+  if (!targetKcal || !Number.isFinite(targetKcal) || targetKcal <= 0) return [];
+  const kcal = distribute(targetKcal);
+  const grams = targetProtein && Number.isFinite(targetProtein) && targetProtein > 0 ? targetProtein : 0;
+  const protein = distribute(grams, Number.isInteger(grams) ? 1 : 10);
+  return SHARES.map(({ slot, share }, i) => ({
     slot,
     share,
-    kcal: Math.round(targetKcal * share),
-    protein: targetProtein && targetProtein > 0 ? Math.round(targetProtein * share) : 0,
+    kcal: kcal[i]!,
+    protein: protein[i]!,
   }));
 }
 

@@ -129,9 +129,11 @@ describe('补充 · buildBackfill', () => {
     const r = buildBackfill({ date: '2026-10-01', title: 't', exerciseIds: ['bb-squat'], selfReported: false }, '2026-10-20', idFactory);
     expect(new Date(r.session!.startedAt).getHours()).toBe(19);
   });
-  it('endedAt 晚于 startedAt 一小时', () => {
-    const r = buildBackfill({ date: '2026-10-01', title: 't', exerciseIds: ['bb-squat'], selfReported: false }, '2026-10-20', idFactory);
-    expect(new Date(r.session!.endedAt!).getTime() - new Date(r.session!.startedAt).getTime()).toBe(3600 * 1000);
+  it('补录未提供时长、结束时间和逐组记录时间，不凭空生成一小时训练', () => {
+    const r = buildBackfill({ date: '2026-10-01', title: 't', exerciseIds: ['bb-squat'], setsPerExercise: 1, selfReported: false }, '2026-10-20', idFactory);
+    expect(r.session!.status).toBe('completed');
+    expect(r.session!.endedAt).toBeNull();
+    expect(r.session!.exercises[0]!.sets[0]!.completedAt).toBeNull();
   });
   it('backfilledAt 使用传入 now', () => {
     const fixed = new Date('2026-05-05T05:05:05.000Z');
@@ -169,7 +171,7 @@ describe('补充 · changeSessionDate', () => {
   it('保留本地时分而不是 UTC 时刻', () => {
     // 用本地时刻构造：new Date(无 Z 后缀) 按本地时区解析
     const localStartedAt = new Date('2026-10-20T19:30:00').toISOString();
-    const s = session({ startedAt: localStartedAt });
+    const s = session({ startedAt: localStartedAt, endedAt: new Date('2026-10-20T20:30:00').toISOString() });
     const r = changeSessionDate(s, '2026-10-21', weekStartOf, '2026-10-25');
     const d = new Date(r.session!.startedAt);
     expect(d.getHours()).toBe(19);

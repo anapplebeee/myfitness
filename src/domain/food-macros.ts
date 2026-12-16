@@ -6,6 +6,7 @@
  * 用户会以为没记过的宏量真的是 0。Keep / 薄荷健康 / MyFitnessPal 都不会这样做。
  */
 import type { FoodEntry } from './types';
+import { splitFoodDay } from './food-evidence';
 
 export type MacroCompleteness = 'none' | 'partial' | 'complete';
 
@@ -23,6 +24,9 @@ export interface DayMacroSummary {
   carb: MacroTotal;
   fat: MacroTotal;
   entryCount: number;
+  slots: number;
+  plans: number;
+  uncertain: number;
 }
 
 function isRecorded(value: number | undefined): value is number {
@@ -46,8 +50,12 @@ export function macroTotal(values: Array<number | undefined>): MacroTotal {
   return { grams, completeness, recorded, missing };
 }
 
-export function dayMacroSummary(entries: FoodEntry[]): DayMacroSummary {
+export function dayMacroSummary(rows: readonly FoodEntry[]): DayMacroSummary {
+  const { recorded: entries, plans, uncertain } = splitFoodDay(rows);
   return {
+    slots: new Set(entries.map((f) => f.slot)).size,
+    plans,
+    uncertain,
     kcal: entries.reduce((sum, entry) => sum + entry.kcal, 0),
     protein: entries.reduce((sum, entry) => sum + entry.protein, 0),
     carb: macroTotal(entries.map((entry) => entry.carb)),

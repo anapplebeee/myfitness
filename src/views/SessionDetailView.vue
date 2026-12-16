@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName, MUSCLES, lookupExercise } from '../content/exercises';
 import { isInSuperset, supersetHint, supersetLetters } from '../domain/supersets';
-import { formatDuration, formatLoad, formatVolume, shortDate, weekdayLabel } from '../domain/units';
+import { businessDate, formatDuration, formatLoad, formatVolume, shortDate, weekdayLabel } from '../domain/units';
 import {
   completedWorkingSets,
   isValidCompleted,
@@ -89,7 +89,7 @@ const pending = computed(() => (session.value ? pendingSetCount(session.value) :
 const duration = computed(() => {
   const s = session.value;
   if (!s) return '—';
-  if (!s.endedAt) return '未结束';
+  if (!s.endedAt) return s.status === 'completed' ? '时长未记' : '未结束';
   return formatDuration((new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 1000);
 });
 const countsAsTraining = computed(() => (session.value ? isValidCompleted(session.value) : false));
@@ -146,12 +146,15 @@ function openDateSheet(): void {
 }
 
 function saveDate(): void {
+  const hadOccurrence = Boolean(session.value?.occurrenceId);
   const error = store.amendSessionDate(props.sessionId, nextDate.value);
   if (error) {
     push(error, 'error');
     return;
   }
-  push('日期已更正，相关周已重算', 'success');
+  push(hadOccurrence && !session.value?.occurrenceId
+    ? '日期已更正，已解除原周计划关联，可重新选择新周项目'
+    : '日期已更正，相关周已重算', 'success');
   dateSheet.value = false;
 }
 
@@ -378,7 +381,7 @@ function lastHint(exerciseId: string): string {
           </div>
           <div class="field">
             <label class="tiny">新的日期</label>
-            <input v-model="nextDate" class="input" type="date" :max="new Date().toISOString().slice(0, 10)" />
+            <input v-model="nextDate" class="input" type="date" :max="businessDate()" />
           </div>
           <p class="tiny" style="margin-top: 10px">
             移到其他周会同时解除与计划项目的关联，需要重新选择匹配项；受影响的两周会重算。

@@ -9,7 +9,8 @@
  *   这里改为前台按分钟轮询 + Notification API，页面开着才生效。
  */
 
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import type { LocalNotificationSchema } from '@capacitor/local-notifications';
 import { store } from '../store/appStore';
 import { dueReminders, normalizeReminders, waterTimes } from '../domain/reminders';
 
@@ -48,7 +49,7 @@ async function loadPlugin() {
 
 function webPermission(): NotificationPermission {
   if (typeof Notification === 'undefined') return 'unsupported';
-  return Notification.permission as NotificationPermission;
+  return Notification.permission === 'default' ? 'prompt' : Notification.permission;
 }
 
 async function refreshPermission(): Promise<void> {
@@ -74,7 +75,8 @@ async function requestPermission(): Promise<void> {
         permission.value = 'unsupported';
         return;
       }
-      permission.value = (await Notification.requestPermission()) as NotificationPermission;
+      await Notification.requestPermission();
+      permission.value = webPermission();
       return;
     }
     const { LocalNotifications } = await loadPlugin();
@@ -143,35 +145,45 @@ function startWebLoop(): void {
 
 /* ---------- 原生：系统级排程 ---------- */
 
-function waterBody(): string {
-  const total = store.waterTotalFor();
-  return total > 0 ? `今天已喝 ${total} ml，再补一杯` : '补一杯水，别等渴了才喝';
+// 每天最密 30 分钟一次，共 48 个饮水时刻，再加 1 个训练提醒。
+// 组间倒计时（9101）与其他功能的队列不属于本模块。
+const DAILY_START = 1000;
+const DAILY_END = DAILY_START + 48;
+let lastSettings: string | null = null;
+let scheduled = Promise.resolve();
+
+function applySchedule(): Promise<void> {
+  // 连续修改时串行读取最新值，不能让旧操作在新设置之后完成。
+  scheduled = scheduled.then(scheduleLatest, scheduleLatest);
+  return scheduled;
 }
 
-async function applySchedule(): Promise<void> {
+async function scheduleLatest(): Promise<void> {
+  if (!store.ready.value) return;
   const settings = normalizeReminders(store.state.reminders);
   busy.value = true;
   error.value = null;
   try {
+    if (permission.value !== 'granted') {
+      error.value = isNative()
+        ? '请先在本机允许通知。'
+        : '网页版需要允许通知，且页面保持打开才能提醒。';
+      return;
+    }
     if (!isNative()) {
-      if (permission.value === 'granted') {
-        startWebLoop();
-      } else {
-        error.value = '网页版需要允许通知，且页面保持打开才能提醒。';
-      }
+      startWebLoop();
       return;
     }
 
     const { LocalNotifications } = await loadPlugin();
     const pending = await LocalNotifications.getPending();
-    if (pending.notifications.length) {
-      await LocalNotifications.cancel({
-        notifications: pending.notifications.map((n) => ({ id: n.id })),
-      });
-    }
+    const daily = pending.notifications
+      .filter(({ id }) => id >= DAILY_START && id <= DAILY_END)
+      .map(({ id }) => ({ id }));
+    if (daily.length) await LocalNotifications.cancel({ notifications: daily });
 
-    const notifications: Array<Record<string, unknown>> = [];
-    let id = 1000;
+    const notifications: LocalNotificationSchema[] = [];
+    let id = DAILY_START;
 
     if (settings.waterEnabled) {
       for (const t of waterTimes(settings)) {
@@ -179,7 +191,8 @@ async function applySchedule(): Promise<void> {
         notifications.push({
           id: id++,
           title: '该喝水了',
-          body: waterBody(),
+          // 系统会跨天重复同一条文案，不能把排程那刻的摄入量当成明天的实时值。
+          body: '补一杯水，别等渴了才喝',
           schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true },
         });
       }
@@ -196,8 +209,9 @@ async function applySchedule(): Promise<void> {
     }
 
     if (notifications.length) {
-      await LocalNotifications.schedule({ notifications: notifications as never });
+      await LocalNotifications.schedule({ notifications });
     }
+    lastSettings = JSON.stringify(settings);
   } catch {
     error.value = isNative()
       ? '系统通知不可用，请在系统设置里允许通知后重试。'
@@ -211,6 +225,19 @@ async function applySchedule(): Promise<void> {
 async function setupReminders(): Promise<void> {
   if (started) return;
   started = true;
+  // 导入/恢复无需重新打开应用；仅在设置已落盘、且本机已授权时重排。
+  watch(store.savedAt, () => {
+    if (!store.ready.value || permission.value !== 'granted' || lastSettings === null) return;
+    if (JSON.stringify(normalizeReminders(store.state.reminders)) !== lastSettings) void applySchedule();
+  });
+  // App 先启动提醒，再异步读取本地库。读取失败时继续等重试，不拿默认值覆盖系统排程。
+  if (!store.ready.value) {
+    await new Promise<void>((resolve) => {
+      const stop = watch(store.ready, (ready) => {
+        if (ready) { stop(); resolve(); }
+      });
+    });
+  }
   await refreshPermission();
   if (permission.value === 'granted') await applySchedule();
 }

@@ -49,7 +49,7 @@ const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessD
 
 <template>
   <section v-if="rows.length" class="card mb">
-    <div class="row between">
+    <div class="row between mb__title">
       <div>
         <p class="label">{{ isCurrent ? '本周部位分布' : '最近一周部位分布' }}</p>
         <p class="tiny mb__sub">
@@ -72,7 +72,7 @@ const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessD
           <span
             class="mb__fill"
             :class="{ 'mb__fill--warn': r.zone === 'over_mrv' }"
-            :style="{ width: `${max > 0 ? (r.effectiveSets / max) * 100 : 0}%` }"
+            :style="{ transform: `scaleX(${max > 0 ? r.effectiveSets / max : 0})` }"
           />
         </span>
         <span class="tiny mb__num tnum">{{ r.effectiveSets }}</span>
@@ -90,6 +90,12 @@ const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessD
 </template>
 
 <style scoped>
+.mb__title {
+  align-items: flex-start;
+  gap: 8px;
+}
+.mb__title .chip { flex: none; }
+
 .mb__sub {
   color: var(--text-3);
   margin-top: 2px;
@@ -135,6 +141,8 @@ const deload = computed(() => evaluateDeloadNeed(store.state.sessions, businessD
   height: 100%;
   border-radius: 999px;
   background: var(--progress);
+  transform-origin: left center;
+  transition: transform 180ms var(--ease-out);
 }
 
 .mb__fill--warn {

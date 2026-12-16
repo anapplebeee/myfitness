@@ -161,6 +161,13 @@ describe('周报 · 对比与趋势', () => {
 });
 
 describe('周报 · 纪录', () => {
+  it('辅助配重不计力量 PR 或最大外部负重，但该场仍计次数及工作组', () => {
+    const assisted = session({ id: 'assisted', businessDate: WEEK });
+    assisted.exercises[0]!.exerciseId = 'assisted-pullup';
+    const built = buildWeeklyReport(state({ sessions: [assisted] }), WEEK, new Date('2026-10-27T10:00:00'));
+    expect(built).toMatchObject({ bestLift: null, prCount: 0, sessions: 1, sets: 1, volumeGrams: 0 });
+  });
+
   it('本周重量超过历史最好算一次 PR', () => {
     const s = state({
       sessions: [

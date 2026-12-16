@@ -3,13 +3,13 @@
 ## 快速开始
 
 ```bash
-npm install --ignore-scripts --cache .npm-cache
+npm ci --ignore-scripts
 npm run dev          # 开发服务器
-npm run verify       # typecheck×2 + 单测 + 构建（提交前必跑）
+npm run verify       # 类型检查×2、单测、后端契约、构建
 npm run test:e2e     # Playwright（本地用系统 Edge）
 ```
 
-环境：Node 22。`--ignore-scripts` 是必需的：本仓库依赖的 postinstall 在部分环境会因权限失败。
+环境：Node 22（与 CI 一致）。`--ignore-scripts` 避免部分环境运行依赖脚本时的权限问题。Linux 可按 [CI 文档](docs/18-e2e-and-ci.md) 使用 Playwright Chromium；不需要启动官方云或填写 API Key。
 
 ## 改代码前先读
 
@@ -30,9 +30,15 @@ npm run test:e2e     # Playwright（本地用系统 Edge）
 
 一个逻辑改动一个提交：功能 + 测试 + 文档。提交信息说明"改了什么"与"为什么"，不只是"改了什么"。
 
+Issue / PR 请写清提交 SHA、平台版本、最短复现、预期结果和实际结果。界面改动附对照图或录屏；数据问题用合成样本，勿上传个人业务快照、训练饮食日志、密钥或完整请求。引入第三方动作或素材时，在[内容授权](docs/content/licensing.md)中说明来源和授权。
+
 ## 验证门槛
 
 `npm run verify` 与 `npm run test:e2e` 必须全绿。界面改动没有 E2E 时，在提交信息里写明原因。
+
+- 教练约束与复盘协议：`npm test -- src/domain/coach-gate.test.ts src/domain/coach-conversation.test.ts`；端到端用 `npm run test:e2e -- e2e/coach-harness.spec.ts e2e/coach-provider.spec.ts`。
+- 用例必须区分本机规则、合成模拟和真实设备模型。覆盖约束冲突、事实来源、用户确认及重新打开后的保存结果。模型不可用不能标为推理通过；重跑通过不能抹去初次失败。报告真实退出码与未测范围。
+- 扩大分发前，先将私人样例替换为合成夹具，再核对源码、打包文件、截图和发布历史里的数据与素材授权。没有可复现的真机和发布回执，不宣称对应能力已公开可用。
 
 ## 文档地图
 

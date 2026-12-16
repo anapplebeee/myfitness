@@ -127,8 +127,8 @@ const monthKey = computed(() => monthAnchor.value.slice(0, 7));
 const calendarCells = computed<MonthCell[]>(() =>
   monthCells({
     anchor: monthAnchor.value,
-    occurrences: [...store.state.occurrences],
-    sessions: [...store.state.sessions],
+    occurrences: store.state.occurrences,
+    sessions: store.state.sessions,
     goalForWeek: (w) => store.goalForWeek(w),
     today,
   }),
@@ -370,10 +370,8 @@ function toggleBackfillExercise(id: string): void {
 }
 
 function submitBackfill(): void {
-  const num = (v: string) => {
-    const n = Number.parseFloat(v.replace(',', '.'));
-    return Number.isFinite(n) ? n : 0;
-  };
+  const num = (v: string): number | undefined => v.trim() ? Number(v.replace(',', '.')) : undefined;
+  const load = num(backfillLoad.value);
   // backfillSession 成功时同步追加一条，不靠重名标题或日期反查。
   const insertAt = store.state.sessions.length;
   const error = store.backfillSession({
@@ -383,7 +381,7 @@ function submitBackfill(): void {
     selfReported: backfillSelfReported.value,
     setsPerExercise: num(backfillSets.value),
     reps: num(backfillReps.value),
-    loadKg: backfillLoad.value.trim() ? displayToKg(num(backfillLoad.value), unit.value) : undefined,
+    loadKg: load === undefined ? undefined : displayToKg(load, unit.value),
   });
   if (error) {
     push(error, 'error');
@@ -681,7 +679,7 @@ function loadMoreHistory(): void {
             <span class="recent__body">
               <span class="h3">{{ s.title }}</span>
               <span class="tiny">
-                {{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} · {{ formatDuration((new Date(s.endedAt ?? s.startedAt).getTime() - new Date(s.startedAt).getTime()) / 1000) }}
+                {{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} · {{ s.endedAt ? formatDuration((new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 1000) : '时长未记' }}
               </span>
             </span>
             <span v-if="s.completionBasis === 'selfReported'" class="chip chip--sky chip--sm">自报</span>

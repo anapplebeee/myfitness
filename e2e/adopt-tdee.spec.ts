@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectReady, goSeg, goTab, readState, resetApp } from './helpers';
 
-/** 在示例体重跨度内补齐饮食记录，使自适应 TDEE 变得可信。 */
-async function seedIntakeHistory(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+/** 每天一条，测试未核对前不能把记过一餐当成全天。 */
+async function seedIntakeHistory(page: Page, source: 'plan' | 'manual' = 'manual'): Promise<void> {
+  await page.evaluate(async (source) => {
     const raw = localStorage.getItem('lianji.v2.state');
     if (!raw) return;
     const state = JSON.parse(raw) as {
@@ -23,6 +23,7 @@ async function seedIntakeHistory(page: Page): Promise<void> {
       id: `f_tdee_${date}`,
       date,
       slot: 'lunch',
+      source,
       label: '测试餐',
       kcal: 2000,
       protein: 120,
@@ -48,7 +49,7 @@ async function seedIntakeHistory(page: Page): Promise<void> {
       };
       req.onerror = () => reject(req.error);
     });
-  });
+  }, source);
 }
 
 test.describe('采纳自适应 TDEE', () => {
@@ -67,16 +68,68 @@ test.describe('采纳自适应 TDEE', () => {
     await expect(page.getByTestId('tdee-adopt')).toHaveCount(0);
   });
 
-  test('数据可信时可一键采纳为当前热量目标，并可撤销', async ({ page }) => {
+  test('连续勾计划不能形成可采纳建议，饮食页也不能把估算当实录', async ({ page }) => {
+    await resetApp(page);
+    await seedIntakeHistory(page, 'plan');
+    await page.reload();
+    await expectReady(page);
+    await goTab(page, '我的');
+    await goSeg(page, '身体');
+    await expect(page.getByTestId('tdee-coverage')).toContainText('可核对 0/27 天');
+    await expect(page.getByTestId('tdee-coverage')).toContainText('含计划估算 27 天');
+    await expect(page.getByTestId('tdee-adopt')).toHaveCount(0);
+    await expect(page.getByTestId('tdee-confirm')).toHaveCount(0);
+    await goTab(page, '饮食');
+    await expect(page.locator('.nutrition__kcal')).toHaveText('— kcal');
+    await expect(page.locator('.nutrition')).toContainText('1 笔计划估算未计入');
+    await expect(page.getByTestId('tdee-adopt')).toHaveCount(0);
+    await goTab(page, '今日');
+    await expect(page.locator('.nutrition')).toContainText('1 笔计划估算未计入');
+    await expect(page.locator('.nutrition .h3')).not.toContainText('2000');
+    expect((await readState(page))?.targetKcal).toBeNull();
+  });
+
+  test('逐日确认、预览与采纳分开，修改证据须重新确认，采纳可撤销', async ({ page }) => {
     await resetApp(page);
     await seedIntakeHistory(page);
     await page.reload();
     await expectReady(page);
 
-    await goTab(page, '我的');
-    await goSeg(page, '身体');
-
+    await goTab(page, '饮食');
+    await page.getByRole('button', { name: '核对饮食并估算目标' }).click();
     const adopt = page.getByTestId('tdee-adopt');
+    await expect(adopt).toHaveCount(0);
+    await page.locator('#nutrition-goals summary').click();
+    const checks = page.getByRole('checkbox', { name: /已记全/ });
+    await expect(checks).toHaveCount(27);
+    const confirm = page.getByTestId('tdee-confirm');
+    for (let i = 0; i < 18; i++) await checks.nth(i).check();
+    await expect(confirm).toBeDisabled();
+    await checks.nth(18).check();
+    const scope = page.getByRole('checkbox', { name: /我已成年/ });
+    await expect(confirm).toBeDisabled();
+    await scope.check();
+    await expect(adopt).toHaveCount(0);
+    await confirm.click();
+    await expect(adopt).toBeVisible();
+    await expect(page.getByTestId('tdee-hint')).toContainText('已核对的 19 天');
+    expect((await readState(page))?.targetKcal).toBeNull();
+
+    await checks.nth(1).uncheck();
+    await expect(adopt).toHaveCount(0);
+    await checks.nth(1).check();
+    await confirm.click();
+    await expect(adopt).toBeVisible();
+
+    const protein = page.locator('#nutrition-goals input[type="number"]').nth(1);
+    await protein.fill('110');
+    await protein.blur();
+    await expect(adopt).toHaveCount(0);
+    await expect(checks.first()).not.toBeChecked();
+    await expect(scope).not.toBeChecked();
+    await scope.check();
+    for (let i = 0; i < 19; i++) await checks.nth(i).check();
+    await confirm.click();
     await expect(adopt).toBeVisible();
     await expect(page.getByTestId('tdee-hint')).toContainText('维持热量');
     await adopt.click();
@@ -95,10 +148,13 @@ test.describe('采纳自适应 TDEE', () => {
     expect(kcal).toBeLessThan(6000);
     const meta = after?.tdeeAdoption as { kcal?: number; previousKcal?: number | null } | undefined;
     expect(meta?.kcal).toBe(kcal);
+    expect(after?.targetProtein).toBe(110);
+    expect(JSON.stringify(after)).not.toContain('completeDates');
     expect(meta?.previousKcal ?? null).toBeNull();
 
     await page.getByTestId('tdee-undo').click();
-    await expect(page.getByTestId('tdee-adopt')).toBeVisible();
+    await expect(adopt).toHaveCount(0);
+    await expect(page.locator('#nutrition-goals summary')).toBeVisible();
     await expect
       .poll(async () => {
         const s = await readState(page);

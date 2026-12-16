@@ -75,6 +75,27 @@ describe('isFutureDate', () => {
 });
 
 describe('AC-T18 · 补录与自报完成', () => {
+  it('拒绝非法数字，不会从无效输入制造自报训练或分配工作组', () => {
+    let ids = 0;
+    const input = { date: '2026-10-17', title: '补录', exerciseIds: ['bb-bench'], selfReported: false, setsPerExercise: 3, reps: 8, loadKg: 60 };
+    for (const patch of [
+      { setsPerExercise: -2 }, { setsPerExercise: 1000000 }, { setsPerExercise: 2.3 },
+      { reps: 0 }, { reps: Number.NaN }, { loadKg: -1 }, { loadKg: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(buildBackfill({ ...input, ...patch }, TODAY, () => String(++ids)).issue).toBeTruthy();
+    }
+    expect(ids).toBe(0);
+  });
+
+  it('重量、次数不能被套用在计时或纯自重动作上', () => {
+    const r = buildBackfill({
+      date: '2026-10-17', title: '补录', exerciseIds: ['plank', 'pushup', 'bb-bench'],
+      selfReported: false, setsPerExercise: 1, reps: 8, loadKg: 60,
+    }, TODAY, idFactory);
+    expect(r.session!.exercises.map((e) => [e.sets[0]?.loadGrams, e.sets[0]?.reps, e.sets[0]?.durationSeconds]))
+      .toEqual([[null, null, null], [null, 8, null], [60000, 8, null]]);
+  });
+
   it('过去日期可补录', () => {
     const r = buildBackfill(
       { date: '2026-10-01', title: '补录', exerciseIds: ['bb-squat'], selfReported: false },
@@ -113,6 +134,17 @@ describe('AC-T18 · 补录与自报完成', () => {
       idFactory,
     );
     expect(r.issue).toContain('未来');
+  });
+
+  it('不存在的日期不能补录成另一日，也不分配任何 ID', () => {
+    let ids = 0;
+    const r = buildBackfill(
+      { date: '2026-02-29', title: '不可能的日期', exerciseIds: [], selfReported: true },
+      TODAY,
+      () => String(++ids),
+    );
+    expect(r.issue).toContain('有效日期');
+    expect(ids).toBe(0);
   });
 
   it('自报完成不生成组记录', () => {
@@ -186,6 +218,27 @@ describe('AC-T19 · 更正日期与跨周解除关联', () => {
     expect(r.session!.businessDate).toBe('2026-10-22');
     expect(after.getHours()).toBe(before.getHours());
     expect(after.getMinutes()).toBe(before.getMinutes());
+  });
+
+  it('跨午夜训练移到另一周后保留 30 分钟时长和逐组事实，结束仍是次日', () => {
+    const original = {
+      ...session('overnight', '2026-10-20', { occurrenceId: 'occ1' }),
+      startedAt: new Date('2026-10-20T23:50:00.500').toISOString(),
+      endedAt: new Date('2026-10-21T00:20:00.500').toISOString(),
+    };
+    const moved = changeSessionDate(original, '2026-10-03', mondayOf, TODAY);
+    expect(moved).toMatchObject({ clearedOccurrence: true, weekChanged: true });
+    const result = moved.session!;
+    expect(new Date(result.startedAt)).toEqual(new Date('2026-10-03T23:50:00.500'));
+    expect(new Date(result.endedAt!)).toEqual(new Date('2026-10-04T00:20:00.500'));
+    expect(result.exercises).toBe(original.exercises);
+  });
+
+  it('无效日与已有异常时间不自动归一；重复选择已有日期不重写字段', () => {
+    const before = session('s1', '2026-10-20');
+    expect(changeSessionDate(before, '2026-09-31', mondayOf, TODAY).issue).toContain('有效日期');
+    expect(changeSessionDate({ ...before, startedAt: 'bad' }, '2026-10-19', mondayOf, TODAY).issue).toContain('原训练时间');
+    expect(changeSessionDate(before, before.businessDate, mondayOf, TODAY).session).toBe(before);
   });
 });
 

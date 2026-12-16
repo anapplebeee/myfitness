@@ -5,10 +5,9 @@ import { EXERCISE_PACKS, packSummary } from '../content/packs';
 import GoalsPanel from '../components/GoalsPanel.vue';
 import ProfileWeightCard from './ProfileWeightCard.vue';
 import { formatWeightChange, weightTrendTone } from '../domain/weight';
-import { ageFromBirthYear, mifflinStJeor } from '../domain/bmr';
-import { computeTargets } from '../domain/nutrition-policy';
+import NutritionProposal from '../components/NutritionProposal.vue';
 import { ACTIVITY_FACTORS, normalizeActivityFactor } from '../domain/nutrition-policy';
-import { shortDate, weekdayLabel, businessDate } from '../domain/units';
+import { shortDate, weekdayLabel } from '../domain/units';
 import { trainingCount } from '../domain/metrics';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
@@ -22,8 +21,8 @@ import {
   shouldShowAutostartGuide,
 } from '../domain/autostart-guide';
 import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
-import { adaptiveTdeeFromState, adaptiveTdeeHint } from '../domain/adaptive-tdee';
-import { canAdoptAdaptiveTdee, isActiveTdeeAdoption } from '../domain/adopt-tdee';
+import { parseNutritionGoal } from '../domain/nutrition-input';
+import AdaptiveTdeePanel from '../components/AdaptiveTdeePanel.vue';
 import type { NavigatePayload } from '../types/nav';
 import { takeIntent } from '../composables/useNavigation';
 
@@ -97,54 +96,23 @@ function toggleRestNotify(on: boolean): void {
 
 useSheetBack(showAutostartGuide, dismissAutostartGuide);
 
-/*
- * 自适应 TDEE：用近 4 周体重变化反推真实维持热量。
- *
- * 静态公式（Mifflin-St Jeor × 活动系数）误差常有 ±300–500 kcal，
- * 而我们有体重记录与每日摄入，可以直接反推。
- * 数据不足时宁可说"还缺什么"，也不给一个看起来精确的数字。
- */
-const adaptive = computed(() => adaptiveTdeeFromState(store.state, businessDate(), 28));
-const adaptiveHint = computed(() => adaptiveTdeeHint(adaptive.value));
-const canAdoptAdaptive = computed(() => canAdoptAdaptiveTdee(adaptive.value));
-const activeTdeeAdoption = computed(() =>
-  isActiveTdeeAdoption(store.state.tdeeAdoption, store.state.targetKcal),
-);
-
-function adoptAdaptiveTarget(): void {
-  const result = store.adoptAdaptiveTdee(businessDate());
-  if (!result.ok) {
-    push(result.error, 'error');
-    return;
-  }
-  const kcal = store.state.targetKcal;
-  push(`已将 ${kcal} kcal 设为当前热量目标，不过往日记`, 'success', {
-    label: '撤销',
-    onAction: () => {
-      const undone = store.undoAdoptedAdaptiveTdee();
-      if (undone.ok) push('已恢复之前的热量目标', 'success');
-      else push(undone.error, 'error');
-    },
-  });
-}
-
-function undoAdaptiveTarget(): void {
-  const result = store.undoAdoptedAdaptiveTdee();
-  if (!result.ok) {
-    push(result.error, 'error');
-    return;
-  }
-  push('已恢复之前的热量目标', 'success');
-}
-
 function setWaterInterval(raw: string): void {
   store.updateReminders({ waterIntervalMin: Number(raw) });
   void applyReminderSchedule();
 }
 
-function saveWaterGoal(raw: string): void {
-  const v = Number.parseInt(raw, 10);
-  store.setWaterGoal(Number.isFinite(v) && v > 0 ? v : null);
+function readGoal(input: HTMLInputElement, existing: number | null, whole: boolean) {
+  const next = input.validity.badInput ? undefined : parseNutritionGoal(input.value, whole);
+  if (next === undefined) {
+    input.value = existing == null ? '' : String(existing);
+    push(whole ? '目标须为正整数，留空可清除' : '目标须大于 0，留空可清除', 'error');
+  }
+  return next;
+}
+
+function saveWaterGoal(input: HTMLInputElement): void {
+  const next = readGoal(input, store.state.waterGoalMl ?? null, true);
+  if (next !== undefined) store.setWaterGoal(next);
 }
 
 async function enableNotifications(): Promise<void> {
@@ -325,17 +293,6 @@ const bmiInfo = computed(() => {
 });
 const bmiShort = computed(() => bmiInfo.value?.short ?? null);
 
-/*
- * 按身体数据估算营养目标。
- *
- * 之前 computeTargets（含热量下限、蛋白区间、不适用人群声明）写好了
- * 但没有任何生产调用——用户只能自己拍两个数字。
- * 这里把它接上：用 Mifflin-St Jeor 算 BMR，乘活动系数得 TDEE，
- * 再按目标方向（减脂/维持/增肌）给出建议值。
- *
- * 原则不变：这是**估算**，填进去之后用户仍可手改，
- * 界面上也要说明数字是怎么来的。
- */
 function saveActivity(v: string): void {
   if (v === '') {
     store.updateProfile({ activity: null });
@@ -344,47 +301,6 @@ function saveActivity(v: string): void {
   const n = Number.parseFloat(v);
   if (!Number.isFinite(n) || n <= 0) return;
   store.updateProfile({ activity: n });
-}
-
-function estimateTargets(): void {
-  const w = latest.value?.grams;
-  const height = store.state.profile.heightCm;
-  const sex = store.state.profile.sex;
-  const activity = store.state.profile.activity;
-  const age = ageFromBirthYear(store.state.profile.birthYear);
-
-  const missing: string[] = [];
-  if (!w) missing.push('体重');
-  if (!height) missing.push('身高');
-  if (!sex) missing.push('性别');
-  if (!activity) missing.push('活动量');
-  if (!age) missing.push('出生年');
-  if (missing.length > 0) {
-    push(`还缺${missing.join('、')}，填完才能估算`, 'error');
-    return;
-  }
-
-  const bmr = mifflinStJeor({ weightKg: w! / 1000, heightCm: height!, ageYears: age!, sex: sex! });
-  if (!bmr) {
-    push('身体数据不合理，无法估算', 'error');
-    return;
-  }
-
-  const goalGrams = store.state.bodyGoalGrams;
-  const goal: 'cut' | 'maintain' | 'bulk' =
-    goalGrams === null ? 'maintain' : goalGrams < w! ? 'cut' : goalGrams > w! ? 'bulk' : 'maintain';
-
-  // profile.activity 是**乘数**（与 ACTIVITY_FACTORS 相同，中度 1.55），不是 1–5 的等级。
-  // 之前把它当等级传进去，find 永远命中不到，功能 100% 失败。
-  const r = computeTargets({ bmr: bmr.bmr, activityFactor: activity!, goal, weightKg: w! / 1000 });
-  if (r.blocked) {
-    // 不适用人群（如孕期、进食障碍史）不要硬给数字
-    push(`无法给出建议：${r.blocked}`, 'error');
-    return;
-  }
-
-  store.setTargets(r.kcal, r.proteinG);
-  push(`已按估算填入：${r.kcal} kcal / 蛋白 ${r.proteinG} g，可手动改`, 'success');
 }
 
 /** 体重记录默认折叠到 7 条；14 条全展开会把设置入口推到很下面。 */
@@ -482,30 +398,18 @@ const weightLogCount = computed(() => store.state.weights.length);
  * 55kg 用户也看到同一个目标（PM 评审 §3.7 / §4.3）。现在由用户设定：
  * 留空即"未设置"，饮食页就如实说没设置，不编默认值。
  */
-const proteinHint = computed(() => {
-  const g = latest.value?.grams;
-  // 1.8 g/kg 是 docs/11 蛋白区间的中位值，仅作参考
-  return g ? Math.round((g / 1000) * 1.8) : null;
-});
-
-function saveKcal(raw: string): void {
-  const v = Number.parseInt(raw, 10);
-  const next = Number.isFinite(v) && v > 0 ? v : null;
+function saveKcal(input: HTMLInputElement): void {
+  const next = readGoal(input, store.state.targetKcal, true);
+  if (next === undefined) return;
   store.setTargets(next, store.state.targetProtein);
   push(next ? '热量目标已更新' : '已清除热量目标', 'success');
 }
 
-function saveProtein(raw: string): void {
-  const v = Number.parseFloat(raw.replace(',', '.'));
-  const next = Number.isFinite(v) && v > 0 ? v : null;
+function saveProtein(input: HTMLInputElement): void {
+  const next = readGoal(input, store.state.targetProtein, false);
+  if (next === undefined) return;
   store.setTargets(store.state.targetKcal, next);
   push(next ? '蛋白目标已更新' : '已清除蛋白目标', 'success');
-}
-
-function useProteinHint(): void {
-  if (!proteinHint.value) return;
-  store.setTargets(store.state.targetKcal, proteinHint.value);
-  push('已按当前体重填入蛋白目标', 'success');
 }
 
 function clearNutrition(): void {
@@ -655,7 +559,7 @@ function clearNutrition(): void {
               inputmode="numeric"
               :value="store.state.targetKcal ?? ''"
               placeholder="未设置"
-              @change="saveKcal(($event.target as HTMLInputElement).value)"
+              @change="saveKcal($event.target as HTMLInputElement)"
             />
           </label>
           <label class="bodyfield">
@@ -666,57 +570,22 @@ function clearNutrition(): void {
               inputmode="decimal"
               :value="store.state.targetProtein ?? ''"
               placeholder="未设置"
-              @change="saveProtein(($event.target as HTMLInputElement).value)"
+              @change="saveProtein($event.target as HTMLInputElement)"
             />
           </label>
         </div>
-        <div class="nutrition-actions">
-          <p class="tiny">
-            蛋白参考 <strong>{{ proteinHint ?? '—' }} g</strong>（按当前体重 1.8 g/kg）
-          </p>
-          <div class="nutrition-actions__btns">
-            <button class="btn btn--ghost btn--sm" @click="estimateTargets">按身体数据估算</button>
-            <button v-if="proteinHint" class="btn btn--ghost btn--sm" @click="useProteinHint">用蛋白参考</button>
-            <button
-              v-if="store.state.targetKcal || store.state.targetProtein"
-              class="btn btn--ghost btn--sm"
-              @click="clearNutrition"
-            >
-              清除
-            </button>
-          </div>
-        </div>
-
-        <!--
-          实测维持热量：有足够数据才给数值，否则只说缺什么，不猜。
-          它和上面"按身体数据估算"是两种口径：那个是公式推算，这个是实测反推。
-        -->
-        <div class="adaptive-block">
-          <p class="tiny adaptive" :class="{ 'adaptive--ok': canAdoptAdaptive }" data-testid="tdee-hint">
-            {{ adaptiveHint }}
-          </p>
-          <p v-if="activeTdeeAdoption" class="tiny" data-testid="tdee-adopted">
-            已采纳为当前热量目标，只影响今天起的目标，不过往日记。
-          </p>
+        <NutritionProposal>
           <button
-            v-if="canAdoptAdaptive && !activeTdeeAdoption"
-            class="btn btn--action btn--sm"
-            type="button"
-            data-testid="tdee-adopt"
-            @click="adoptAdaptiveTarget"
-          >
-            采纳为热量目标
-          </button>
-          <button
-            v-if="activeTdeeAdoption"
+            v-if="store.state.targetKcal || store.state.targetProtein"
             class="btn btn--ghost btn--sm"
             type="button"
-            data-testid="tdee-undo"
-            @click="undoAdaptiveTarget"
+            @click="clearNutrition"
           >
-            撤销采纳
+            清除
           </button>
-        </div>
+        </NutritionProposal>
+
+        <AdaptiveTdeePanel />
       </section>
 
       <GoalsPanel />
@@ -919,8 +788,9 @@ function clearNutrition(): void {
                 class="input"
                 type="number"
                 inputmode="numeric"
-                :value="store.state.waterGoalMl ?? 2000"
-                @change="saveWaterGoal(($event.target as HTMLInputElement).value)"
+                :value="store.state.waterGoalMl ?? ''"
+                placeholder="默认参考 2000"
+                @change="saveWaterGoal($event.target as HTMLInputElement)"
               />
             </label>
           </div>
@@ -1160,25 +1030,6 @@ function clearNutrition(): void {
   grid-template-columns: 1fr 1fr;
 }
 
-.nutrition-actions {
-  /*
-   * 原来是"一行左右分栏"。360px 下三个按钮 + 一段说明文字
-   * 挤在同一行，文字换行后与按钮不齐，视觉审计判为行内错位。
-   * 改成上下两段：说明一行，按钮一行且允许换行。
-   */
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  margin-top: 12px;
-  gap: 8px;
-}
-
-.nutrition-actions__btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 /* 数据页"我的数据"三行 */
 .datarow {
   padding: 9px 0;
@@ -1333,23 +1184,6 @@ function clearNutrition(): void {
   color: var(--clay);
   line-height: 1.5;
 }
-.adaptive-block {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.adaptive {
-  margin: 0;
-  color: var(--text-3);
-}
-
-.adaptive--ok {
-  color: var(--success-ink);
-  font-weight: 500;
-}
-
 .autostart__list {
   margin: 12px 0 0;
   padding-left: 18px;

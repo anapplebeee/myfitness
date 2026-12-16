@@ -26,14 +26,22 @@ defineEmits<{
 const definition = computed(() => lookupExercise(props.exercise.exerciseId));
 const name = computed(() => exerciseName(props.exercise.exerciseId));
 const mode = computed(() => definition.value?.mode ?? 'load_reps');
+const separate = computed(() => mode.value === 'load_reps' || mode.value === 'distance_duration');
 const quantity = computed(() => {
-  if (mode.value === 'reps') return '次数';
-  if (mode.value === 'duration') return '时长（秒）';
-  if (mode.value === 'distance_duration') return '距离（米） / 秒';
+  if (mode.value === 'reps') return ['次数'];
+  if (mode.value === 'duration') return ['时长 / 秒'];
+  if (mode.value === 'distance_duration') return ['距离 / 米', '时长 / 秒'];
   const load = definition.value?.load;
   const label = load === 'assistance' ? '辅助' : load === 'perImplement' ? '单只' : load === 'added' ? '额外' : '重量';
-  return `${label} (${props.unit}) × 次数`;
+  return [`${label} / ${props.unit}`, '次数'];
 });
+
+function recordedValues(set: SetRecord): (number | string)[] {
+  if (mode.value === 'duration') return [set.durationSeconds ?? '—'];
+  if (mode.value === 'distance_duration') return [set.distanceMeters ?? '—', set.durationSeconds ?? '—'];
+  if (mode.value === 'reps') return [set.reps ?? '—'];
+  return [set.loadGrams == null ? '—' : displayLoad(set.loadGrams, props.unit), set.reps ?? '—'];
+}
 
 // 每次变化只遍历当前动作一次；历史来自父组件的一次查询，不在每个输入框内扫全库。
 const rows = computed(() => {
@@ -52,6 +60,7 @@ const rows = computed(() => {
       label: `${isWarm ? '热身' : ''}第 ${number} 组`,
       loadHint: grams == null ? '—' : String(displayLoad(grams, props.unit)),
       repsHint: String(previous?.reps ?? props.exercise.repMin),
+      values: set.status === 'completed' ? recordedValues(set) : [],
       summary: definition.value && set.status === 'completed' ? setSummary(definition.value, set, props.unit) : '—',
     };
   });
@@ -71,10 +80,14 @@ function advance(event: KeyboardEvent): void {
 <template>
   <div class="sets">
     <template v-for="row in rows" :key="row.set.id">
-      <div v-if="row.number === 1" class="sets__head">
-        <span>{{ row.isWarm ? '热身' : '工作组' }}</span>
-        <span>{{ quantity }}</span>
-        <span>完成</span>
+      <div v-if="row.number === 1" class="sets__head" aria-hidden="true">
+        <span>{{ row.isWarm ? '热身' : '组' }}</span>
+        <div class="set__inputs" :class="{ 'set__inputs--single': !separate }">
+          <span>{{ quantity[0] }}</span>
+          <span v-if="separate"></span>
+          <span v-if="separate">{{ quantity[1] }}</span>
+        </div>
+        <span>确认</span>
         <span>跳过</span>
       </div>
 
@@ -88,19 +101,14 @@ function advance(event: KeyboardEvent): void {
         <span class="set__idx">
           <span v-if="row.isWarm">热</span>{{ row.number }}
         </span>
-        <span v-if="row.set.status === 'completed'" class="set__done">
-          <strong>{{ row.summary }}</strong>
-          <select
-            class="set__rpe-select"
-            :aria-label="`${row.label}主观强度`"
-            :disabled="saving"
-            :value="row.set.rpe ?? ''"
-            @change="$emit('rpe', row.set, ($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)"
-          >
-            <option value="">RPE</option>
-            <option v-for="n in [6, 7, 8, 9, 10]" :key="n" :value="n">{{ n }}</option>
-          </select>
-        </span>
+        <div v-if="row.set.status === 'completed'" class="set__recorded">
+          <span class="sr-only">{{ row.summary }}</span>
+          <div class="set__inputs" :class="{ 'set__inputs--single': !separate }" aria-hidden="true">
+            <strong>{{ row.values[0] }}</strong>
+            <span v-if="separate" class="set__x">{{ mode === 'load_reps' ? '×' : '/' }}</span>
+            <strong v-if="separate">{{ row.values[1] }}</strong>
+          </div>
+        </div>
         <span v-else-if="row.set.status === 'skipped'" class="set__skip">已跳过</span>
         <div
           v-else
@@ -157,6 +165,16 @@ function advance(event: KeyboardEvent): void {
           />
         </div>
 
+        <select v-if="row.set.status === 'completed'"
+          class="set__rpe-select"
+          :aria-label="`${row.label}主观强度`"
+          :disabled="saving"
+          :value="row.set.rpe ?? ''"
+          @change="$emit('rpe', row.set, ($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)"
+        >
+          <option value="">RPE</option>
+          <option v-for="n in [6, 7, 8, 9, 10]" :key="n" :value="n">{{ n }}</option>
+        </select>
         <button
           v-if="row.set.status !== 'planned'"
           class="set__undo"
@@ -182,7 +200,7 @@ function advance(event: KeyboardEvent): void {
         </template>
       </div>
     </template>
-    <button class="addset" :disabled="saving" @click="$emit('add')">
+    <button class="addset" type="button" :disabled="saving" @click="$emit('add')">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <path d="M12 5v14M5 12h14" />
       </svg>
@@ -193,110 +211,100 @@ function advance(event: KeyboardEvent): void {
 
 <style scoped>
 .sets {
+  --set-columns: 28px minmax(0, 1fr) 44px 44px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  margin: 0 -6px;
+  gap: 3px;
 }
 .set,
 .sets__head {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 44px 44px;
+  grid-template-columns: var(--set-columns);
   align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--radius-sm);
+  gap: 5px;
+  padding: 4px;
 }
 .sets__head {
-  padding-block: 8px 0;
   font-size: var(--fs-caption);
   font-weight: var(--fw-medium);
   color: var(--text-2);
   text-align: center;
+  min-height: 25px;
 }
-.set { background: rgba(var(--ink-rgb), .035); }
-.set--completed { background: var(--success-soft); }
+.set { border-bottom: 1px solid var(--line); }
+.set--completed { background: var(--success-soft); border: 1px solid transparent; border-radius: var(--radius-sm); padding: 3px; }
 .set--completed .set__idx { color: var(--success-ink); }
 .set--warmup:not(.set--completed) { background: var(--paper-card); }
 .set.is-current {
   background: var(--action-soft);
-  box-shadow: inset 3px 0 0 var(--action-ink);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 3px;
 }
 .set__idx {
   min-width: 0;
   text-align: center;
   font-weight: var(--fw-bold);
   color: var(--text-2);
-  font-size: var(--fs-h3);
+  font-size: var(--fs-label);
 }
+.set.is-current .set__idx { background: var(--action); color: var(--on-action); border-radius: 50%; display: grid; place-items: center; width: 24px; height: 24px; justify-self: center; }
 .set--warmup .set__idx { font-size: var(--fs-caption); }
 .set__inputs {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 10px minmax(0, 1fr);
   align-items: center;
   text-align: center;
   gap: 3px;
 }
 .set__inputs--single { grid-template-columns: minmax(0, 1fr); }
 .set__input {
-  height: 46px;
+  height: 44px;
   padding: 0;
   width: 100%;
   min-width: 0;
   text-align: center;
-  font-size: 18px;
+  font-size: clamp(16px, 4.6vw, 19px);
   font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
-  border-radius: 9px;
-  background: var(--card);
+  border-radius: 10px;
+  background: var(--paper-card);
   scroll-margin-block: 110px;
 }
+.is-current .set__input { background: var(--card); }
 .set__input:focus { border-color: var(--text); }
+.set__recorded { position: relative; min-width: 0; }
+.set__recorded strong { font-size: clamp(16px, 4.6vw, 19px); color: var(--success-ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .set__x, .set__skip { color: var(--text-2); font-size: var(--fs-label); }
-.set__check, .set__skipbtn, .set__undo {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  color: var(--text-2);
-}
-.set__check { background: var(--card); border: 1px solid var(--line-strong); }
-.is-current .set__check { background: var(--surface-ink); color: var(--action); }
+.set__check, .set__skipbtn, .set__undo, .set__rpe-select { width: 44px; min-height: 44px; padding: 0; border-radius: 10px; color: var(--text-2); }
+.set__check, .set__skipbtn, .set__undo { display: grid; place-items: center; }
+.set__check { background: var(--paper-card); border: 1px solid var(--line-strong); }
+.is-current .set__check { background: var(--action); color: var(--on-action); border-color: var(--action); }
 .set__check:active { transform: scale(.95); }
-.set__done, .set__skip { grid-column: 2 / 4; }
-.set__done {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.set__done strong { font-size: 16px; overflow-wrap: anywhere; }
+.set__skip { grid-column: 2 / 4; }
 .set__rpe-select {
-  min-width: 48px;
-  height: 44px;
+  appearance: none;
   border: 1px solid var(--line-strong);
-  border-radius: 9px;
   background: var(--card);
-  color: var(--text-2);
-  font-size: var(--fs-label);
+  font-size: var(--fs-micro);
+  font-weight: var(--fw-bold);
+  text-align: center;
 }
 .addset {
+  justify-self: start;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  height: 44px;
-  color: var(--text-2);
-  font-size: var(--fs-body);
-  font-weight: var(--fw-medium);
+  min-height: 44px;
+  padding-inline: 6px 14px;
+  color: var(--text);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
 }
 @media (max-width: 365px) {
-  .set, .sets__head { grid-template-columns: 34px minmax(0, 1fr) 44px 44px; padding-inline: 3px; gap: 3px; }
-  .set__input { font-size: 16px; }
+  .sets { --set-columns: 24px minmax(0, 1fr) 44px 44px; }
+  .set, .sets__head { gap: 3px; }
   .set__inputs { gap: 1px; }
-  .sets__head { font-size: var(--fs-micro); }
 }
 </style>

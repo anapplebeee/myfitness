@@ -16,13 +16,19 @@
 
 import type { AppState } from './types';
 import { completedWorkingSets, isValidCompleted, sessionVolumeGrams } from './metrics';
-import { exerciseName } from '../content/exercises';
+import { EXERCISE_BY_ID, TEMPLATE_BY_ID } from '../content/exercises';
+import { mondayOf } from './plan';
+import { computeWeek } from './week';
+import { isLegacyReference } from './legacy-reference';
+
+function safeExerciseLabel(id: string): string {
+  return EXERCISE_BY_ID.get(id)?.name ?? '自定义或未知动作（不外发名称）';
+}
 
 export type ContextField<T> = { known: true; value: T } | { known: false; reason: string };
 
 export interface TrainingSummary {
   businessDate: string;
-  title: string;
   sets: number;
   volumeKg: number;
   exercises: { name: string; sets: string[] }[];
@@ -40,6 +46,7 @@ export interface AiContext {
   planned: {
     weeklyGoal: ContextField<number>;
     activeTemplate: ContextField<string>;
+    thisWeek: { weekStart: string; minimum: number; scheduled: number } | null;
     goals: string[];
   };
   /** 缺失说明 */
@@ -54,40 +61,44 @@ export interface AiContext {
 export function buildAiContext(state: AppState, today: string): AiContext {
   const missing: string[] = [];
 
-  const valid = state.sessions.filter(isValidCompleted);
+  // 整体示例数据与旧参考记录均不能作为真人证据；不改动或删除原记录。
+  const valid = state.demoMode ? [] : state.sessions.filter((session) =>
+    !isLegacyReference(session.id) && isValidCompleted(session),
+  );
+  if (state.demoMode) missing.push('示例模式：不发送示例训练、体重或饮食作为实际记录。');
   const sorted = [...valid].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
   const recent = sorted.slice(0, 8);
 
   const recentSessions: TrainingSummary[] = recent.map((s) => ({
     businessDate: s.businessDate,
-    title: s.title,
     sets: completedWorkingSets(s),
     volumeKg: Math.round(sessionVolumeGrams(s) / 1000),
     exercises: s.exercises.map((ex) => ({
-      name: exerciseName(ex.exerciseId),
+      name: safeExerciseLabel(ex.exerciseId),
       sets: ex.sets
         .filter((x) => x.kind !== 'warmup' && x.status === 'completed')
-        .map((x) =>
-          x.loadGrams !== null && x.reps !== null
+        .map((x) => {
+          const load = x.loadGrams !== null && x.reps !== null
             ? `${x.loadGrams / 1000}kg×${x.reps}`
             : x.reps !== null
               ? `自重×${x.reps}`
-              : x.durationSeconds !== null
-                ? `${x.durationSeconds}s`
-                : '—',
-        ),
+              : x.durationSeconds !== null ? `${x.durationSeconds}s` : '—';
+          return `${load} · ${x.rpe == null ? 'RPE 未记录' : 'RPE ' + x.rpe}`;
+        }),
     })),
   }));
 
   if (!recentSessions.length) missing.push('还没有任何已完成的训练记录');
 
-  const weights = [...state.weights].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const weights = (state.demoMode ? [] : state.weights.filter((w) => w.date <= today)).sort((a, b) => (a.date < b.date ? 1 : -1));
   const latestWeight: ContextField<number> = weights[0]
     ? { known: true, value: weights[0].grams / 1000 }
     : { known: false, reason: '没有体重记录' };
   if (!weights.length) missing.push('没有体重记录，无法评估体重趋势');
 
-  const todayFoods = state.foods.filter((f) => f.date === today);
+  const selectedFoods = state.demoMode ? [] : state.foods.filter((f) => f.date === today);
+  const todayFoods = selectedFoods.filter((f) => f.source !== 'plan');
+  if (selectedFoods.length > todayFoods.length) missing.push('已排除「按计划完成」的餐次估算。');
   const nutrition: ContextField<{ kcal: number; proteinG: number; entries: number }> = todayFoods.length
     ? {
         known: true,
@@ -104,14 +115,20 @@ export function buildAiContext(state: AppState, today: string): AiContext {
     state.weeklyGoal > 0 ? { known: true, value: state.weeklyGoal } : { known: false, reason: '未设置每周训练次数' };
   if (state.weeklyGoal <= 0) missing.push('未设置每周训练次数目标');
 
-  const tpl = state.customTemplates.find((t) => t.id === state.activeTemplateId);
+  const tpl = state.customTemplates.find((t) => t.id === state.activeTemplateId)
+    ?? (state.activeTemplateId ? TEMPLATE_BY_ID.get(state.activeTemplateId) : undefined);
   const activeTemplate: ContextField<string> = tpl
-    ? { known: true, value: `${tpl.title}（${tpl.days.length} 天/周）` }
+    ? { known: true, value: `已选训练模板（${tpl.days.length} 个计划日）` }
     : { known: false, reason: '未选择训练模板' };
+  const weekStart = mondayOf(today);
+  const goal = state.weekGoals.find((g) => g.weekStart === weekStart);
+  const thisWeek = goal ? computeWeek({
+    weekStart, goal, sessions: valid, occurrences: state.occurrences, now: new Date(today + 'T12:00:00'),
+  }) : null;
 
   const goals = state.goals.map((g) => {
     if (g.kind === 'bodyweight') return `体重目标 ${g.targetGrams / 1000}kg`;
-    if (g.kind === 'strength') return `力量目标 ${exerciseName(g.exerciseId)} ${g.targetGrams / 1000}kg`;
+    if (g.kind === 'strength') return `力量目标 ${safeExerciseLabel(g.exerciseId)} ${g.targetGrams / 1000}kg`;
     return `每周训练 ${g.perWeek} 次`;
   });
 
@@ -125,6 +142,7 @@ export function buildAiContext(state: AppState, today: string): AiContext {
     planned: {
       weeklyGoal,
       activeTemplate,
+      thisWeek: thisWeek ? { weekStart, minimum: thisWeek.minimumTarget, scheduled: thisWeek.adjustedPlanned } : null,
       goals,
     },
     missing,
@@ -149,7 +167,7 @@ export function renderContext(ctx: AiContext): string {
     }`,
   );
   lines.push(
-    `- 今日饮食：${
+    `- 今日已记录饮食（不代表完整摄入）：${
       ctx.actual.todayNutrition.known
         ? `${ctx.actual.todayNutrition.value.kcal} kcal / 蛋白 ${ctx.actual.todayNutrition.value.proteinG} g / ${ctx.actual.todayNutrition.value.entries} 条记录`
         : `未知（${ctx.actual.todayNutrition.reason}）`
@@ -159,7 +177,7 @@ export function renderContext(ctx: AiContext): string {
   if (ctx.actual.recentSessions.length) {
     lines.push('- 最近训练：');
     for (const s of ctx.actual.recentSessions) {
-      lines.push(`  · ${s.businessDate} ${s.title}：${s.sets} 组，容量 ${s.volumeKg} kg`);
+      lines.push(`  · ${s.businessDate}：${s.sets} 组，容量 ${s.volumeKg} kg`);
       for (const ex of s.exercises) {
         if (ex.sets.length) lines.push(`    - ${ex.name}：${ex.sets.join('，')}`);
       }
@@ -169,7 +187,7 @@ export function renderContext(ctx: AiContext): string {
   lines.push('');
   lines.push('【计划数据】');
   lines.push(
-    `- 每周训练目标：${
+    `- 每周训练偏好（不同于本周最低目标）：${
       ctx.planned.weeklyGoal.known ? `${ctx.planned.weeklyGoal.value} 次` : `未知（${ctx.planned.weeklyGoal.reason}）`
     }`,
   );
@@ -178,6 +196,9 @@ export function renderContext(ctx: AiContext): string {
       ctx.planned.activeTemplate.known ? ctx.planned.activeTemplate.value : `未知（${ctx.planned.activeTemplate.reason}）`
     }`,
   );
+  lines.push(ctx.planned.thisWeek
+    ? `- 本周（${ctx.planned.thisWeek.weekStart} 起）最低目标 ${ctx.planned.thisWeek.minimum} 次，仍计入安排的项目 ${ctx.planned.thisWeek.scheduled} 项`
+    : '- 未设本周计划，不建议修改本周最低目标');
   lines.push(`- 已设目标：${ctx.planned.goals.length ? ctx.planned.goals.join('；') : '无'}`);
 
   if (ctx.missing.length) {

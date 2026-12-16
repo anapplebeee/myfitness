@@ -19,6 +19,9 @@ export const KEYS = {
   /** IndexedDB 库名 */
   db: STORAGE_PREFIX,
   aiSettings: `${STORAGE_PREFIX}.ai.settings`,
+  /** 教练工作区可选的设备偏好，仅地址和模型名；独立于基础问答。 */
+  coachProvider: `${STORAGE_PREFIX}.coach.provider`,
+  coachReviews: `${STORAGE_PREFIX}.coach.reviews.`,
   syncSettings: `${STORAGE_PREFIX}.sync.settings`,
   syncState: `${STORAGE_PREFIX}.sync.state`,
   conflicts: `${STORAGE_PREFIX}.sync.conflicts`,

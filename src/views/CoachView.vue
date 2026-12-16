@@ -3,11 +3,14 @@ import type { NavigatePayload } from '../types/nav';
 import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
-import { suggestProgression } from '../domain/amend';
+import { coachLoadGuidance } from '../domain/load-guidance';
+import CoachWorkspace from '../components/CoachWorkspace.vue';
 import { formatLoad, formatVolume, shortDate } from '../domain/units';
 import { coachExerciseRows, type ExerciseRow } from '../domain/coach-progress';
 import { useLoadUnit } from '../composables/useLoadUnit';
 import AiCoachPanel from '../components/AiCoachPanel.vue';
+import CoachLocalDraft from '../components/CoachLocalDraft.vue';
+import { reviewTemplateDraft } from '../composables/useOverlay';
 import WeeklyReportCard from '../components/WeeklyReportCard.vue';
 import MuscleBalanceCard from '../components/MuscleBalanceCard.vue';
 import {
@@ -66,29 +69,9 @@ const template = computed(() =>
 
 const totalVolume = computed(() => formatVolume(sessions.value.reduce((s, x) => s + sessionVolumeGrams(x), 0), unit.value));
 
-/** 渐进建议用真实规则：达标上限则加配重，连续低于下限则减重。 */
-const suggestions = computed(() => {
-  const out: Array<{ exerciseId: string; text: string; action: string }> = [];
-  const tpl = template.value;
-  for (const row of exercises.value.slice(0, 5)) {
-    const planEx = tpl?.days
-      .flatMap((d) => d.exercises)
-      .find((e) => e.exerciseId === row.exerciseId);
-    const repMin = planEx?.repMin ?? 6;
-    const repMax = planEx?.repMax ?? 10;
-    const increment = planEx?.incrementGrams ?? 2500;
-    const tip = suggestProgression(
-      [...sessions.value],
-      row.exerciseId,
-      repMin,
-      repMax,
-      increment,
-      unit.value,
-    );
-    if (tip) out.push({ exerciseId: row.exerciseId, text: tip.text, action: tip.action });
-  }
-  return out;
-});
+const suggestions = computed(() => coachLoadGuidance(
+  template.value, exercises.value.slice(0, 5).map(row => row.exerciseId), store.state.sessions,
+));
 
 function toggle(id: string): void {
   openId.value = openId.value === id ? null : id;
@@ -103,19 +86,18 @@ function groupOf(id: string): string {
   <div class="coach">
     <header class="page-head">
       <div>
-        <p class="label">教练</p>
-        <h1 class="page-head__title">进步来自可比较的记录</h1>
+        <p class="label">我的教练</p>
+        <h1 class="page-head__title">计划与复盘</h1>
       </div>
       <div class="page-head__actions">
         <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'me', from: 'coach' })">返回我的</button>
       </div>
     </header>
 
-    <!--
-      AI 教练放最上面：这个标签叫"教练"，用户点进来首先应该看到教练。
-      下面的图表是"数据"，不是"教练"。
-    -->
-    <AiCoachPanel />
+    <CoachWorkspace @navigate="emit('navigate', $event)" />
+    <p class="label">其他工具</p>
+    <CoachLocalDraft @preview="reviewTemplateDraft" />
+    <AiCoachPanel @review-week="emit('navigate', { to: 'plan', from: 'coach', focus: { kind: 'week', start: $event } })" />
 
       <!--
         周报放在 AI 之后、总容量之前：
@@ -251,16 +233,15 @@ function groupOf(id: string): string {
 
     <section class="section">
       <div class="section__head">
-        <h2 class="h2">下次怎么加</h2>
+        <h2 class="h2">下次训练参考</h2>
       </div>
       <div class="card card--flat">
-        <div v-for="s in suggestions" :key="s.exerciseId" class="suggest">
+        <div v-for="s in suggestions" :key="s.exerciseId" class="suggest" :data-exercise="s.exerciseId">
           <span class="dot" />
-          <span class="small">{{ exerciseName(s.exerciseId) }}：{{ s.text }}</span>
+          <span class="small">{{ exerciseName(s.exerciseId) }}：{{ formatLoad(s.grams, unit) }} · {{ s.reason }}</span>
         </div>
-        <p v-if="!suggestions.length" class="tiny">记录更多训练后，会基于你的实际完成情况给出建议。</p>
-        <div class="divider" />
-        <p class="tiny">{{ template?.progression ?? '达到重复区间上限后加最小配重；达不到下限则保持重量。' }}</p>
+        <p v-if="!suggestions.length" class="tiny">暂无可比较的负荷。需要明确的计划目标和至少两个完整的同重工作组。</p>
+        <p v-else class="tiny">按当前计划与最近一次记录估算。不同训练日的目标不一致时，只在训练现场提示。</p>
       </div>
     </section>
     </template>

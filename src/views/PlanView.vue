@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onActivated, onMounted, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName } from '../content/exercises';
 import { isPlaceholderDay } from '../domain/template';
@@ -12,9 +12,9 @@ import {
 } from '../domain/units';
 import {
   computeWeek,
+  computeHistoryStreak,
   dayStatesForWeek,
   daysLeftInWeek,
-  foldStreak,
   isValidCompletedSession,
   statusLabel,
   targetNarrative,
@@ -28,6 +28,7 @@ import type { ShiftScope } from '../domain/shift';
 import { useSheetBack } from '../composables/useBackLayer';
 import { useToast } from '../composables/useToast';
 import type { NavigatePayload } from '../types/nav';
+import { peekIntent, takeIntent } from '../composables/useNavigation';
 
 const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 defineProps<{ greetingName?: string }>();
@@ -38,6 +39,15 @@ const thisWeek = mondayOf(today);
 
 const weekOffset = ref(0);
 const activeWeek = computed(() => addDays(thisWeek, weekOffset.value * 7));
+
+// A read-only deep link to this week's editor; no proposed numbers are passed or applied.
+function consumeCurrentWeekIntent(): void {
+  if (peekIntent()?.to !== 'plan') return;
+  const intent = takeIntent();
+  if (intent?.focus?.kind === 'week' && intent.focus.start === thisWeek) weekOffset.value = 0;
+}
+onMounted(consumeCurrentWeekIntent);
+onActivated(consumeCurrentWeekIntent);
 
 const occurrences = computed(() => store.state.occurrences);
 const sessions = computed(() => [...store.state.sessions]);
@@ -66,21 +76,14 @@ const goal = computed(() => store.goalForWeek(activeWeek.value));
 
 // 连续达标：从最早到当前周
 const streak = computed(() => {
-  const weeks: WeekResult[] = [];
-  const starts = [...new Set(occurrences.value.map((o) => o.weekStart))].sort();
-  for (const w of starts) {
-    if (w > activeWeek.value) continue;
-    weeks.push(
-      computeWeek({
-        weekStart: w,
-        goal: store.goalForWeek(w),
-        occurrences: [...occurrences.value],
-        sessions: sessions.value,
-        now: new Date(),
-      }),
-    );
-  }
-  return foldStreak(weeks);
+  const goals = new Map(store.state.weekGoals.map((g) => [g.weekStart, g]));
+  return computeHistoryStreak({
+    throughWeek: activeWeek.value,
+    occurrences: occurrences.value,
+    sessions: sessions.value,
+    goalForWeek: (w) => goals.get(w) ?? null,
+    now: new Date(),
+  });
 });
 
 const isCurrentWeek = computed(() => weekOffset.value === 0);
@@ -357,7 +360,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
         <div class="bar">
           <div
             class="bar__fill"
-            :style="{ width: `${result.minimumTarget ? Math.min(100, Math.round((result.completedOccurrences / result.minimumTarget) * 100)) : 0}%` }"
+            :style="{ '--fill-ratio': result.minimumTarget ? Math.min(1, result.completedOccurrences / result.minimumTarget) : 0 }"
           />
         </div>
       </div>
@@ -748,7 +751,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 .week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: clamp(3px, calc((100vw - 340px) / 6), 6px);
 }
 
 .day {

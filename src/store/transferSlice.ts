@@ -1,6 +1,6 @@
 /** 备份、导入导出与本机清空。 */
 import type { AppState } from '../domain/types';
-import { BACKUP_PREFIX, SYNC_BACKUP_PREFIX, backupKey as makeBackupKey, pruneBackups, syncBackupKey as makeSyncBackupKey } from './storageKeys';
+import { BACKUP_PREFIX, KEYS, SYNC_BACKUP_PREFIX, backupKey as makeBackupKey, pruneBackups, syncBackupKey as makeSyncBackupKey } from './storageKeys';
 import {
   applyImport,
   buildExport,
@@ -8,9 +8,42 @@ import {
   type ImportMode,
   type ImportPreview,
 } from '../domain/transfer';
-import { state, schedulePersist, ensureDatasetId } from './runtime';
+import { state, schedulePersist, ensureDatasetId, flush, generation, ready, saveError } from './runtime';
+
+type TransferResult = { ok: true; generation: number } | { ok: false; error: string };
+let committing = false;
+
+/**
+ * 这四类操作都只替换顶层字段，不在原数组/档案上原地修改。
+ * 因此保留旧引用便可回滚，避免再复制整份训练历史。对外只确认实际提交的那一代。
+ */
+async function commitTransfer(change: () => string | null | void): Promise<TransferResult> {
+  if (!ready.value || committing) return { ok: false, error: '本机数据正在读写，请稍后重试' };
+  committing = true;
+  const before = { ...state };
+  const previous = generation.value;
+  try {
+    const error = change();
+    if (error) return { ok: false, error };
+    const submitted = generation.value;
+    if (await flush()) return { ok: true, generation: submitted };
+    if (generation.value !== submitted) {
+      // 另一路在写入期间产生了新记录，不能用旧快照抹掉它。
+      return { ok: false, error: '保存失败，另有新修改尚未落盘，请重试保存或先导出' };
+    }
+    for (const key of Object.keys(state)) {
+      if (!Object.hasOwn(before, key)) Reflect.deleteProperty(state, key);
+    }
+    Object.assign(state, before);
+    generation.value = previous;
+    return { ok: false, error: saveError.value ?? '保存失败，已回退到操作前' };
+  } finally {
+    committing = false;
+  }
+}
 
 export const transferSlice = {
+  commitTransfer,
   buildExportJson(): string {
     const env = buildExport(state, ensureDatasetId());
     return JSON.stringify(env, null, 2);
@@ -21,16 +54,20 @@ export const transferSlice = {
   },
 
   applyImportPreview(preview: ImportPreview, mode: ImportMode): string | null {
+    if (!preview.ok || !preview.envelope) return '文件未通过校验，没有写入任何数据';
+    const records = preview.envelope.records;
+    if (mode === 'replace' && ![records.sessions, records.weights, records.foods, records.occurrences,
+      records.weekGoals, records.customTemplates].every(Array.isArray)) {
+      return '文件缺少部分记录，不能替换全部本地数据，请检查备份或选择合并';
+    }
     const result = applyImport(preview, state, mode);
     let backupKey: string | null = null;
     if (result.backup) {
       // 替换模式：先把旧状态另存为备份，失败可回滚
-    // 写新备份前先清旧的：只写不删会把 localStorage 配额撑满
-    pruneBackups(BACKUP_PREFIX, 2);
       backupKey = makeBackupKey(Date.now());
       try {
+        pruneBackups(BACKUP_PREFIX, 2);
         localStorage.setItem(backupKey, JSON.stringify(result.backup));
-        state.lastBackupKey = backupKey;
       } catch {
         return '无法写入备份（存储空间不足），已取消替换';
       }
@@ -62,9 +99,9 @@ export const transferSlice = {
     records: Record<string, unknown>;
   }): string | null {
     const r = snapshot.records as Record<string, unknown>;
-    pruneBackups(SYNC_BACKUP_PREFIX, 2);
     const backupKey = makeSyncBackupKey(Date.now());
     try {
+      pruneBackups(SYNC_BACKUP_PREFIX, 2);
       localStorage.setItem(backupKey, JSON.stringify(state));
       state.lastBackupKey = backupKey;
     } catch {
@@ -90,7 +127,9 @@ export const transferSlice = {
     assign('goals', r.goals);
     assign('targetKcal', r.targetKcal);
     assign('targetProtein', r.targetProtein);
-    assign('tdeeAdoption', r.tdeeAdoption);
+    // 旧快照缺字段时不动；新快照明确写 null 才表示清除撤销记录。
+    if (r.tdeeAdoption === null) delete state.tdeeAdoption;
+    else assign('tdeeAdoption', r.tdeeAdoption);
     /*
      * 饮水与提醒也要应用。
      * 之前快照里有 water、这里却漏了赋值：远端 900ml 应用成功后本机仍是 300ml，
@@ -112,7 +151,10 @@ export const transferSlice = {
     try {
       const raw = localStorage.getItem(state.lastBackupKey);
       if (!raw) return null;
-      return { key: state.lastBackupKey, state: JSON.parse(raw) as AppState };
+      const saved = JSON.parse(raw) as AppState;
+      if (saved?.version !== state.version || !saved.profile ||
+          ![saved.sessions, saved.weights, saved.foods].every(Array.isArray)) return null;
+      return { key: state.lastBackupKey, state: saved };
     } catch {
       return null;
     }
@@ -121,7 +163,8 @@ export const transferSlice = {
   restoreBackup(): string | null {
     const backup = transferSlice.latestBackup();
     if (!backup) return '没有可恢复的备份';
-    Object.assign(state, backup.state);
+    // 替换前未采纳过热量建议的旧备份不含这个可选字段。
+    Object.assign(state, { tdeeAdoption: undefined, ...backup.state });
     schedulePersist();
     return null;
   },
@@ -139,6 +182,8 @@ export const transferSlice = {
    * - 清掉：训练、体重、饮食、饮水记录、计划项、周目标、示例标记
    */
   wipeLocal(): void {
+    // Local-only review preferences and summaries must not outlive the diary being cleared.
+    try { localStorage.removeItem(KEYS.coachReviews + state.datasetId); } catch { /* storage unavailable */ }
     state.sessions = [];
     state.weights = [];
     state.foods = [];

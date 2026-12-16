@@ -3,7 +3,7 @@
  *
  * 为什么需要它：真机只能看到一台设备的一个尺寸，
  * 而多数"细节问题"是布局在某个宽度下崩掉。
- * 本脚本用 CDP 在多个真机视口下渲染，自动检测布局缺陷。
+ * 本脚本用隔离的 Chromium 上下文模拟多个手机视口，自动检测布局缺陷。
  *
  * 检测项（都是可自动判定的客观问题）：
  * - 横向溢出（内容宽度 > 视口宽度）
@@ -16,20 +16,17 @@
  * 用法：node scripts/visual-audit.mjs
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { chromium } from '@playwright/test';
+import { preview } from 'vite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
 
 const root = process.cwd();
 const shotDir = join(root, 'shots', 'audit');
 mkdirSync(shotDir, { recursive: true });
 
 const PORT = 4190;
-const CDP_PORT = 9340;
 
 const VIEWPORTS = [
   { name: '360x800-se', w: 360, h: 800, dpr: 3 },
@@ -37,36 +34,6 @@ const VIEWPORTS = [
   { name: '412x915-android', w: 412, h: 915, dpr: 2.6 },
   { name: '430x932-promax', w: 430, h: 932, dpr: 3 },
 ];
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ---------- 静态服务器 ----------
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json',
-  '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml',
-};
-
-const server = createServer(async (req, res) => {
-  try {
-    const url = (req.url ?? '/').split('?')[0];
-    let file = join(root, 'dist', url === '/' ? 'index.html' : url);
-    if (!existsSync(file)) file = join(root, 'dist', 'index.html');
-    const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
-    res.end(body);
-  } catch {
-    res.writeHead(404);
-    res.end('not found');
-  }
-});
-await new Promise((r) => server.listen(PORT, r));
-console.log(`静态服务: http://127.0.0.1:${PORT}`);
 
 // ---------- 浏览器 ----------
 
@@ -86,7 +53,6 @@ async function resolveBrowser() {
   if (explicit && existsSync(explicit)) return explicit;
 
   try {
-    const { chromium } = await import('@playwright/test');
     const bundled = chromium.executablePath();
     if (bundled && existsSync(bundled)) return bundled;
   } catch {
@@ -112,87 +78,6 @@ if (!browserPath) {
   process.exit(1);
 }
 console.log(`浏览器: ${browserPath}`);
-
-const profileDir = join(root, '.edge-audit');
-const browser = spawn(
-  browserPath,
-  [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-sandbox',
-    '--hide-scrollbars',
-    `--remote-debugging-port=${CDP_PORT}`,
-    `--user-data-dir=${profileDir}`,
-    'about:blank',
-  ],
-  { stdio: 'ignore', detached: false },
-);
-
-// 等调试端口就绪
-let ok = false;
-for (let i = 0; i < 40; i += 1) {
-  try {
-    await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json();
-    ok = true;
-    break;
-  } catch {
-    await sleep(500);
-  }
-}
-if (!ok) {
-  console.error('浏览器未就绪');
-  server.close();
-  process.exit(1);
-}
-
-class Cdp {
-  constructor(ws) {
-    this.ws = ws;
-    this.id = 0;
-    this.p = new Map();
-    ws.addEventListener('message', (e) => {
-      const m = JSON.parse(e.data);
-      if (m.id && this.p.has(m.id)) {
-        const { resolve, reject } = this.p.get(m.id);
-        this.p.delete(m.id);
-        m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(m.result);
-      }
-    });
-  }
-  send(method, params = {}, timeoutMs = 30_000) {
-    const id = ++this.id;
-    return new Promise((resolve, reject) => {
-      this.p.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
-        if (this.p.has(id)) {
-          this.p.delete(id);
-          reject(new Error(`timeout ${method}`));
-        }
-      }, timeoutMs);
-    });
-  }
-  static async connect(url) {
-    const ws = new WebSocket(url);
-    await new Promise((res, rej) => {
-      ws.addEventListener('open', res, { once: true });
-      ws.addEventListener('error', rej, { once: true });
-    });
-    return new Cdp(ws);
-  }
-}
-
-const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
-const target = targets.find((t) => t.type === 'page');
-const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
-await cdp.send('Page.enable');
-await cdp.send('Runtime.enable');
-
-const ev = async (expr) => {
-  const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
-  return r.result.value;
-};
 
 /** 在页面里跑的审计函数（字符串化后注入）。 */
 const AUDIT_FN = `
@@ -310,7 +195,7 @@ const AUDIT_FN = `
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
-  }).slice(0, 40);
+  });
 })()
 `;
 
@@ -335,87 +220,77 @@ const RUNS = [
   { ...VIEWPORTS[1], name: '390x844-dark', theme: 'dark' },
 ];
 
-for (const vp of RUNS) {
+// 每个视口单独建临时上下文，既不沿用也不清空设备上的浏览器档案。
+// 使用真实进入路径；周目标和教练不在底栏。缺任一目标页面即报错，不能用上一个页面的截图代替。
+async function auditViewport(browser, vp) {
   console.log(`\n=== ${vp.name} (${vp.w}×${vp.h}, ${vp.theme}) ===`);
-
-  await cdp.send('Emulation.setDeviceMetricsOverride', {
-    width: vp.w,
-    height: vp.h,
-    deviceScaleFactor: vp.dpr,
-    mobile: true,
+  const context = await browser.newContext({
+    viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr,
+    isMobile: true, hasTouch: true, colorScheme: vp.theme,
+    locale: 'zh-CN', timezoneId: 'Asia/Shanghai',
   });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    // 合成数据的周一有训练；原来在休息日会把今日页错报成训练现场。
+    await page.clock.setFixedTime(new Date('2030-01-07T12:00:00+08:00'));
+    await page.goto(`http://127.0.0.1:${PORT}/`);
+    const button = name => page.getByRole('button', { name, exact: true });
+    const tab = name => page.locator('.tabbar').getByRole('button', { name, exact: true }).click();
+    await button('知道了，下一步').click();
+    await page.locator('.onb__choice').filter({ hasText: '体验示例数据' }).click();
+    await button('下一步').click();
+    await button('开始使用').click();
+    await page.locator('.demo-banner').waitFor();
+    await page.locator(`html[data-theme="${vp.theme}"]`).waitFor();
 
-  // 清空数据，保证从引导开始
-  await cdp.send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
-  await sleep(1500);
-  await ev(`(async () => {
-    localStorage.clear();
-    const dbs = await indexedDB.databases();
-    await Promise.all(dbs.map(d => new Promise(res => {
-      const q = indexedDB.deleteDatabase(d.name);
-      q.onsuccess = q.onerror = q.onblocked = () => res();
-    })));
-    return 1;
-  })()`);
-  await cdp.send('Page.reload', { ignoreCache: true });
-    await sleep(2500);
-
-    // 浅色是默认，只在深色轮次里写入偏好并重载
-    if (vp.theme === 'dark') {
-      await ev(`(() => { localStorage.setItem('lianji.theme', 'dark'); return 1; })()`);
-      await cdp.send('Page.reload', { ignoreCache: true });
-      await sleep(2500);
-    }
-
-  // 走引导
-  await ev(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('知道了')); if(b)b.click(); return 1; })()`);
-  await sleep(400);
-  await ev(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='下一步'); if(b)b.click(); return 1; })()`);
-  await sleep(400);
-  await ev(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='开始使用'); if(b)b.click(); return 1; })()`);
-  await sleep(1600);
-
-  // 逐页审计 + 截图
-  const pages = [
-    { name: 'today', tab: '今日' },
-    { name: 'train', tab: '训练' },
-    { name: 'plan', tab: '周目标' },
-    { name: 'food', tab: '饮食' },
-    { name: 'coach', tab: '教练' },
-    { name: 'me', tab: '我的' },
-  ];
-
-  for (const pg of pages) {
-    await ev(`(() => { const b=[...document.querySelectorAll('.tabbar__item')].find(x=>x.textContent.includes('${pg.tab}')); if(b)b.click(); return 1; })()`);
-    await sleep(800);
-    const issues = await ev(AUDIT_FN);
-    const shotName = `${vp.name}-${pg.name}`;
-    const s = await cdp.send('Page.captureScreenshot', { format: 'png' }, 25_000);
-    await writeFile(join(shotDir, `${shotName}.png`), Buffer.from(s.data, 'base64'));
-    if (issues.length) {
-      console.log(`  ${pg.name}: ${issues.length} 个问题`);
+    async function capture(name, selector) {
+      await page.locator(selector).first().waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.querySelector('[class*="-enter-active"], [class*="-leave-active"]'));
+      await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        await document.fonts.ready;
+        // 在过渡的最终布局上测量。不能把仍在缩放的按钮误判成触控面积不足。
+        await Promise.allSettled(document.getAnimations()
+          .filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))
+          .map(a => a.finished));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      const issues = await page.evaluate(AUDIT_FN);
+      await page.screenshot({ path: join(shotDir, `${vp.name}-${name}.png`) });
+      console.log(`  ${name}: ${issues.length} 条`);
       for (const i of issues.slice(0, 6)) console.log(`    [${i.type}] ${i.detail}`);
-      totalIssues.push(...issues.map((i) => ({ vp: vp.name, page: pg.name, ...i })));
-    } else {
-      console.log(`  ${pg.name}: 无问题`);
+      totalIssues.push(...issues.map(i => ({ vp: vp.name, page: name, ...i })));
     }
-  }
 
-  // 训练页（组表是重点）
-  await ev(`(() => { const b=[...document.querySelectorAll('.tabbar__item')].find(x=>x.textContent.includes('今日')); if(b)b.click(); return 1; })()`);
-  await sleep(700);
-  await ev(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='开始训练'); if(b)b.click(); return 1; })()`);
-  await sleep(1600);
-  const liveIssues = await ev(AUDIT_FN);
-  const ls = await cdp.send('Page.captureScreenshot', { format: 'png' }, 25_000);
-  await writeFile(join(shotDir, `${vp.name}-live.png`), Buffer.from(ls.data, 'base64'));
-  if (liveIssues.length) {
-    console.log(`  live: ${liveIssues.length} 个问题`);
-    for (const i of liveIssues.slice(0, 8)) console.log(`    [${i.type}] ${i.detail}`);
-    totalIssues.push(...liveIssues.map((i) => ({ vp: vp.name, page: 'live', ...i })));
-  } else {
-    console.log('  live: 无问题');
+    await capture('today', '.today [data-testid="today-hero-primary"]');
+    await tab('训练');
+    await capture('train', '.train');
+    await page.locator('.train__week').click();
+    await capture('plan', '.plan');
+    await tab('饮食');
+    await capture('food', '.nutrition');
+    await tab('我的');
+    await capture('me', '.me-link');
+    await page.locator('.me-link').filter({ hasText: '教练' }).click();
+    await capture('coach', '.coach .desk');
+    await tab('今日');
+    await page.getByTestId('today-hero-primary').click();
+    await capture('live', '.live .set__input');
+  } finally {
+    await context.close();
   }
+}
+
+const server = await preview({ root, preview: { host: '127.0.0.1', port: PORT, strictPort: true } });
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  for (const vp of RUNS) await auditViewport(browser, vp);
+} finally {
+  await browser?.close();
+  server.httpServer.closeAllConnections();
+  await new Promise(resolve => server.httpServer.close(resolve));
 }
 
 // ---------- 汇总 ----------
@@ -436,9 +311,6 @@ if (fatalIssues.length) {
 }
 await writeFile(join(shotDir, 'issues.json'), JSON.stringify(totalIssues, null, 2));
 
-cdp.ws.close();
-browser.kill();
-server.close();
 process.exit(fatalIssues.length > 0 ? 1 : 0);
 
 

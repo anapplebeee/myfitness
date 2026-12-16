@@ -41,12 +41,12 @@ function baseState(overrides: Partial<AppState> = {}): AppState {
 const SNAPSHOT_OPTS = { ruleVersion: 1, accountingTimezone: 'Asia/Shanghai' };
 
 describe('自定义动作进出备份与快照', () => {
-  it('空的 customExercises 不改变快照哈希', async () => {
+  it('缺省和空 customExercises 都明确编码为 []，快照哈希一致', async () => {
     const withoutField = buildSnapshot(baseState(), SNAPSHOT_OPTS);
     const withEmpty = buildSnapshot(baseState({ customExercises: [] }), SNAPSHOT_OPTS);
     expect(snapshotCanonical(withEmpty)).toBe(snapshotCanonical(withoutField));
     expect(await snapshotHash(withEmpty)).toBe(await snapshotHash(withoutField));
-    expect(withoutField.records.customExercises).toBeUndefined();
+    expect(withoutField.records.customExercises).toEqual([]);
   });
 
   it('有自定义动作时随快照与导出往返', () => {

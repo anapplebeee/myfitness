@@ -357,6 +357,28 @@ export function detectConflict(args: {
   return { kind: 'diverged', message: '本地与远端都有改动，需要选择保留方式' };
 }
 
+/**
+ * 旧版 v1 在四个字段为空时省略它们。仅在比较旧回执时重建这种投影，
+ * 不改变落盘/上传内容、远端摘要或幂等键。绝不丢弃非空值来寻求匹配。
+ */
+export async function detectSnapshotConflict(
+  local: Snapshot, args: Parameters<typeof detectConflict>[0],
+): Promise<ConflictVerdict> {
+  const { localHash, remoteHash, baseHash } = args;
+  if (local.schemaVersion === 1 && remoteHash && localHash !== remoteHash && localHash !== baseHash) {
+    const records = { ...local.records };
+    for (const key of ['water', 'customFoods', 'customExercises'] as const) {
+      if (records[key]?.length === 0) delete records[key];
+    }
+    if (records.tdeeAdoption === null) delete records.tdeeAdoption;
+    const legacy = await snapshotHash({ ...local, records });
+    if (legacy === remoteHash || legacy === baseHash) {
+      return detectConflict({ ...args, localHash: legacy, localDirty: legacy !== baseHash });
+    }
+  }
+  return detectConflict(args);
+}
+
 /** 冲突副本：把远端版本另存，避免覆盖后无法找回。 */
 export interface ConflictCopy {
   id: string;

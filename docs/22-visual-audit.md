@@ -127,7 +127,7 @@ npm run audit:visual
 **根因是权限，不是配置**：
 
 ```
-用户: DESKTOP-5ELPQ91\hqm
+用户: [本机标识已隐去]
 是否管理员组: False
 BUILTIN\Administrators  Group used for deny only
 ```

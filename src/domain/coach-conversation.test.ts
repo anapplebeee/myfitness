@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyState } from '../store/seed';
+import { reviewId } from '../store/coach-reviews';
+import { conversationRequest, newCoachTemplate, parseCoachReply, type TrainingReply } from './coach-conversation';
+import { createBrowserCoach } from '../lib/browser-coach';
+import { closedPeriod, reviewJobs } from './coach-review';
+import { useCoachRules } from './coach-rules';
+import type { Session } from './types';
+
+const template: TrainingReply = {
+  kind: 'training', title: '每周练习', text: '草稿',
+  days: [{ weekday: 3, name: '周三', movements: [{ id: 'pushup', sets: 2, low: 6, high: 8, rest: 90 }] }],
+};
+const today = '2026-12-16';
+const state = () => ({ ...emptyState(), onboarded: true });
+const completed: Session = {
+  id: 's1', templateId: null, dayId: null, title: 'private-title', status: 'completed',
+  startedAt: '2026-12-09T09:00:00Z', endedAt: '2026-12-09T09:30:00Z', businessDate: '2026-12-09',
+  restEndsAt: null, note: 'private-note',
+  exercises: [{ id: 'e1', exerciseId: 'pushup', order: 0, targetSets: 3, repMin: 6, repMax: 8, restSeconds: 80,
+    incrementGrams: 2500, sets: [
+      { id: 'warm', kind: 'warmup', status: 'completed', loadGrams: null, reps: 10, durationSeconds: null, distanceMeters: null, rpe: 5, completedAt: null },
+      { id: 'work', kind: 'work', status: 'completed', loadGrams: null, reps: 8, durationSeconds: null, distanceMeters: null, rpe: 7, completedAt: null },
+      { id: 'skip', kind: 'work', status: 'skipped', loadGrams: null, reps: 8, durationSeconds: null, distanceMeters: null, rpe: 8, completedAt: null },
+    ] }],
+};
+
+describe('本机教练契约', () => {
+  it('只接受已安装、支持中文的设备模型；不因状态改变而自动创建', async () => {
+    const create = vi.fn();
+    const availability = vi.fn().mockResolvedValueOnce('available').mockResolvedValue('downloadable');
+    const port = createBrowserCoach(() => ({ availability, create }));
+    const { signal } = new AbortController();
+    expect(await port.probe(signal)).toBe('ready');
+    const input = conversationRequest(state(), today, { intent: 'training' }, '测试', []);
+    await expect(port.complete(input, signal)).resolves.toEqual({ ok: false, capability: 'not-installed' });
+    expect(create).not.toHaveBeenCalled();
+    expect(availability.mock.calls[0]?.[0]).toEqual(availability.mock.calls[1]?.[0]);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('拒绝写指令、动作越界、重复日、数字字符串、过量和跨域回执', () => {
+    const profile = state().profile;
+    profile.equipment = 'minimal';
+    const ok = (value: unknown) => parseCoachReply(JSON.stringify(value), 'training', profile).ok;
+    expect(ok(template)).toBe(true);
+    expect(ok({ ...template, activate: true })).toBe(false);
+    expect(ok({ ...template, days: [...template.days, ...template.days] })).toBe(false);
+    const day = template.days[0]!;
+    for (const bad of [{ id: 'bb-squat' }, { id: 'pullup' }, { low: '2' }, { rest: 1 }, { sets: 7 },
+      { high: 2 }, { kg: 999 }, { id: 'plank', low: 1, high: 3 }]) {
+      expect(ok({ ...template, days: [{ ...day, movements: [{ ...day.movements[0], ...bad }] }] })).toBe(false);
+    }
+    expect(parseCoachReply(JSON.stringify(template), 'nutrition', profile).ok).toBe(false);
+    expect(parseCoachReply('{"kind":"nutrition","text":"test","basis":"formula","kcal":100}', 'nutrition', profile).ok).toBe(false);
+    expect(parseCoachReply(JSON.stringify(template), 'training-review', profile).ok).toBe(false);
+    expect(parseCoachReply('x'.repeat(16001), 'training', profile).ok).toBe(false);
+  });
+
+  it('活动模板调整为独立草稿，不修改原计划和训练；上下文无原文或身份字段', () => {
+    const s = state();
+    const t = newCoachTemplate(template, s.profile, 'tpl_ai_x')!;
+    s.customTemplates = [t];
+    s.activeTemplateId = t.id;
+    s.profile.name = 'private-name';
+    s.sessions = [completed];
+    const before = JSON.stringify(s);
+    const updated = useCoachRules('当前计划，周三改到周五', 'training', s);
+    expect(updated).toMatchObject({ ok: true, reply: { days: [{ weekday: 5 }] } });
+    expect(JSON.stringify(s)).toBe(before);
+    const context = JSON.stringify(conversationRequest(s, today, { intent: 'training' }, '测试', []).context);
+    expect(context).not.toContain('private-');
+    expect(context).not.toContain(s.datasetId);
+    expect(useCoachRules('每周三次', 'training', s)).toMatchObject({ reply: { kind: 'question' } });
+    expect(useCoachRules('由于受伤，周三改到周四', 'training', s)).toMatchObject({ reply: { kind: 'question' } });
+  });
+
+  it('跨年、闰月与周一使用前一完整自然周期', () => {
+    expect(closedPeriod('2025-01-01', 'day')).toEqual({ start: '2024-12-31', end: '2024-12-31', days: 1 });
+    expect(closedPeriod('2024-03-29', 'month')).toEqual({ start: '2024-02-01', end: '2024-02-29', days: 29 });
+    expect(closedPeriod('2026-01-05', 'week')).toEqual({ start: '2025-12-29', end: '2026-01-04', days: 7 });
+  });
+
+  it('同日场次独立；仅统计有效完成和成功工作组，缺失不是零', () => {
+    const s = state();
+    s.sessions = [completed, { ...completed, id: 's2', completionBasis: 'selfReported', exercises: [] },
+      { ...completed, id: 's3', status: 'discarded' }, { ...completed, id: 's4', status: 'active' },
+      { ...completed, id: 's5', deletedAt: '2026-12-10T09:00:00Z' },
+      { ...completed, id: 's6', exercises: [] }];
+    const jobs = reviewJobs(s, today, { training: 'session', nutrition: 'off' });
+    expect(jobs).toHaveLength(2);
+    expect(reviewId(jobs[0]!)).not.toBe(reviewId(jobs[1]!));
+    expect(jobs[0]!.facts).toMatchObject({ workSets: 1, reps: 8, averageRpe: 7, ratedSets: 1 });
+    expect(jobs[1]!.facts).toMatchObject({ workSets: null, reps: null, averageRpe: null, selfReported: 1 });
+    const week = reviewJobs(s, today, { training: 'week', nutrition: 'off' })[0]!;
+    expect(week.facts).toMatchObject({ sessions: 2, trainingDays: 1, days: 7, workSets: 1, selfReported: 1 });
+    expect(reviewId(week)).toBe(reviewId(reviewJobs(s, today, { training: 'week', nutrition: 'off' })[0]!));
+    s.demoMode = true;
+    expect(reviewJobs(s, today, { training: 'session', nutrition: 'week' })).toEqual([]);
+  });
+
+  it('缺记、来源不明、计划占位都不冒充当前实际摄入，补录后才有新复盘', () => {
+    const s = state();
+    const f = { id: 'f1', slot: 'breakfast' as const, label: 'food', date: '2026-12-09', kcal: 450, protein: 20, createdAt: '2026-12-09T02:00:00Z' };
+    s.foods = [{ ...f, source: 'plan' }, { ...f, id: 'f2', protein: -2 }, { ...f, id: 'f3', date: today }];
+    const week = () => reviewJobs(s, today, { training: 'off', nutrition: 'week' })[0]!;
+    const missing = week();
+    expect(missing).toMatchObject({ available: false, facts: { entries: 0, planPlaceholders: 1, uncertain: 1, recordedKcal: null } });
+    s.foods.push({ ...f, id: 'f4', source: 'manual' });
+    expect(week()).toMatchObject({ available: true, facts: { entries: 1, recordedDays: 1, recordedKcal: 450 } });
+    expect(reviewId(week())).not.toBe(reviewId(missing));
+    expect(reviewJobs(s, today, { training: 'off', nutrition: 'off' })).toEqual([]);
+  });
+});

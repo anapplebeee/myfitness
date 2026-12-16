@@ -10,7 +10,7 @@
 import type { AppState } from './types';
 import { addDays, businessDate } from './units';
 import { computeWeek, weekRange } from './week';
-import { completedWorkingSets, isValidCompleted, sessionVolumeGrams } from './metrics';
+import { completedWorkingSets, isValidCompleted, sessionVolumeGrams, tracksExternalLoad } from './metrics';
 import { lookupExercise } from '../content/exercises';
 
 export interface WeeklyReport {
@@ -66,7 +66,7 @@ function sessionsInWeek(state: AppState, weekStart: string, through?: string): A
   const { from, to } = weekRange(weekStart);
   const upper = through && through < to ? addDays(through, 1) : to;
   return state.sessions.filter(
-    (s) => isValidCompleted(s) && s.businessDate >= from && s.businessDate < upper,
+    (s) => s.businessDate >= from && s.businessDate < upper && isValidCompleted(s),
   );
 }
 
@@ -87,6 +87,7 @@ function bestByExercise(sessions: AppState['sessions']): Map<string, { loadGrams
   const out = new Map<string, { loadGrams: number; reps: number }>();
   for (const s of sessions) {
     for (const ex of s.exercises) {
+      if (!tracksExternalLoad(ex.exerciseId)) continue;
       for (const set of ex.sets) {
         if (set.kind === 'warmup' || set.status !== 'completed') continue;
         if (set.loadGrams === null || set.reps === null || set.loadGrams <= 0) continue;
@@ -147,7 +148,8 @@ export function buildWeeklyReport(state: AppState, weekStart: string, now: Date 
 
   // 本周最重的一组
   let bestLift: WeeklyReport['bestLift'] = null;
-  for (const [exerciseId, b] of bestByExercise(cur)) {
+  const currentBest = bestByExercise(cur);
+  for (const [exerciseId, b] of currentBest) {
     if (!bestLift || b.loadGrams > bestLift.loadGrams) {
       bestLift = { exerciseId, loadGrams: b.loadGrams, reps: b.reps };
     }
@@ -155,11 +157,11 @@ export function buildWeeklyReport(state: AppState, weekStart: string, now: Date 
 
   // 刷新纪录的动作数：本周最好 > 历史最好（本周之前）
   const beforeThisWeek = state.sessions.filter(
-    (s) => isValidCompleted(s) && s.businessDate < weekRange(weekStart).from,
+    (s) => s.businessDate < weekStart && isValidCompleted(s),
   );
   const historyBest = bestByExercise(beforeThisWeek);
   let prCount = 0;
-  for (const [exerciseId, b] of bestByExercise(cur)) {
+  for (const [exerciseId, b] of currentBest) {
     const prevBest = historyBest.get(exerciseId);
     if (!prevBest || b.loadGrams > prevBest.loadGrams) prCount += 1;
   }

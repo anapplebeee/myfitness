@@ -1,4 +1,5 @@
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
+import type { Template } from '../content/types';
 
 /**
  * 全屏浮层的全局开关，避免每个视图各自维护。
@@ -9,15 +10,24 @@ import { ref } from 'vue';
  * 混用一个会导致"点开始训练却看到只读详情"。
  */
 export const editingTemplateId = ref<string | null>(null);
+export const editingTemplateDraft = shallowRef<Template | null>(null);
 export const openSessionId = ref<string | null>(null);
 export const liveSessionId = ref<string | null>(null);
 
 export function openTemplateEditor(id: string): void {
+  editingTemplateDraft.value = null;
   editingTemplateId.value = id;
+}
+
+export function reviewTemplateDraft(draft: Template): void {
+  editingTemplateDraft.value = draft;
+  editingTemplateId.value = draft.id;
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 export function closeTemplateEditor(): void {
   editingTemplateId.value = null;
+  editingTemplateDraft.value = null;
 }
 
 export function openSession(id: string): void {

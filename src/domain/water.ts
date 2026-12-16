@@ -15,18 +15,19 @@ export const WATER_QUICK_ADD = [200, 300, 500] as const;
 export function waterTotal(entries: WaterEntry[] | undefined, date: string): number {
   return (entries ?? [])
     .filter((e) => e.date === date)
-    .reduce((sum, e) => sum + Math.max(0, e.ml), 0);
+    .reduce((sum, e) => sum + (Number.isFinite(e.ml) && e.ml > 0 ? e.ml : 0), 0);
 }
 
 /** 完成度百分比；未设目标时返回 null（不编一个假进度）。 */
 export function waterProgress(total: number, goal: number | null | undefined): number | null {
-  if (!goal || goal <= 0) return null;
+  if (!goal || !Number.isFinite(goal) || goal <= 0) return null;
   return Math.min(100, Math.round((total / goal) * 100));
 }
 
 /** 一句人话：还差多少 / 已达标多少。 */
 export function waterText(total: number, goal: number | null | undefined): string {
-  if (!goal || goal <= 0) return `${total} ml`;
+  if (!goal || !Number.isFinite(goal) || goal <= 0) return `${total} ml`;
   const left = goal - total;
+  if (left === 0) return '已达标';
   return left > 0 ? `还差 ${left} ml` : `已达标，超出 ${Math.abs(left)} ml`;
 }

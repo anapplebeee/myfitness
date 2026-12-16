@@ -10,6 +10,7 @@
 
 import type { Session, SessionExercise, SetRecord } from './types';
 import { addDays, businessDate } from './units';
+import { lookupExercise } from '../content/exercises';
 
 export interface ValidationIssue {
   message: string;
@@ -17,6 +18,12 @@ export interface ValidationIssue {
 
 export function isFutureDate(date: string, today = businessDate()): boolean {
   return date > today;
+}
+
+function validBusinessDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T12:00:00`);
+  return Number.isFinite(parsed.getTime()) && businessDate(parsed) === date;
 }
 
 export interface BackfillInput {
@@ -44,7 +51,7 @@ export interface BackfillResult {
 /**
  * 补录一场训练。
  * - selfReported=true 时不要求组记录，completionBasis=自报。
- * - 否则生成逐组空壳供后续填写。
+ * - 填写组数时记录实际组数；未提供的时长、时刻和重量保持未知。
  */
 export function buildBackfill(
   input: BackfillInput,
@@ -53,49 +60,60 @@ export function buildBackfill(
   now = new Date(),
 ): BackfillResult {
   if (!input.date) return { issue: '请选择日期' };
+  if (!validBusinessDate(input.date)) return { issue: '请选择有效日期' };
   if (isFutureDate(input.date, today)) return { issue: '不能补录未来的训练' };
   if (!input.title.trim()) return { issue: '请填写训练名称' };
   if (!input.selfReported && input.exerciseIds.length === 0) {
     return { issue: '至少选择一个动作，或改为"仅确认练过"' };
   }
 
-  const startedAt = new Date(`${input.date}T19:00:00`);
+  const startedAt = new Date(`${input.date}T19:00:00`); // 给既有排序保留日期锚，不是已知开练时间。
   /*
    * 没有填组数就当作"只确认练过"，走自报口径：
    * 自报会话的 isValidCompletedSession 为 true，能进历史与统计，
    * 而空壳 planned 组不会。两条路都保证"补录一定看得见"。
    */
-  const setsPerExercise = Math.max(0, Math.round(input.setsPerExercise ?? 0));
-  const reps = Math.max(0, Math.round(input.reps ?? 0));
-  const loadGrams =
-    input.loadKg != null && Number.isFinite(input.loadKg) && input.loadKg > 0
-      ? Math.round(input.loadKg * 1000)
-      : null;
+  const setsPerExercise = input.selfReported ? 0 : (input.setsPerExercise ?? 0);
+  if (!Number.isInteger(setsPerExercise) || setsPerExercise < 0 || setsPerExercise > 100) {
+    return { issue: '组数需是 1–100 的整数；不记组可留空' };
+  }
   const asSelfReported = input.selfReported || setsPerExercise === 0;
+  const reps = asSelfReported ? null : (input.reps ?? null);
+  if (reps !== null && (!Number.isInteger(reps) || reps < 1 || reps > 100)) {
+    return { issue: '次数需是 1–100 的整数；未记次数可留空' };
+  }
+  const loadKg = asSelfReported ? null : (input.loadKg ?? null);
+  const loadGrams = loadKg === null ? null : Math.round(loadKg * 1000);
+  if (loadKg !== null && (loadKg < 0 || !Number.isSafeInteger(loadGrams))) {
+    return { issue: '请输入有效的重量，未记录可留空' };
+  }
 
-  const exercises: SessionExercise[] = input.exerciseIds.map((exerciseId, order) => ({
-    id: idFactory('se'),
-    exerciseId,
-    order,
-    targetSets: asSelfReported ? 3 : setsPerExercise,
-    repMin: 8,
-    repMax: 12,
-    restSeconds: 90,
-    incrementGrams: 2500,
-    sets: asSelfReported
-      ? []
-      : Array.from({ length: setsPerExercise }, (_, i) => ({
-          id: idFactory('set'),
-          kind: 'work' as const,
-          status: 'completed' as const,
-          loadGrams,
-          reps: reps || null,
-          durationSeconds: null,
-          distanceMeters: null,
-          rpe: null,
-          completedAt: new Date(startedAt.getTime() + i * 5 * 60 * 1000).toISOString(),
-        })),
-  }));
+  const exercises: SessionExercise[] = input.exerciseIds.map((exerciseId, order) => {
+    const mode = lookupExercise(exerciseId)?.mode ?? 'load_reps';
+    return {
+      id: idFactory('se'),
+      exerciseId,
+      order,
+      targetSets: asSelfReported ? 3 : setsPerExercise,
+      repMin: 8,
+      repMax: 12,
+      restSeconds: 90,
+      incrementGrams: 2500,
+      sets: asSelfReported
+        ? []
+        : Array.from({ length: setsPerExercise }, () => ({
+            id: idFactory('set'),
+            kind: 'work' as const,
+            status: 'completed' as const,
+            loadGrams: mode === 'load_reps' ? loadGrams : null,
+            reps: mode === 'load_reps' || mode === 'reps' ? reps : null,
+            durationSeconds: null,
+            distanceMeters: null,
+            rpe: null,
+            completedAt: null,
+          })),
+    };
+  });
 
   return {
     session: {
@@ -105,7 +123,7 @@ export function buildBackfill(
       title: input.title.trim(),
       status: 'completed',
       startedAt: startedAt.toISOString(),
-      endedAt: new Date(startedAt.getTime() + 60 * 60 * 1000).toISOString(),
+      endedAt: null,
       businessDate: input.date,
       restEndsAt: null,
       note: '',
@@ -132,6 +150,7 @@ export function changeSessionDate(
   today = businessDate(),
 ): DateChangeResult {
   if (!nextDate) return { issue: '请选择日期', clearedOccurrence: false, weekChanged: false };
+  if (!validBusinessDate(nextDate)) return { issue: '请选择有效日期', clearedOccurrence: false, weekChanged: false };
   // 未结束/已放弃的场次改日期会让 activeSession 与周归属错乱，与 canDispose 同口径
   if (session.status === 'active' || session.status === 'paused') {
     return { issue: '这场训练还没结束，先结束或解除关联再改日期', clearedOccurrence: false, weekChanged: false };
@@ -142,26 +161,29 @@ export function changeSessionDate(
   if (isFutureDate(nextDate, today)) {
     return { issue: '不能把训练改到未来', clearedOccurrence: false, weekChanged: false };
   }
+  if (nextDate === session.businessDate) {
+    return { session, clearedOccurrence: false, weekChanged: false };
+  }
   const oldWeek = weekStartOf(session.businessDate);
   const newWeek = weekStartOf(nextDate);
   const weekChanged = oldWeek !== newWeek;
   const clearedOccurrence = weekChanged && Boolean(session.occurrenceId);
 
-  // 必须取"本地时分"再拼新日期。直接截 ISO 字符串取到的是 UTC 时刻，
-  // 当作本地时间解析会让实际时间点整体偏移（见 amend.test.ts）。
-  const keepLocalTime = (iso: string): string => {
-    const d = new Date(iso);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${nextDate}T${hh}:${mm}:${ss}`;
-  };
+  // 保留开始的本地时刻；结束按真实经过时间平移，不把次日凌晨搬成同日凌晨。
+  const oldStart = new Date(session.startedAt);
+  const oldEnd = session.endedAt == null ? null : new Date(session.endedAt);
+  const elapsedMs = oldEnd === null ? null : oldEnd.getTime() - oldStart.getTime();
+  if (!Number.isFinite(oldStart.getTime()) || (elapsedMs !== null && (!Number.isFinite(elapsedMs) || elapsedMs < 0))) {
+    return { issue: '原训练时间不完整，无法安全更正日期', clearedOccurrence: false, weekChanged: false };
+  }
+  const nextStart = new Date(`${nextDate}T00:00:00`);
+  nextStart.setHours(oldStart.getHours(), oldStart.getMinutes(), oldStart.getSeconds(), oldStart.getMilliseconds());
 
   const next: Session = {
     ...session,
     businessDate: nextDate,
-    startedAt: new Date(keepLocalTime(session.startedAt)).toISOString(),
-    ...(session.endedAt ? { endedAt: new Date(keepLocalTime(session.endedAt)).toISOString() } : {}),
+    startedAt: nextStart.toISOString(),
+    ...(elapsedMs === null ? {} : { endedAt: new Date(nextStart.getTime() + elapsedMs).toISOString() }),
     ...(clearedOccurrence ? { occurrenceId: undefined, goalCreditConfirmed: false } : {}),
   };
   return { session: next, clearedOccurrence, weekChanged };
@@ -327,7 +349,8 @@ export interface ProgressionSuggestion {
 }
 
 /**
- * 渐进建议：全部工作组达到上限次数则加最小配重；
+ * 旧版历史趋势规则，仅保留兼容测试，不能作为本次或下次训练的重量建议。
+ * 两个界面统一从 load-guidance.ts 读取。旧规则为全部工作组达到上限次数则加最小配重；
  * 连续两次未达下限则减 10% 重量。
  */
 export function suggestProgression(

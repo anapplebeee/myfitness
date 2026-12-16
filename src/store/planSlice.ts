@@ -15,6 +15,8 @@ import {
   openOccurrencesForWeek,
   runOccurrenceCommand,
   switchTemplate,
+  templateActivationIssue,
+  templateSwitchEnd,
   type OccurrenceCommand,
 } from '../domain/plan';
 import { creditedSessionForOccurrence, type PlannedOccurrence, type WeekGoal } from '../domain/week';
@@ -26,6 +28,43 @@ import {
   ensurePlanAheadImpl,
   planOccurrenceForDay,
 } from './runtime';
+
+function activationIssue(next: Template, today: string): string | null {
+  const issue = templateActivationIssue(next, today);
+  if (issue) return issue;
+  const current = state.activeTemplateId ? resolveTemplate(state.activeTemplateId) : null;
+  const end = templateSwitchEnd(next);
+  const from = next.effectiveFrom ?? today;
+  // 单一当前模板没有「临时替换、到期自动切回」的模型。不能留下不可开练的旧排期。
+  if (end && current && templateSwitchEnd(current) === null) {
+    return '已有常规计划，不能用限期模板覆盖；原计划及后续安排未改动';
+  }
+  if (state.occurrences.some((o) =>
+    o.disposition === 'scheduled' && o.scheduledDate >= today &&
+    !o.planVersionId.startsWith(`${next.id}@v`) &&
+    (o.scheduledDate < from || (end !== null && o.scheduledDate > end)),
+  )) return '这套模板不能覆盖现有排期的全部适用日期，原安排未改动';
+  return null;
+}
+
+function activateTemplate(next: Template, today: string): void {
+  const result = switchTemplate({
+    occurrences: state.occurrences,
+    goals: state.weekGoals,
+    next,
+    effectiveFrom: today,
+    sessions: state.sessions,
+    idFactory: uid,
+    recordedAt: new Date().toISOString(),
+  });
+  const changed = state.activeTemplateId !== next.id || result.affectedWeeks.length > 0;
+  if (!changed) return;
+  state.occurrences = result.occurrences;
+  state.weekGoals = result.goals;
+  state.activeTemplateId = next.id;
+  state.activeTemplateSince = next.effectiveFrom && next.effectiveFrom > today ? next.effectiveFrom : today;
+  schedulePersist();
+}
 
 export const planSlice = {
   setTemplate(templateId: string | null): void {
@@ -148,21 +187,9 @@ export const planSlice = {
     const next = resolveTemplate(nextId);
     if (!next) return '模板不存在';
     const today = businessDate();
-    const result = switchTemplate({
-      occurrences: [...state.occurrences],
-      goals: [...state.weekGoals],
-      next,
-      effectiveFrom: today,
-      sessions: [...state.sessions],
-      idFactory: uid,
-      recordedAt: new Date().toISOString(),
-    });
-    if (state.activeTemplateId === nextId && !result.affectedWeeks.length) return null;
-    state.occurrences = result.occurrences;
-    state.weekGoals = result.goals;
-    state.activeTemplateId = nextId;
-    state.activeTemplateSince = today;
-    schedulePersist();
+    const issue = activationIssue(next, today);
+    if (issue) return issue;
+    activateTemplate(next, today);
     return null;
   },
 
@@ -200,6 +227,12 @@ export const planSlice = {
   saveTemplate(next: Template, options: { applyToPlan?: boolean } = {}): string | null {
     const issues = validateTemplate(next);
     if (issues.length) return issues[0]!.message;
+    const applyToPlan = options.applyToPlan !== false && state.activeTemplateId === next.id;
+    const today = businessDate();
+    if (applyToPlan) {
+      const issue = activationIssue(next, today);
+      if (issue) return issue; // 先检查，不把部分保存的错误流程宣称「未改动」。
+    }
 
     const existingIndex = state.customTemplates.findIndex((t) => t.id === next.id);
     const builtin = TEMPLATE_BY_ID.get(next.id);
@@ -212,10 +245,7 @@ export const planSlice = {
       state.customTemplates = [...state.customTemplates, next];
     }
 
-    if (options.applyToPlan !== false && state.activeTemplateId === next.id) {
-      const error = planSlice.applyTemplate(next.id);
-      if (error) return error;
-    }
+    if (applyToPlan) activateTemplate(next, today);
     schedulePersist();
     return null;
   },

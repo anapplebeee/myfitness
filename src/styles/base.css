@@ -177,7 +177,6 @@ a {
   width: 100%;
   max-width: 1180px;
   padding: 0 var(--shell-pad) max(168px, var(--tabbar-clearance));
-  transition: padding-bottom 0.3s var(--ease-out);
   flex: 1;
   /* 横向滑页时裁掉滑出的部分；clip 不会创建纵向滚动容器 */
   position: relative;
@@ -276,7 +275,7 @@ a {
 }
 
 .stage--anim .stage__pane {
-  transition: transform 0.24s var(--ease-out);
+  transition: transform var(--swipe-settle, 180ms) var(--ease-out);
   pointer-events: none;
 }
 
@@ -289,7 +288,6 @@ a {
 .slide-next-leave-active,
 .slide-prev-enter-active,
 .slide-prev-leave-active {
-  /* 0.26s：再长就觉得"点了要等一下"，再短看不出方向 */
   transition: transform 0.26s var(--ease-out);
   will-change: transform;
 }
@@ -325,24 +323,37 @@ a {
   transform: translateX(100%);
 }
 
+.sheet-enter-active { --sheet-motion: var(--motion-sheet-in); }
+.sheet-leave-active { --sheet-motion: var(--motion-sheet-out); }
 .sheet-enter-active,
 .sheet-leave-active {
-  transition: opacity 0.28s var(--ease-out);
+  /* 根元素保留同一时长，Vue 结束过渡才卸载；只有遮罩淡入。 */
+  transition: visibility var(--sheet-motion) linear;
+}
+
+.sheet-enter-active::before,
+.sheet-leave-active::before {
+  transition: opacity var(--sheet-motion) var(--ease-out);
 }
 
 .sheet-enter-active .sheet__panel,
 .sheet-leave-active .sheet__panel {
-  transition: transform 0.28s var(--ease-out);
+  transition: transform var(--sheet-motion) var(--ease-out);
 }
 
 .sheet-enter-from,
 .sheet-leave-to {
+  visibility: hidden;
+}
+
+.sheet-enter-from::before,
+.sheet-leave-to::before {
   opacity: 0;
 }
 
 .sheet-enter-from .sheet__panel,
 .sheet-leave-to .sheet__panel {
-  transform: translateY(28px) scale(0.98);
+  transform: translateY(18px);
 }
 
 /*
@@ -364,8 +375,8 @@ a {
   *,
   *::before,
   *::after {
-    animation-duration: 0.001ms !important;
-    transition-duration: 0.001ms !important;
+    animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -407,12 +418,6 @@ a {
   transition: transform 0.2s var(--ease-smooth), box-shadow 0.22s var(--ease-smooth), border-color 0.2s ease;
 }
 
-.bar__fill,
-.mb__fill {
-  transition: width 0.42s var(--ease-smooth);
-  will-change: width;
-}
-
 @media (hover: hover) {
   .tap-card:hover {
     box-shadow: 0 2px 6px rgba(17, 20, 17, 0.06), 0 22px 40px -24px rgba(17, 20, 17, 0.32);
@@ -429,14 +434,19 @@ a {
   .mb__fill {
     transition: none !important;
   }
+  .brand:active,
+  .chip--tap:active,
   .tap-card:active,
-  .btn:active {
+  .btn:active,
+  .day:active,
+  .mcal__cell:active,
+  .set__check:active {
     transform: none !important;
   }
 }
 
 
-/* ---------- Round 2 UI polish: zero-blur crisp surfaces & smooth sheet physics ---------- */
+/* ---------- 交互表面 ---------- */
 
 .card--ink {
   box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -469,18 +479,14 @@ a {
 
 .overlay-enter-active,
 .overlay-leave-active {
-  transition: transform 0.22s var(--ease-smooth), opacity 0.2s var(--ease-smooth);
-  will-change: transform, opacity;
+  /* transform（包括 will-change: transform）会让子级 fixed 弹层以
+     带边距的页面而非视口定位。快速开弹层时仍需覆盖整屏并接住边缘点按。 */
+  transition: opacity 0.18s var(--ease-out);
 }
 
-.overlay-enter-from {
-  opacity: 0;
-  transform: translateY(14px);
-}
-
+.overlay-enter-from,
 .overlay-leave-to {
   opacity: 0;
-  transform: translateY(8px);
 }
 
 .pane-ghost {

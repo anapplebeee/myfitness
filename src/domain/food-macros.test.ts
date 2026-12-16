@@ -45,6 +45,17 @@ describe('macroTotal', () => {
 });
 
 describe('dayMacroSummary', () => {
+  it('分开实录、计划估算与异常；总量和餐数只算实录，同一餐不重复计数', () => {
+    const real = entry({ id: 'r', kcal: 160, protein: 10 });
+    const summary = dayMacroSummary([
+      real, { ...real, id: 'r2', source: 'manual' },
+      { ...real, id: 'p', source: 'plan', slot: 'lunch', carb: 42 },
+      { ...real, id: 'u', kcal: Number.NaN, slot: 'snack' },
+    ]);
+    expect(summary).toMatchObject({ kcal: 320, protein: 20, entryCount: 2, plans: 1, uncertain: 1, slots: 1 });
+    expect(summary.carb.completeness).toBe('none');
+  });
+
   it('没有条目时碳水脂肪为未计', () => {
     const summary = dayMacroSummary([]);
     expect(summary.entryCount).toBe(0);

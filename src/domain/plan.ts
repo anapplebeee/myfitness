@@ -40,6 +40,15 @@ export function templateHorizonEnd(template: Template): string | null {
   return template.effectiveTo ?? null;
 }
 
+/** 全为一次性排期也不是常规模板；但用户明确顺延的日期不因这个推导被裁剪。 */
+export function templateSwitchEnd(template: Template): string | null {
+  const explicit = templateHorizonEnd(template);
+  if (explicit) return explicit;
+  return template.days.length && template.days.every((day) => day.date)
+    ? (template.days.map((day) => day.date!).sort().at(-1) ?? null)
+    : null;
+}
+
 /**
  * 某一训练日在指定周的计划日期。
  * 写了 date 的训练日只在它所在的那一周出现，不按 slot 每周重复。
@@ -146,9 +155,25 @@ export interface PlanChangeResult {
   affectedWeeks: string[];
 }
 
+export function templateActivationIssue(template: Template, today: string): string | null {
+  const until = templateSwitchEnd(template);
+  if (until && until < today) return '这套限期模板已结束，现有训练计划未改动';
+  const from = template.effectiveFrom && template.effectiveFrom > today ? template.effectiveFrom : today;
+  const weekStart = mondayOf(from);
+  for (let w = 0; w < PREDEFINED_WEEKS; w++) {
+    const week = addDays(weekStart, w * 7);
+    if (template.days.some((day) => {
+      const date = scheduledDateForDay(day, week);
+      return date && inTemplateWindow(template, date, from) && !day.placeholder && day.exercises.some((ex) => !ex.skip);
+    })) return null;
+  }
+  return '这套模板近期没有可开练的安排，现有训练计划未改动';
+}
+
 /**
  * 换模板：只改生效日及以后、且未开始的项目（09:25）。
- * 已开始/完成项目与历史会话不动；原 N 不变，A 按新集合重算，记一次调整。
+ * 限期模板只改变有效区间，不吞掉区间外的安排。保留已开始/完成项目，
+ * 不自动在已关联训练的日期叠加另一项。原 N 不变，A 按新集合重算。
  */
 export function switchTemplate(options: {
   occurrences: PlannedOccurrence[];
@@ -160,20 +185,30 @@ export function switchTemplate(options: {
   recordedAt: string;
 }): PlanChangeResult {
   const { occurrences, goals, next, effectiveFrom, sessions, idFactory, recordedAt } = options;
+  const unchanged = { occurrences, goals, affectedWeeks: [] };
+  if (templateActivationIssue(next, effectiveFrom)) return unchanged;
+  const from = next.effectiveFrom && next.effectiveFrom > effectiveFrom ? next.effectiveFrom : effectiveFrom;
+  const until = templateSwitchEnd(next);
+  const firstWeek = mondayOf(from);
+  const projectedThrough = addDays(firstWeek, PREDEFINED_WEEKS * 7 - 1);
+  const inScope = (date: string) => date >= from && (until === null || (date <= until && date <= projectedThrough));
   const started = new Set<string>();
   for (const s of sessions) {
     if (!s.deletedAt && s.occurrenceId && (s.status === 'active' || s.status === 'paused' || s.status === 'completed')) {
       started.add(s.occurrenceId);
     }
   }
+  const occupiedDates = new Set(occurrences
+    .filter((o) => o.disposition === 'scheduled' && started.has(o.id))
+    .map((o) => o.scheduledDate));
   const version = `${next.id}@v${next.version}`;
   const slots = new Set(next.days.map((day) => `${next.id}-${day.id}`));
   const kept = occurrences.map((o): PlannedOccurrence => {
-    if (o.scheduledDate < effectiveFrom || started.has(o.id)) return o;
+    if (!inScope(o.scheduledDate) || started.has(o.id)) return o;
     const sameSlot = o.planVersionId === version && slots.has(o.slotId);
-    if (sameSlot && inTemplateWindow(next, o.scheduledDate, effectiveFrom)) {
+    if (sameSlot && inTemplateWindow(next, o.scheduledDate, from)) {
       // 同版本重选不重复建课。A→B→A 只恢复曾由切换取消的项目，保留原 ID 与顺延日期。
-      if (o.disposition !== 'cancelled' || o.cancelledByTemplateSwitch !== true) return o;
+      if (o.disposition !== 'cancelled' || o.cancelledByTemplateSwitch !== true || occupiedDates.has(o.scheduledDate)) return o;
       const revived: PlannedOccurrence = { ...o, disposition: 'scheduled', disposedAt: recordedAt };
       delete revived.cancelledByTemplateSwitch;
       delete revived.dispositionReason;
@@ -191,16 +226,20 @@ export function switchTemplate(options: {
 
   const merged = ensureOccurrences(kept, {
     template: next,
-    fromWeekStart: mondayOf(effectiveFrom),
+    fromWeekStart: firstWeek,
     weeks: PREDEFINED_WEEKS,
-    today: effectiveFrom,
+    today: from,
     idFactory,
-  });
+  }).map((o, i): PlannedOccurrence =>
+    i >= kept.length && occupiedDates.has(o.scheduledDate)
+      ? { ...o, disposition: 'cancelled', dispositionReason: '当日已有开始或完成的计划训练', disposedAt: recordedAt }
+      : o,
+  );
 
   // ensureOccurrences 保持旧项目顺序，只在末尾追加新项目。仅变动的周需要重算和审计。
   const changed = new Set<string>();
   merged.forEach((o, i) => { if (o !== occurrences[i]) changed.add(o.weekStart); });
-  if (!changed.size) return { occurrences, goals, affectedWeeks: [] };
+  if (!changed.size) return unchanged;
   const relevant = merged.filter((o) => changed.has(o.weekStart));
   const before = scheduledIdsByWeek(occurrences, changed);
   const after = scheduledIdsByWeek(relevant, changed);

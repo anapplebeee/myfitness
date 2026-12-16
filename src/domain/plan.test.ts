@@ -329,11 +329,44 @@ describe('AC-T02 · 换模板只影响未来', () => {
 
   it('切换导致零排课后再启用，恢复先前明确选择的最低目标，而非原始计划上限', () => {
     const plan = startingPlan();
+    const current = plan.occurrences.filter((o) => o.weekStart === WEEK);
+    current[0]!.disposition = 'excused';
+    current[1]!.scheduledDate = '2026-10-23';
     plan.goals.find((g) => g.weekStart === WEEK)!.minimumTarget = 1;
-    const pause = switchOnMonday(plan, { ...b, effectiveFrom: '2026-10-26' });
+    const reschedule = (state: { occurrences: PlannedOccurrence[]; goals: WeekGoal[] }, next: Template) =>
+      switchTemplate({ ...state, next, sessions: [], idFactory, effectiveFrom: '2026-10-22', recordedAt: '2026-10-22T10:00:00Z' });
+    const pause = reschedule(plan, { ...b, days: [b.days[0]!] });
     expect(pause.goals.find((g) => g.weekStart === WEEK)?.minimumTarget).toBe(0);
-    const back = switchOnMonday(pause, a);
+    const back = reschedule(pause, a);
     expect(back.goals.find((g) => g.weekStart === WEEK)?.minimumTarget).toBe(1);
+  });
+
+  it('限期窗口之外不取消、不写调整，已开始同日不出现两项可执行安排', () => {
+    const plan = startingPlan();
+    const locked = plan.occurrences.find((o) => o.scheduledDate === TODAY)!;
+    const bounded = { ...b, effectiveFrom: TODAY, effectiveTo: TODAY, days: [{ ...b.days[1]!, date: TODAY }] };
+    const changed = switchOnMonday(plan, bounded, [{ ...session('began', TODAY, locked.id), status: 'paused' }]);
+    expect(changed.occurrences.slice(0, plan.occurrences.length)).toEqual(plan.occurrences);
+    expect(changed.affectedWeeks).toEqual([WEEK]);
+    expect(changed.occurrences.filter((o) => o.scheduledDate === TODAY).map((o) => o.disposition))
+      .toEqual(['scheduled', 'cancelled']);
+    expect(changed.occurrences.at(-1)?.dispositionReason).toContain('已有');
+    expect(changed.goals.filter((g) => g.weekStart !== WEEK)).toEqual(plan.goals.filter((g) => g.weekStart !== WEEK));
+    const currentWeek = changed.goals.find((g) => g.weekStart === WEEK)!;
+    expect(currentWeek.minimumTarget).toBe(2);
+    expect(currentWeek.adjustments[0]?.afterOccurrenceIds).toEqual(currentWeek.adjustments[0]?.beforeOccurrenceIds);
+  });
+
+  it('不把逾期或只有过去一次性课程的模板当成空模板批量取消', () => {
+    const plan = startingPlan();
+    const expired = { ...b, effectiveTo: previous };
+    const oneOff = { ...b, days: [{ ...b.days[0]!, date: previous }] };
+    for (const next of [expired, oneOff]) {
+      const result = switchOnMonday(plan, next);
+      expect(result.occurrences).toBe(plan.occurrences);
+      expect(result.goals).toBe(plan.goals);
+      expect(result.affectedWeeks).toEqual([]);
+    }
   });
 
   it('取消未来项目并建立新项目，原 N 不变，记调整', () => {

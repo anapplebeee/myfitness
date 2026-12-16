@@ -25,33 +25,42 @@ import { planExerciseCaption } from '../domain/session-target';
 import { useToast } from '../composables/useToast';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 
-const props = defineProps<{ templateId: string }>();
+const props = defineProps<{ templateId: string; unsavedTemplate?: Template }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const { push } = useToast();
 const draft = ref<Template | null>(null);
 const baseline = ref<Template | null>(null);
 const activeDayId = ref<string>('');
+const editingDraft = ref(false);
+const reviewingDraft = computed(() => Boolean(props.unsavedTemplate) && !editingDraft.value);
 const pickerOpen = ref(false);
 const customOpen = ref(false);
 const library = computed(() => mergeExercises(store.state.customExercises ?? []));
 
 const confirmation = ref(false);
+const savingInactive = ref(false);
+const inactiveSaveFailed = ref(false);
+let lastRequestedDraft: Template | null = null;
+function close(): void {
+  if (!savingInactive.value) emit('close');
+}
 
 // 返回键/边缘返回：先关浮层，再退出编辑器
-useBackLayer(() => emit('close'));
+useBackLayer(close);
 useSheetBack(pickerOpen, () => { pickerOpen.value = false; });
 useSheetBack(confirmation, () => { confirmation.value = false; });
 
 watch(
-  () => props.templateId,
-  (id) => {
-    const source = store.templateById(id);
+  () => [props.templateId, props.unsavedTemplate] as const,
+  ([id, unsaved]) => {
+    const source = unsaved ?? store.templateById(id);
     if (!source) return;
     const copy = cloneTemplate(source);
     draft.value = copy;
     baseline.value = cloneTemplate(source);
     activeDayId.value = copy.days[0]?.id ?? '';
+    editingDraft.value = false;
   },
   { immediate: true },
 );
@@ -70,6 +79,11 @@ const changed = computed(() => {
 const isActiveTemplate = computed(() => store.state.activeTemplateId === props.templateId);
 
 const weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+function toggleDraftEdit(): void {
+  editingDraft.value = !editingDraft.value;
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
 
 function setTitle(value: string): void {
   if (!draft.value) return;
@@ -144,9 +158,13 @@ function onToggleSuperset(index: number): void {
 }
 
 function save(): void {
-  if (!draft.value) return;
+  if (!draft.value || savingInactive.value) return;
   if (errors.value.length) {
     push(errors.value[0]!.message, 'error');
+    return;
+  }
+  if (props.unsavedTemplate) {
+    void saveInactive();
     return;
   }
   if (changed.value && isActiveTemplate.value) {
@@ -154,6 +172,41 @@ function save(): void {
     return;
   }
   commit();
+}
+
+async function saveInactive(): Promise<void> {
+  if (!draft.value || draft.value.id !== props.unsavedTemplate?.id) return;
+  const next = { ...cloneTemplate(draft.value), version: 1 };
+  const existing = store.templateById(next.id);
+  if (store.state.activeTemplateId === next.id || (existing && (!lastRequestedDraft || !isSameTemplate(existing, lastRequestedDraft)))) {
+    push('另一个模板已占用此草稿，请返回重新生成。现有计划未改动。', 'error');
+    return;
+  }
+
+  const error = store.saveTemplate(next, { applyToPlan: false });
+  if (error) {
+    push(error, 'error');
+    return;
+  }
+  lastRequestedDraft = cloneTemplate(next);
+  savingInactive.value = true;
+  inactiveSaveFailed.value = false;
+  const saved = await store.flush();
+  savingInactive.value = false;
+  if (!saved) {
+    // This was an explicit save; keep the pending draft/editable input rather than
+    // claiming persistence, applying the template, or silently dropping the request.
+    inactiveSaveFailed.value = true;
+    push('尚未确认保存，请重试。当前计划未启用这个模板。', 'error');
+    return;
+  }
+  const confirmed = store.templateById(next.id);
+  if (!confirmed || !isSameTemplate(confirmed, next)) {
+    push('保存期间数据已变化，请重新查看模板列表。', 'error');
+    return;
+  }
+  push('已保存到我的模板，未启用', 'success');
+  emit('close');
 }
 
 function commit(): void {
@@ -200,42 +253,102 @@ const filteredGroups = computed(() => {
 </script>
 
 <template>
-  <div v-if="draft" class="editor">
+  <div v-if="draft" class="editor" :class="{ 'editor--draft': unsavedTemplate }" :inert="savingInactive" :aria-busy="savingInactive">
     <header class="editor__head">
-      <button class="icon-btn" aria-label="返回" @click="emit('close')">
+      <button class="icon-btn" aria-label="返回" @click="close">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M15 6l-6 6 6 6" />
         </svg>
       </button>
       <div class="editor__title">
-        <p class="label label--plain">模板 v{{ draft.version }}</p>
-        <p class="h3">{{ draft.title || '未命名模板' }}</p>
+        <template v-if="unsavedTemplate">
+          <p class="editor__eyebrow">教练<span> / </span>本机方案</p>
+          <h1>{{ reviewingDraft ? '审阅' : '编辑' }}<wbr>训练草稿</h1>
+        </template>
+        <template v-else>
+          <p class="label label--plain">模板 v{{ draft.version }}</p>
+          <p class="h3">{{ draft.title || '未命名模板' }}</p>
+        </template>
       </div>
-      <button class="btn btn--action btn--sm" :disabled="!changed && !errors.length" @click="save">保存</button>
+      <button v-if="unsavedTemplate" class="btn btn--ghost btn--sm editor__switch" type="button" @click="toggleDraftEdit">
+        {{ reviewingDraft ? '编辑草稿' : '回到预览' }}
+      </button>
+      <button v-else class="btn btn--action btn--sm" :disabled="(!changed && !errors.length) || savingInactive" @click="save">保存</button>
     </header>
 
+    <section v-if="unsavedTemplate" class="card card--ink editor__overview" aria-label="草稿概要">
+      <div class="editor__overview-top">
+        <p class="editor__eyebrow">安排总览</p>
+        <span class="editor__tag">未启用</span>
+      </div>
+      <h2>{{ (draft.title || '未命名模板').replace(/^本机草稿\s*·\s*/, '') }}</h2>
+      <p>{{ templateSummary(draft) }}</p>
+    </section>
+    <p v-if="unsavedTemplate" class="editor__scope">
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M10 2.8 16.3 5v4.5c0 3.5-2.5 6-6.3 7.7-3.8-1.7-6.3-4.2-6.3-7.7V5z"/><path d="m7.1 9.8 2 2 3.8-4"/>
+      </svg>
+      <span>只保存模板，不会自动启用、修改排期或更改训练记录。</span>
+    </p>
+    <p v-if="inactiveSaveFailed" class="tiny" role="status">
+      这次保存尚未确认。编辑内容仍在，可重试；关闭后待保存的模板可能随本机重试保存，但不会启用。
+    </p>
     <div v-if="errors.length" class="editor__errors">
       <p v-for="(e, i) in errors.slice(0, 3)" :key="i" class="tiny">{{ e.message }}</p>
     </div>
 
-    <section class="card">
+    <section v-if="!reviewingDraft" class="card editor__fields">
       <div class="field">
-        <label class="tiny">模板名称</label>
-        <input class="input" :value="draft.title" @input="setTitle(($event.target as HTMLInputElement).value)" />
+        <label class="tiny" for="editor-template-name">模板名称</label>
+        <input id="editor-template-name" class="input" :value="draft.title" @input="setTitle(($event.target as HTMLInputElement).value)" />
       </div>
       <div class="field" style="margin-top: 12px">
-        <label class="tiny">说明</label>
-        <input class="input" :value="draft.subtitle" @input="setSubtitle(($event.target as HTMLInputElement).value)" />
+        <label class="tiny" for="editor-template-description">说明</label>
+        <textarea id="editor-template-description" class="textarea editor__description" rows="2" :value="draft.subtitle" @input="setSubtitle(($event.target as HTMLTextAreaElement).value)" />
       </div>
       <div class="field" style="margin-top: 12px">
-        <label class="tiny">渐进规则</label>
-        <textarea class="textarea" :value="draft.progression" @input="setProgression(($event.target as HTMLTextAreaElement).value)" />
+        <label class="tiny" for="editor-template-progression">渐进规则</label>
+        <textarea id="editor-template-progression" class="textarea" :value="draft.progression" @input="setProgression(($event.target as HTMLTextAreaElement).value)" />
       </div>
       <p class="tiny editor__summary">{{ templateSummary(draft) }}</p>
     </section>
 
-    <!-- 训练日 -->
-    <section class="section">
+    <section v-if="reviewingDraft" class="editor__review" aria-labelledby="review-days-title">
+      <div class="editor__section-head">
+        <h2 id="review-days-title">训练日</h2>
+        <p>点选查看动作</p>
+      </div>
+      <div class="editor__day-grid" role="group" aria-label="草稿训练日">
+        <button v-for="day in draft.days" :key="day.id" type="button"
+          :aria-pressed="day.id === activeDayId" @click="activeDayId = day.id">
+          <span>{{ weekdayNames[day.slot] }}</span>
+          <strong>{{ day.title || '未命名' }}</strong>
+        </button>
+      </div>
+      <div v-if="activeDay" class="editor__preview card">
+        <div class="editor__section-head editor__preview-head">
+          <h2>{{ activeDay.title || '未命名' }}</h2>
+          <p>{{ activeDay.exercises.length }} 个动作</p>
+        </div>
+        <ol class="editor__exercise-list">
+          <li v-for="(ex, i) in activeDay.exercises" :key="i">
+            <span aria-hidden="true" class="editor__index">{{ String(i + 1).padStart(2, '0') }}</span>
+            <span>
+              <strong>{{ exerciseName(ex.exerciseId) }}</strong>
+              <small>{{ planExerciseCaption({ ...ex, mode: lookupExercise(ex.exerciseId)?.mode }) }}</small>
+            </span>
+          </li>
+        </ol>
+      </div>
+      <details v-if="draft.subtitle || draft.progression" class="editor__notes" open>
+        <summary>模板说明与渐进规则</summary>
+        <p v-if="draft.progression">{{ draft.progression }}</p>
+        <p v-else-if="draft.subtitle">{{ draft.subtitle }}</p>
+      </details>
+    </section>
+
+    <!-- 训练日编辑 -->
+    <section v-if="!reviewingDraft" class="section">
       <div class="section__head">
         <h2 class="h2">训练日</h2>
         <button class="btn btn--ghost btn--sm" @click="onAddDay">加一天</button>
@@ -253,10 +366,10 @@ const filteredGroups = computed(() => {
       </div>
     </section>
 
-    <section v-if="activeDay" class="section">
+    <section v-if="activeDay && !reviewingDraft" class="section">
       <div class="card">
-        <div class="row gap-8">
-          <div class="field" style="flex: 1">
+        <div class="editor__day-fields">
+          <div class="field">
             <label class="tiny">名称</label>
             <input
               class="input"
@@ -264,7 +377,7 @@ const filteredGroups = computed(() => {
               @input="onDayTitle(activeDay.id, ($event.target as HTMLInputElement).value)"
             />
           </div>
-          <div class="field" style="width: 110px">
+          <div class="field">
             <label class="tiny">星期</label>
             <select
               class="input"
@@ -363,9 +476,11 @@ const filteredGroups = computed(() => {
     </section>
 
     <div class="editor__actions">
-      <button class="btn btn--ghost btn--lg" @click="emit('close')">取消</button>
-      <button class="btn btn--primary btn--lg" style="flex: 1" :disabled="errors.length > 0" @click="save">
-        {{ changed ? '保存为新版本' : '完成' }}
+      <button class="btn btn--ghost btn--lg" @click="close">
+        {{ inactiveSaveFailed ? '关闭' : '取消' }}
+      </button>
+      <button class="btn btn--action btn--lg editor__save" :disabled="errors.length > 0" @click="save">
+        {{ savingInactive ? '保存中…' : unsavedTemplate ? '保存为未启用模板' : changed ? '保存为新版本' : '完成' }}
       </button>
     </div>
 
@@ -445,23 +560,66 @@ const filteredGroups = computed(() => {
 .editor {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-bottom: 90px;
+  gap: var(--sp-3);
+  max-width: 680px;
+  margin-inline: auto;
+  padding-top: var(--sp-3);
 }
-
+.editor--draft {
+  min-height: calc(100dvh - max(24px, var(--workflow-safe-bottom)) - env(safe-area-inset-top, 0px));
+}
+.editor .section { margin-top: var(--sp-2); }
 .editor__head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
+  min-height: 48px;
 }
-
-.editor__title {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.editor__head .icon-btn { width: 44px; min-height: 44px; border-radius: var(--radius-sm); }
+.editor__title { min-width: 0; overflow-wrap: anywhere; }
+.editor__title h1 { font-size: clamp(19px, 5.6vw, 23px); font-weight: var(--fw-bold); line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.editor__eyebrow { color: var(--text-2); font-size: var(--fs-caption); font-weight: var(--fw-medium); line-height: 1.45; }
+.editor__eyebrow span { opacity: .65; }
+.editor__switch { min-height: 44px; padding-inline: 10px; white-space: nowrap; }
+.editor__overview {
+  padding: var(--sp-4);
+  background: radial-gradient(95% 145% at 96% -8%, var(--ink-glow), transparent 85%), var(--surface-ink);
 }
-
+.editor__overview-top { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.editor__overview .editor__eyebrow { color: var(--action); }
+.editor__overview h2 {
+  margin-block: var(--sp-2) var(--sp-1);
+  font-size: clamp(21px, 6.5vw, 26px);
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.editor__overview > p { color: rgba(var(--inv-rgb), .75); font-size: var(--fs-label); }
+.editor__tag { background: rgba(var(--inv-rgb), .09); border: 1px solid rgba(var(--inv-rgb), .17); border-radius: 999px; padding: 2px 8px; font-size: var(--fs-caption); white-space: nowrap; }
+.editor__scope { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 4px 2px; font-size: var(--fs-label); color: var(--text-2); line-height: 1.5; }
+.editor__scope svg { flex: none; color: var(--action-ink); margin-top: 1px; }
+.editor__review { display: grid; gap: var(--sp-3); }
+.editor__section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.editor__section-head h2 { font-size: var(--fs-h2); font-weight: var(--fw-bold); overflow-wrap: anywhere; }
+.editor__section-head p { color: var(--text-2); font-size: var(--fs-caption); }
+.editor__day-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: var(--sp-2); }
+.editor__day-grid button { min-height: 56px; display: grid; justify-items: start; gap: 2px; text-align: left; padding: 8px 11px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.editor__day-grid button span { font-size: var(--fs-caption); color: var(--text-2); }
+.editor__day-grid button[aria-pressed="true"] { background: var(--action-soft); border-color: var(--action-ink); }
+.editor__day-grid button[aria-pressed="true"] span { color: var(--action-ink); }
+.editor__preview { padding: 4px var(--sp-4); }
+.editor__preview-head { padding-block: var(--sp-2); }
+.editor__exercise-list { margin: 0; padding: 0; list-style: none; }
+.editor__exercise-list li { min-height: 47px; display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: var(--sp-2); padding-block: 6px; border-top: 1px solid var(--line); }
+.editor__exercise-list strong, .editor__exercise-list small { display: block; overflow-wrap: anywhere; }
+.editor__exercise-list small { color: var(--text-2); font-size: var(--fs-caption); }
+.editor__index { display: grid; place-items: center; width: 28px; height: 28px; background: var(--paper-deep); color: var(--text-2); border-radius: 8px; font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.editor__notes { padding-inline: 2px; color: var(--text-2); font-size: var(--fs-label); }
+.editor__notes summary { cursor: pointer; min-height: 44px; padding-block: 11px; font-weight: var(--fw-medium); }
+.editor__notes p { margin: 0 0 var(--sp-2); line-height: 1.5; }
+.editor__day-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(92px, .58fr); gap: var(--sp-2); }
+.editor__description { min-height: 64px; }
 .editor__errors {
   padding: 11px 14px;
   border-radius: 14px;
@@ -535,9 +693,18 @@ const filteredGroups = computed(() => {
   bottom: 0;
   display: flex;
   gap: 10px;
-  padding: 10px 0 max(12px, env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(242, 240, 234, 0) 0%, var(--paper) 36%);
+  z-index: 4;
+  margin-top: auto;
+  padding: var(--sp-2) 0 max(var(--sp-2), var(--workflow-safe-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
 }
+.editor__actions .btn { min-height: 48px; }
+.editor__save { flex: 1; font-weight: var(--fw-bold); }
+@media (max-height: 480px) {
+  .editor__actions { position: static; }
+}
+
 
 .picker {
   display: flex;

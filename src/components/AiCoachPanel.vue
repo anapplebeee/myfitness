@@ -5,10 +5,10 @@
  * 设计原则（来自 00:24 与 AC-AI01~04）：
  * - AI 是**可选**的：没配置也能用全部记录功能，这里只提示"去配置"
  * - 首次外发必须显式确认，并写清数据会发给哪个域名
- * - 模型输出永远先变成"草稿"，经业务校验后才可采纳，采纳前不改任何事实
+ * - 模型输出仅供审阅，允许打开手工计划页，不直接修改任何事实
  * - 失败要说清原因和下一步，不能只弹"出错了"
  */
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, onDeactivated, ref } from 'vue';
 import { store } from '../store/appStore';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
@@ -24,11 +24,13 @@ import {
   type AiSettings,
 } from '../store/aiSettings';
 import { AI_TIMEOUT_MS, callModel, type ChatMessage } from '../domain/ai-client';
-import { buildAiContext, renderContext } from '../domain/ai-context';
-import { parseDraft, validateDraft, type Draft, type DraftValidation } from '../domain/ai-draft';
-import { canAdopt } from '../domain/ai-adopt';
+import { buildAiContext, renderContext, type AiContext } from '../domain/ai-context';
+import { parseDraft, validateDraft, type Draft } from '../domain/ai-draft';
+import { previewWeekTarget, stateFingerprint } from '../domain/ai-adopt';
+import { exerciseName } from '../content/exercises';
 import { parseMarkdownLite } from '../domain/markdown-lite';
 
+const emit = defineEmits<{ (event: 'review-week', weekStart: string): void }>();
 const { push } = useToast();
 
 const settings = ref<AiSettings>(loadAiSettings());
@@ -47,10 +49,8 @@ const busy = ref(false);
 const answerBlocks = computed(() => (answer.value ? parseMarkdownLite(answer.value) : []));
 const answer = ref('');
 const draft = ref<Draft | null>(null);
-const validation = ref<DraftValidation | null>(null);
+const validation = computed(() => draft.value ? validateDraft(draft.value, store.state.profile) : null);
 const draftFingerprint = ref('');
-const nonce = ref('');
-const adoptedNonces = ref<Set<string>>(new Set());
 const errorText = ref('');
 
 let controller: AbortController | null = null;
@@ -58,10 +58,12 @@ let controller: AbortController | null = null;
 const SYSTEM_PROMPT = [
   '你是训练与身体数据助手。只基于给定数据回答，不要编造数字。',
   '数据分【实际数据】与【计划数据】两部分；计划不等于已完成。',
-  '标注为"未知"或列在【数据缺失】里的项目，你必须明确说不知道，不能用估计值替代。',
+  '标注为“未知”或列在【数据缺失】里的项目必须明确说不知道，不能用估计值替代。',
+  '饮食摘要只有已记录条目，不能推断全天总摄入或给出个体化食谱、精确热量处方。',
   '当用户要求调整训练安排时，用如下 JSON 输出建议（不要输出别的内容）：',
   '{"summary":"一句话说明","exercises":[{"exercise":"动作id或中文名","loadKg":数字或null,"reps":数字或null,"sets":数字或null,"reason":"理由"}],"weeklyGoal":数字或null}',
-  '动作名必须来自动作库。不确定就少给几条，不要猜。',
+  'weeklyGoal 仅指当前业务周的最低完成目标；只有用户明确求调整且有排期时才填写。不能修改排期或长期偏好。',
+  '动作名必须来自动作库。不能诊断或开具医疗、营养处方。不确定就少给几条，不要猜。',
 ].join('\n');
 
 function openConfig(): void {
@@ -106,6 +108,8 @@ function confirmAndSave(): void {
     return;
   }
 
+  stopRequest();
+  resetAnswer();
   draftSettings.value.egressConfirmed = true;
   draftSettings.value.confirmedEndpoint = e;
   settings.value = { ...draftSettings.value };
@@ -116,6 +120,8 @@ function confirmAndSave(): void {
 }
 
 function clearAll(): void {
+  stopRequest();
+  resetAnswer();
   settings.value = {
     ...settings.value,
     apiKey: '',
@@ -128,8 +134,7 @@ function clearAll(): void {
 }
 
 /** 构造要发的消息：系统提示 + 上下文 + 用户问题。 */
-function buildMessages(userText: string): ChatMessage[] {
-  const ctx = buildAiContext(store.state, businessDate());
+function buildMessages(userText: string, ctx: AiContext): ChatMessage[] {
   return [
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'system', content: renderContext(ctx) },
@@ -138,6 +143,7 @@ function buildMessages(userText: string): ChatMessage[] {
 }
 
 async function ask(): Promise<void> {
+  if (busy.value) return;
   const q = question.value.trim();
   if (!q) {
     push('先写一个问题', 'error');
@@ -148,25 +154,25 @@ async function ask(): Promise<void> {
     return;
   }
 
+  resetAnswer();
   busy.value = true;
-  errorText.value = '';
-  answer.value = '';
-  draft.value = null;
-  validation.value = null;
-  controller = new AbortController();
+  const request = new AbortController();
+  controller = request;
 
-  const fingerprint = store.aiStateFingerprint();
+  const today = businessDate();
+  const ctx = buildAiContext(store.state, today);
+  const fingerprint = stateFingerprint(store.state, today, ctx);
   const r = await callModel({
     endpoint: settings.value.endpoint,
     apiKey: settings.value.apiKey,
     model: settings.value.model,
-    messages: buildMessages(q),
-    signal: controller.signal,
+    messages: buildMessages(q, ctx),
+    signal: request.signal,
   });
+  if (controller !== request) return;
 
   busy.value = false;
   controller = null;
-
   if (!r.ok) {
     errorText.value = r.message;
     push(r.message, 'error');
@@ -174,73 +180,60 @@ async function ask(): Promise<void> {
   }
 
   answer.value = r.content;
-
-  // 模型可能给的是普通回答，也可能是可采纳的 JSON 建议
-  const d = parseDraft(r.content);
-  if (d) {
-    const v = validateDraft(d, store.state.profile);
-    draft.value = d;
-    validation.value = v;
-    draftFingerprint.value = fingerprint;
-    nonce.value = `ai_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  }
+  draft.value = parseDraft(r.content);
+  draftFingerprint.value = fingerprint;
 }
 
 function cancelAsk(): void {
   controller?.abort();
 }
 
-const staleness = computed(() => {
-  if (!draft.value) return false;
-  return store.aiStateFingerprint() !== draftFingerprint.value;
-});
-
-function adopt(): void {
-  if (!validation.value || !draft.value) return;
-  const outcome = canAdopt({
-    draft: draft.value,
-    draftFingerprint: draftFingerprint.value,
-    currentFingerprint: store.aiStateFingerprint(),
-    adoptedNonces: adoptedNonces.value,
-    nonce: nonce.value,
-    acceptedCount: validation.value.accepted.length,
-    now: new Date().toISOString(),
-  });
-
-  if (!outcome.ok) {
-    push(outcome.message, 'error');
-    return;
-  }
-
-  // 只采纳周目标这类"计划"变更；训练记录必须用户自己去练、去记
-  if (draft.value.weeklyGoal && draft.value.weeklyGoal !== store.state.weeklyGoal) {
-    store.adoptAiWeeklyGoal(draft.value.weeklyGoal);
-  }
-
-  adoptedNonces.value = new Set([...adoptedNonces.value, nonce.value]);
-  push('已采纳建议', 'success');
+function stopRequest(): void {
+  cancelAsk();
+  controller = null;
+  busy.value = false;
 }
 
-const canAdoptNow = computed(
-  () => Boolean(validation.value?.adoptable) && !staleness.value && !adoptedNonces.value.has(nonce.value),
+const staleness = computed(() =>
+  Boolean(draft.value) && draftFingerprint.value !== stateFingerprint(store.state, businessDate()),
+);
+const weekPreview = computed(() =>
+  draft.value && !staleness.value ? previewWeekTarget(draft.value, store.state, businessDate()) : null,
 );
 
-function reset(): void {
-  question.value = '';
+function reviewWeek(): void {
+  // A button may outlive midnight or a navigation transition. Recheck before routing.
+  const today = businessDate();
+  if (!draft.value || draftFingerprint.value !== stateFingerprint(store.state, today)) {
+    push('数据已变化，建议已过时。请重新生成。', 'error');
+    return;
+  }
+  const preview = previewWeekTarget(draft.value, store.state, today);
+  if (preview.status === 'change') emit('review-week', preview.weekStart);
+}
+
+function resetAnswer(): void {
   answer.value = '';
   draft.value = null;
-  validation.value = null;
+  draftFingerprint.value = '';
   errorText.value = '';
 }
 
-onBeforeUnmount(() => controller?.abort());
+function reset(): void {
+  stopRequest();
+  question.value = '';
+  resetAnswer();
+}
+
+onDeactivated(stopRequest);
+onBeforeUnmount(stopRequest);
 </script>
 
 <template>
   <section class="card ai">
     <div class="row between">
       <div>
-        <p class="label">AI 教练</p>
+        <p class="label">AI 基础问答 · 只读</p>
         <p class="tiny ai__sub">用你自己的 Key，直接连模型服务。数据不经过我们。</p>
       </div>
       <!--
@@ -293,7 +286,7 @@ onBeforeUnmount(() => controller?.abort());
         再把 JSON 摊出来只会让用户看到一堆括号。
       -->
       <div v-if="answer && !draft" class="ai__answer">
-        <p class="label">回答</p>
+        <p class="label">模型回答 · 仅供参考</p>
         <!--
           结构化渲染而不是 v-html：模型输出不可信，
           插值方式保证任何 HTML 都只会显示为文字。
@@ -340,37 +333,42 @@ onBeforeUnmount(() => controller?.abort());
         <p class="label">建议草稿</p>
         <p v-if="draft.summary" class="small ai__summary">{{ draft.summary }}</p>
 
-        <div v-if="validation.accepted.length" class="ai__items">
-          <p class="tiny" style="margin-bottom: 6px">可采纳</p>
+        <div v-if="!staleness && validation.accepted.length" class="ai__items">
+          <p class="tiny" style="margin-bottom: 6px">通过基础校验 · 仅供参考</p>
           <div v-for="(it, i) in validation.accepted" :key="i" class="ai__item">
-            {{ it.exercise }}
+            {{ exerciseName(it.exercise) }}
             <span v-if="it.sets"> · {{ it.sets }} 组</span>
             <span v-if="it.loadKg !== null"> · {{ it.loadKg }}kg</span>
             <span v-if="it.reps !== null"> × {{ it.reps }}</span>
           </div>
         </div>
 
-        <div v-if="validation.rejected.length" class="ai__items ai__items--bad">
-          <p class="tiny" style="margin-bottom: 6px">已拒绝（不会写入）</p>
+        <div v-if="!staleness && validation.rejected.length" class="ai__items ai__items--bad">
+          <p class="tiny" style="margin-bottom: 6px">已拒绝</p>
           <div v-for="(it, i) in validation.rejected" :key="i" class="ai__item ai__item--bad">
             {{ it.message }}
           </div>
         </div>
 
-        <p v-if="staleness" class="ai__stale">
-          生成建议后你的数据有更新，这份建议可能已过时。请重新生成再采纳。
+        <p v-if="staleness" class="ai__stale" role="status">
+          训练、计划或设置已变化，这份建议已过时。请重新生成。
         </p>
-
-        <button
-          class="btn btn--action btn--block"
-          style="margin-top: 10px"
-          :disabled="!canAdoptNow"
-          @click="adopt"
-        >
-          {{ adoptedNonces.has(nonce) ? '已采纳' : '采纳建议' }}
-        </button>
+        <div v-else-if="weekPreview?.status === 'change'" class="ai__items" data-testid="coach-week-preview">
+          <p class="small">本周最低目标 · {{ weekPreview.weekStart }} 起</p>
+          <p class="h3">{{ weekPreview.before }} → {{ weekPreview.after }} 次</p>
+          <p class="tiny">保留 {{ weekPreview.scheduled }} 个安排，长期偏好和训练记录不变。</p>
+          <button type="button" class="btn btn--ghost btn--sm" @click="reviewWeek">
+            打开周目标手动调整
+          </button>
+        </div>
+        <p v-else-if="weekPreview?.status === 'unavailable'" class="ai__stale" role="status">
+          本周目标建议不可用：{{ weekPreview.message }}
+        </p>
+        <p v-else-if="weekPreview?.status === 'same'" class="tiny ai__note">
+          与本周最低目标相同，无需调整。
+        </p>
         <p class="tiny ai__note" style="margin-top: 8px">
-          采纳只会改"周训练目标"这类计划项。训练记录仍然要你自己练、自己记。
+          AI 建议仅供参考。这里不会修改目标、排期、动作或训练记录。
         </p>
       </div>
     </template>
@@ -411,11 +409,11 @@ onBeforeUnmount(() => controller?.abort());
           <!-- 首次外发确认：必须明确说清发给谁 -->
           <div v-if="confirmingEgress" class="ai__consent">
             <p class="small">
-              每次提问时，会把你的训练与饮食摘要发送到
+              每次提问时，会把你输入的问题、训练与饮食摘要、最近体重及目标发送到
               <strong>{{ host }}</strong>。
             </p>
             <p class="tiny" style="margin-top: 6px">
-              不发送姓名、数据集 ID、同步口令。Key 只存在本机。
+              自动摘要不发送姓名、自由填写的训练标题、数据集 ID 或同步口令。Key 存在本机，用于请求所选端点。
             </p>
             <div class="row gap-8" style="margin-top: 10px">
               <button class="btn btn--ghost btn--sm" @click="confirmingEgress = false">取消</button>

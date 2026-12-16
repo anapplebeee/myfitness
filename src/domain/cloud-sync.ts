@@ -6,7 +6,7 @@
  * - 412 时拉远端做三方比对，分叉进入冲突预览；
  * - 响应丢失时复用同一幂等键，不推进新的 inflight。
  */
-import { detectConflict, type ConflictVerdict } from './sync';
+import { detectSnapshotConflict, type ConflictVerdict } from './sync';
 import { snapshotHash, type Snapshot } from './snapshot';
 import { CloudClientError, type CloudClient, type DatasetView } from './cloud-client';
 import type { CloudSyncCheckpoint } from '../store/cloudAuthStore';
@@ -46,7 +46,7 @@ export async function previewBinding(
     };
   }
 
-  const verdict = detectConflict({
+  const verdict = await detectSnapshotConflict(local, {
     localHash,
     remoteHash: remote.snapshotHash,
     baseHash: checkpoint.lastSyncedHash,

@@ -20,6 +20,13 @@ describe('waterTotal', () => {
     expect(waterTotal(undefined, '2026-10-27')).toBe(0);
   });
 
+  it('非法数值不能破坏有效饮水合计或产生虚假进度', () => {
+    const date = '2026-10-27';
+    expect(waterTotal([entry(date, Infinity), entry(date, Number.NaN), entry(date, 300)], date)).toBe(300);
+    expect(waterProgress(300, Infinity)).toBeNull();
+    expect(waterText(300, Infinity)).toBe('300 ml');
+  });
+
   it('负数被忽略', () => {
     expect(waterTotal([entry('2026-10-27', -500)], '2026-10-27')).toBe(0);
   });
@@ -40,6 +47,7 @@ describe('waterProgress', () => {
 describe('waterText', () => {
   it('未达标说还差多少，达标说超出多少', () => {
     expect(waterText(1200, 2000)).toBe('还差 800 ml');
+    expect(waterText(2000, 2000)).toBe('已达标');
     expect(waterText(2400, 2000)).toBe('已达标，超出 400 ml');
   });
 

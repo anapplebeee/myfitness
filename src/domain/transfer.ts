@@ -132,7 +132,8 @@ export interface ExportEnvelope {
     targetKcal: number | null;
     targetProtein: number | null;
     /** 最近一次采纳的自适应 TDEE；可缺省以兼容旧导出。 */
-    tdeeAdoption?: AppState['tdeeAdoption'];
+    /** null 表示未采纳；省略仅用于读取没有此字段的旧文件。 */
+    tdeeAdoption?: AppState['tdeeAdoption'] | null;
     weeklyGoal: number;
   };
   contentRefs: Array<{ packageId: string; version: number }>;
@@ -173,7 +174,7 @@ function pickRecords(state: AppState): ExportEnvelope['records'] {
     bodyGoalGrams: state.bodyGoalGrams,
     targetKcal: state.targetKcal,
     targetProtein: state.targetProtein,
-    ...(state.tdeeAdoption ? { tdeeAdoption: state.tdeeAdoption } : {}),
+    tdeeAdoption: state.tdeeAdoption ?? null,
     weeklyGoal: state.weeklyGoal,
   };
 }
@@ -265,7 +266,7 @@ export function previewImport(
   });
 
   // 1. 大小
-  const bytes = raw.length;
+  const bytes = raw.length > MAX_IMPORT_BYTES ? raw.length : new TextEncoder().encode(raw).length;
   if (bytes > MAX_IMPORT_BYTES) {
     return fail('too_large', `文件过大（${(bytes / 1024 / 1024).toFixed(1)} MiB），上限 16 MiB`);
   }
@@ -298,7 +299,7 @@ export function previewImport(
   if (env.schemaVersion < EXPORT_SCHEMA_VERSION) {
     return fail('schema_unknown', `文件版本 v${env.schemaVersion} 需要迁移，当前版本暂不支持`);
   }
-  if (!env.records || typeof env.records !== 'object') {
+  if (!env.records || typeof env.records !== 'object' || Array.isArray(env.records)) {
     return fail('not_envelope', '缺少 records');
   }
 
@@ -312,14 +313,24 @@ export function previewImport(
    * 这里统一拦成 not_envelope，让上层能给出可恢复的错误提示。
    */
   const rec = env.records as Record<string, unknown>;
-  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'customExercises', 'goals'] as const;
+  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'water', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'customExercises', 'goals'] as const;
   for (const key of RECORD_ARRAY_KEYS) {
     const v = rec[key];
-    if (v !== undefined && v !== null && !Array.isArray(v)) {
+    if (v !== undefined && !Array.isArray(v)) {
       return fail('not_envelope', `records.${key} 不是数组，文件可能已损坏`);
+    }
+    if (Array.isArray(v) && v.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
+      return fail('not_envelope', `records.${key} 含无法识别的记录`);
     }
   }
   const records = rec as ExportEnvelope['records'];
+  for (const session of records.sessions ?? []) {
+    if (!Array.isArray(session.exercises) || session.exercises.some((exercise) =>
+      !exercise || !Array.isArray(exercise.sets) ||
+      exercise.sets.some((set) => !set || typeof set !== 'object' || Array.isArray(set)))) {
+      return fail('not_envelope', '训练记录的动作或组次不完整，请重新导出');
+    }
+  }
 
   // 4. checksum（完整性，不阻断合并，但要提示）
   /*
@@ -472,8 +483,7 @@ export function applyImport(
      *
      * 原实现有三个问题：
      *   1. 漏了 goals 字段——用户的目标在替换后被静默清空；
-     *   2. weeklyGoal 用 `?? current.weeklyGoal`，但 0 不是 nullish，
-     *      导入文件里的 0 会被当成有效值，与 ai-context 的 `> 0` 判定冲突；
+     *   2. 旧文件中孤立的 weeklyGoal=0 不代表用户选择了自定计划；
      *   3. 依赖 {...current} 的隐式展开顺序来保留 datasetId 等字段，
      *      一旦有人调整展开位置就会静默改变行为。
      *
@@ -484,7 +494,8 @@ export function applyImport(
      * 不能因为一次导入就把用户的目标清空。
      */
     const goalList = Array.isArray(rec.goals) ? (rec.goals as Goal[]) : current.goals;
-    const weekGoal = typeof rec.weeklyGoal === 'number' && rec.weeklyGoal > 0
+    const unscheduled = rec.weeklyGoal === 0 && rec.profile?.weeklyTarget === 0 && rec.activeTemplateId === null;
+    const weekGoal = unscheduled || (Number.isInteger(rec.weeklyGoal) && rec.weeklyGoal > 0 && rec.weeklyGoal <= 7)
       ? rec.weeklyGoal
       : current.weeklyGoal;
     return {
@@ -507,11 +518,12 @@ export function applyImport(
         reminders: rec.reminders ?? current.reminders,
         activeTemplateId: rec.activeTemplateId ?? null,
         activeTemplateSince: rec.activeTemplateSince ?? null,
-        // 合并模式不覆盖本地已有内容：文件里没有的字段保留本机值
-        bodyGoalGrams: rec.bodyGoalGrams ?? current.bodyGoalGrams,
-        targetKcal: rec.targetKcal ?? current.targetKcal,
-        targetProtein: rec.targetProtein ?? current.targetProtein,
-        tdeeAdoption: rec.tdeeAdoption ?? current.tdeeAdoption,
+        // 明确导出的 null 表示未设置，不能继承另一份记录的目标。
+        bodyGoalGrams: rec.bodyGoalGrams === undefined ? current.bodyGoalGrams : rec.bodyGoalGrams,
+        targetKcal: rec.targetKcal === undefined ? current.targetKcal : rec.targetKcal,
+        targetProtein: rec.targetProtein === undefined ? current.targetProtein : rec.targetProtein,
+        // 即使两份目标热量碰巧相同，来源明确未采纳也不能沿用本机的撤销记录。
+        tdeeAdoption: rec.tdeeAdoption === undefined ? current.tdeeAdoption : rec.tdeeAdoption ?? undefined,
         weeklyGoal: weekGoal,
         /* 设备标识与引导状态保留本地：它们描述"这台设备"，不是业务数据 */
         datasetId: current.datasetId,
@@ -668,10 +680,9 @@ export function applyImport(
       customExercises: nextCustomExercises,
       goals: nextUserGoals,
       water: nextWater,
-      /* 目标与提醒是"当前设置"，合并时以文件为准；文件没有则保留本地 */
-      waterGoalMl: typeof rec.waterGoalMl === 'number' ? rec.waterGoalMl : current.waterGoalMl,
-      reminders: rec.reminders ?? current.reminders,
-      tdeeAdoption: rec.tdeeAdoption ?? current.tdeeAdoption,
+      /* 合并只追加记录，不覆盖用户已经设好的提醒和饮水目标。 */
+      waterGoalMl: current.waterGoalMl ?? rec.waterGoalMl,
+      reminders: current.reminders ?? rec.reminders,
     },
     // 统计口径必须覆盖全部实体类型，否则导入 10 条安排会显示"新增 0"
     added:

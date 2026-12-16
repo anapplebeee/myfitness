@@ -4,6 +4,7 @@ import {
   copyableEntries,
   entriesToCopy,
   frequentFoods,
+  frequentFoodLists,
   previousLoggedDate,
 } from './food-log';
 import type { FoodEntry } from './types';
@@ -91,5 +92,24 @@ describe('复制昨日与上一餐', () => {
     const breakfast = entriesToCopy(entries, '2026-11-27', 'breakfast');
     expect(breakfast?.sourceDate).toBe('2026-11-26');
     expect(copyableEntries(entries, '2026-11-26', 'lunch')).toEqual([]);
+  });
+});
+
+describe('常吃快捷入口', () => {
+  it('启用限制时两处常吃都只显示允许且有明确食物 ID 的实录，不动历史', () => {
+    const asOf = '2026-11-27';
+    const rows = [
+      entry({ id: 'a', date: asOf, label: '牛奶', foodId: 'milk' }),
+      entry({ id: 'b', date: asOf, label: '手工记录' }),
+      entry({ id: 'c', date: asOf, label: '鸡胸', foodId: 'chicken', slot: 'lunch' }),
+      entry({ id: 'd', date: asOf, label: '占位', foodId: 'chicken', source: 'plan' }),
+    ];
+    const result = frequentFoodLists(rows, asOf, new Set(['chicken']));
+    expect(result.all.map((f) => f.label)).toEqual(['鸡胸']);
+    expect(result.bySlot.get('breakfast')).toEqual(result.all);
+    expect(result.bySlot.get('lunch')).toEqual(result.all);
+    expect(frequentFoodLists(rows, asOf, new Set()).all).toHaveLength(0);
+    expect(frequentFoodLists(rows, asOf).all).toHaveLength(3);
+    expect(rows).toHaveLength(4);
   });
 });

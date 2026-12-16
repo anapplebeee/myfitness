@@ -35,18 +35,23 @@ let storage: ReturnType<typeof memoryStorage>;
 beforeEach(() => {
   vi.resetModules();
   storage = memoryStorage();
-  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
-  // 强制 IndexedDB 不可用，走 localStorage 回落路径
-  Object.defineProperty(globalThis, 'indexedDB', { value: undefined, configurable: true, writable: true });
-  Object.defineProperty(globalThis, 'window', {
-    value: { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout },
-    configurable: true,
-    writable: true,
-  });
+  vi.stubGlobal('localStorage', storage);
+  // 强制 IndexedDB 不可用，走 localStorage 回落路径。
+  vi.stubGlobal('indexedDB', undefined);
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
+afterEach(async () => {
+  try {
+    // resetModules 不会取消上一份 store 的 120 ms 防抖写入。趁它仍拥有自己的
+    // 存储时排空队列，否则旧快照会在下一用例初始化期间写进新的 localStorage。
+    const { store } = await import('./appStore');
+    expect(await store.flushPending()).toBe(true);
+    expect((await import('./runtime')).saveTimer).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
 });
 
 /** 造一份最小但合法的导出信封。 */
@@ -226,3 +231,59 @@ describe('applyImportPreview · 目标不丢失（CRITICAL）', () => {
 
 
 
+
+describe('整份数据写入回滚', () => {
+  it('清空失败恢复原引用和代次；重试保存不会偷偷清空', async () => {
+    const { store } = await import('./appStore');
+    await store.init();
+    await store.flush();
+    const original = store.state.sessions;
+    const before = store.generation.value;
+    const set = storage.setItem;
+    storage.setItem = () => { throw new Error('full'); };
+    const result = await store.commitTransfer(store.wipeLocal);
+    expect(result.ok).toBe(false);
+    expect(store.state.sessions).toBe(original);
+    expect(store.generation.value).toBe(before);
+    storage.setItem = set;
+    expect(await store.flush()).toBe(true);
+    await store.init();
+    expect(store.state.sessions).toEqual(original);
+  });
+
+  it('旧文件缺必需数据块时不允许替换；坏备份不再暴露为可恢复项', async () => {
+    const { store } = await import('./appStore');
+    await store.init();
+    const before = store.state.sessions;
+    expect(store.state.lastBackupKey).toBeNull();
+    const partial = JSON.parse(envelope(store.datasetId(), 's_incomplete'));
+    delete partial.records.weights;
+    const preview = store.previewImportJson(JSON.stringify(partial));
+    expect(store.applyImportPreview(preview, 'replace')).toMatch(/缺少/);
+    expect(store.state.sessions).toBe(before);
+    expect(store.state.lastBackupKey).toBeNull();
+    const valid = store.previewImportJson(envelope(store.datasetId(), 's_valid'));
+    expect((await store.commitTransfer(() => store.applyImportPreview(valid, 'replace'))).ok).toBe(true);
+    storage.setItem(store.state.lastBackupKey!, JSON.stringify({ version: 999 }));
+    expect(store.latestBackup()).toBeNull();
+    expect(store.restoreBackup()).toMatch(/没有可恢复/);
+    expect(store.state.sessions[0]?.id).toBe('s_valid');
+  });
+
+  it('同一轮写入互斥，失败时不会用旧备份覆盖等待期间录入的新记录', async () => {
+    const { store } = await import('./appStore');
+    await store.init();
+    await store.flush();
+    const before = store.state.sessions[0]!;
+    const set = storage.setItem;
+    storage.setItem = () => { throw new Error('full'); };
+    const first = store.commitTransfer(store.wipeLocal);
+    const second = store.commitTransfer(store.wipeLocal);
+    store.createSession({ ...before, id: 'new' });
+    expect(await second).toMatchObject({ ok: false });
+    expect(await first).toMatchObject({ ok: false, error: expect.stringContaining('另有新修改') });
+    expect(store.state.sessions.map((s) => s.id)).toEqual(['new']);
+    storage.setItem = set;
+    await store.flush();
+  });
+});

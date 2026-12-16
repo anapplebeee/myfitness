@@ -4,7 +4,7 @@ import type { FoodEntry, WaterEntry, WeightEntry } from '../domain/types';
 import { businessDate } from '../domain/units';
 import { waterTotal } from '../domain/water';
 import { withoutPlanPlaceholder } from '../domain/meal-plan';
-import { adaptiveTdeeFromState } from '../domain/adaptive-tdee';
+import { adaptiveTdeeFromState, type TdeeConfirmation } from '../domain/adaptive-tdee';
 import { adoptAdaptiveTdee, revertAdoptedTdee } from '../domain/adopt-tdee';
 import { state, schedulePersist, uid } from './runtime';
 
@@ -58,10 +58,10 @@ export const foodSlice = {
   },
 
   setTargets(kcal: number | null, protein: number | null): void {
+    // 仅修改蛋白目标，不应损失热量目标的撤销记录。
+    if (state.targetKcal !== kcal && state.tdeeAdoption) delete state.tdeeAdoption;
     state.targetKcal = kcal;
     state.targetProtein = protein;
-    // 手改或公式估算后，这次采纳不再有效
-    if (state.tdeeAdoption) delete state.tdeeAdoption;
     schedulePersist();
   },
 
@@ -69,9 +69,12 @@ export const foodSlice = {
    * 把可信的自适应 TDEE 采纳为当前热量目标。蛋白目标不动，历史日记不改。
    * 不可信时拒绝，调用方应展示返回的原因。
    */
-  adoptAdaptiveTdee(endDate: string, adoptedAt = new Date().toISOString()): { ok: true } | { ok: false; error: string } {
+  adoptAdaptiveTdee(endDate: string, confirmation?: TdeeConfirmation, adoptedAt = new Date().toISOString()): { ok: true } | { ok: false; error: string } {
+    if (state.tdeeAdoption?.kcal === state.targetKcal && state.tdeeAdoption) {
+      return { ok: false, error: '当前目标已经采纳，请先撤销再试' };
+    }
     const decision = adoptAdaptiveTdee({
-      result: adaptiveTdeeFromState(state, endDate),
+      result: adaptiveTdeeFromState(state, endDate, 28, confirmation),
       currentKcal: state.targetKcal,
       adoptedAt,
     });

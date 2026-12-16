@@ -1,4 +1,6 @@
 import { computed, reactive } from 'vue';
+import { coachLoadGuidance, exerciseLoadGuidance } from './load-guidance';
+import { TEMPLATE_BY_ID } from '../content/exercises';
 import { describe, expect, it } from 'vitest';
 import { seedState } from '../store/seed';
 import { coachExerciseRows } from './coach-progress';
@@ -86,5 +88,37 @@ describe('教练页趋势与力量榜', () => {
     });
     expect(coachExerciseRows(many)).toHaveLength(many.length);
     expect(reads).toBeLessThanOrEqual(many.length * 2);
+  });
+});
+
+describe('教练和训练现场：同一训练目标共用同一组事实', () => {
+  const template = TEMPLATE_BY_ID.get('upper-lower-4')!;
+  const target = template.days[0]!.exercises[0]!;
+  const id = target.exerciseId;
+  it.each([
+    { label: '接近力竭', reps: [8, 8], rpe: 9.5, grams: 50000 },
+    { label: '有组未达下限', reps: [8, 4], rpe: 7, grams: 45000 },
+    { label: '达到上限且用力较低', reps: [8, 8], rpe: 7, grams: 52500 },
+    { label: '单组', reps: [8], rpe: 7, grams: null },
+    { label: '缺次数', reps: [8, 8, null], rpe: 7, grams: null },
+  ])('$label', ({ reps, rpe, grams }) => {
+    const sets = reps.map(n => ({ ...work(50000, n), rpe }));
+    const history = [training(3, id, ...sets), { ...training(5, id, work(80000, 8)), deletedAt: '2030-01-10' }];
+    const live = exerciseLoadGuidance(target, sets);
+    const coach = coachLoadGuidance(template, [id], history);
+    expect(live?.grams ?? null).toBe(grams);
+    expect(coach).toEqual(live ? [{ exerciseId: id, ...live }] : []);
+  });
+  it('不为辅助配重、自重、混合重量、未知动作或计划冲突生成统一建议', () => {
+    const sets = [work(50000, 8), work(50000, 8)];
+    for (const exerciseId of ['assisted-pullup', 'pushup', 'plank', 'unknown']) {
+      expect(exerciseLoadGuidance({ ...target, exerciseId }, sets)).toBeNull();
+    }
+    expect(exerciseLoadGuidance(target, [sets[0]!, work(45000, 4)])).toBeNull();
+    const ambiguous = { ...template, days: [...template.days, {
+      ...template.days[0]!, exercises: [{ ...target, repMax: target.repMax + 2 }],
+    }] };
+    expect(coachLoadGuidance(ambiguous, [id], [training(3, id, ...sets)])).toEqual([]);
+    expect(coachLoadGuidance(null, [id], [training(3, id, ...sets)])).toEqual([]);
   });
 });

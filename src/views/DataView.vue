@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
 import { store } from '../store/appStore';
-import { exportFileName, type ImportMode, type ImportPreview } from '../domain/transfer';
+import { exportFileName, MAX_IMPORT_BYTES, type ImportMode, type ImportPreview } from '../domain/transfer';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
 import SyncPanel from './SyncPanel.vue';
@@ -13,10 +13,11 @@ const { push } = useToast();
 const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
 
 const preview = ref<ImportPreview | null>(null);
-const rawText = ref('');
+let previewGeneration = 0;
 const fileName = ref('');
 const mode = ref<ImportMode>('merge');
 const busy = ref(false);
+const committing = ref(false);
 const confirmWipe = ref(false);
 const confirmReplace = ref(false);
 
@@ -54,59 +55,77 @@ function copyExport(): void {
   );
 }
 
-function onFile(event: Event): void {
+async function onFile(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (!file) return;
-  fileName.value = file.name;
-  busy.value = true;
-  const reader = new FileReader();
-  reader.onload = () => {
-    rawText.value = String(reader.result ?? '');
-    preview.value = store.previewImportJson(rawText.value);
-    busy.value = false;
-  };
-  reader.onerror = () => {
-    busy.value = false;
-    push('读取文件失败', 'error');
-  };
-  reader.readAsText(file);
+  if (!file || busy.value || committing.value) return;
   input.value = '';
-}
-
-function doImport(): void {
-  if (!preview.value?.ok) return;
-  if (mode.value === 'replace' && !confirmReplace.value) return;
-  const error = store.applyImportPreview(preview.value, mode.value);
-  if (error) {
-    push(error, 'error');
+  // 替换确认只对用户已看过的那一份文件有效。
+  preview.value = null;
+  confirmReplace.value = false;
+  mode.value = 'merge';
+  fileName.value = file.name;
+  if (file.size > MAX_IMPORT_BYTES) {
+    push('文件过大，上限 16 MiB，没有写入任何数据', 'error');
     return;
   }
-  push(mode.value === 'replace' ? '已替换，旧数据已自动备份' : '已合并导入', 'success');
-  preview.value = null;
-  rawText.value = '';
-  confirmReplace.value = false;
+  busy.value = true;
+  try {
+    const raw = await file.text();
+    preview.value = store.previewImportJson(raw);
+    previewGeneration = store.generation.value;
+  } catch {
+    push('读取备份失败，请检查文件后重试', 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function commit(change: () => string | null | void, success: string): Promise<boolean> {
+  if (busy.value || committing.value) return false;
+  committing.value = true;
+  try {
+    const result = await store.commitTransfer(change);
+    if (!result.ok) {
+      push(result.error, 'error');
+      return false;
+    }
+    preview.value = null;
+    confirmReplace.value = false;
+    fileName.value = '';
+    push(success, 'success');
+    return true;
+  } finally {
+    committing.value = false;
+  }
+}
+
+async function doImport(): Promise<void> {
+  const file = preview.value;
+  const action = mode.value;
+  if (!file?.ok || (action === 'replace' && !confirmReplace.value)) return;
+  if (previewGeneration !== store.generation.value) {
+    preview.value = null;
+    confirmReplace.value = false;
+    push('预览后本机记录已变化，请重新选择文件', 'error');
+    return;
+  }
+  await commit(() => store.applyImportPreview(file, action),
+    action === 'replace' ? '已替换，旧数据已自动备份' : '已合并导入');
 }
 
 function restore(): void {
-  const error = store.restoreBackup();
-  if (error) {
-    push(error, 'error');
-    return;
-  }
-  push('已恢复到替换前的状态', 'success');
+  void commit(store.restoreBackup, '已恢复到替换前的状态');
 }
 
-function wipe(): void {
-  store.wipeLocal();
-  confirmWipe.value = false;
-  push('本机数据已清空', 'success');
+async function wipe(): Promise<void> {
+  if (await commit(store.wipeLocal, '本机数据已清空')) confirmWipe.value = false;
 }
 
 const totalRecords = computed(() => {
   const s = store.state;
   return (
-    s.sessions.length + s.weights.length + s.foods.length + s.occurrences.length + s.weekGoals.length
+    s.sessions.length + s.weights.length + s.foods.length + (s.water?.length ?? 0) + s.occurrences.length + s.weekGoals.length
   );
 });
 </script>
@@ -140,7 +159,7 @@ const totalRecords = computed(() => {
     <section class="card">
       <p class="label">导出</p>
       <p class="small" style="margin-top: 6px">
-        生成一个 JSON 文件，包含训练、饮食、体重、计划与自建模板。密钥与设备偏好不会被导出。
+        生成一个 JSON 文件，包含训练、饮食、体重、计划、饮水与每日提醒偏好。密钥、系统通知权限和本机组间提醒开关不会被导出。
       </p>
       <div class="row gap-8" style="margin-top: 14px">
         <button class="btn btn--action btn--block" @click="download">下载备份文件</button>
@@ -156,7 +175,7 @@ const totalRecords = computed(() => {
       </p>
 
       <label class="upload">
-        <input type="file" accept="application/json,.json" class="upload__input" @change="onFile" />
+        <input type="file" accept="application/json,.json" class="upload__input" :disabled="busy || committing" @change="onFile" />
         <span class="upload__box">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <path d="M12 16V4M8 8l4-4 4 4M4 16v2.4A1.6 1.6 0 0 0 5.6 20h12.8A1.6 1.6 0 0 0 20 18.4V16" />
@@ -191,15 +210,15 @@ const totalRecords = computed(() => {
             </div>
           </div>
 
-          <div v-if="conflicts.length" class="issues issues--warn" style="margin-top: 10px">
+          <div v-if="conflicts.length && mode === 'merge'" class="issues issues--warn" style="margin-top: 10px">
             <p class="tiny">{{ conflicts.length }} 处冲突会保留本地版本：</p>
             <p v-for="(c, idx) in conflicts.slice(0, 5)" :key="idx" class="tiny">· {{ c.entity }} {{ c.id }}：{{ c.reason }}</p>
             <p v-if="conflicts.length > 5" class="tiny">…还有 {{ conflicts.length - 5 }} 处</p>
           </div>
 
           <div class="seg" style="margin-top: 14px">
-            <button class="seg__item" :class="{ 'is-on': mode === 'merge' }" @click="mode = 'merge'">合并</button>
-            <button class="seg__item" :class="{ 'is-on': mode === 'replace' }" @click="mode = 'replace'">替换</button>
+            <button class="seg__item" :class="{ 'is-on': mode === 'merge' }" :disabled="committing" @click="mode = 'merge'; confirmReplace = false">合并</button>
+            <button class="seg__item" :class="{ 'is-on': mode === 'replace' }" :disabled="committing" @click="mode = 'replace'">替换</button>
           </div>
           <p class="tiny" style="margin-top: 8px">
             {{ mode === 'merge'
@@ -208,7 +227,7 @@ const totalRecords = computed(() => {
           </p>
 
           <label v-if="mode === 'replace'" class="credit__row" style="margin-top: 12px">
-            <input v-model="confirmReplace" type="checkbox" class="credit__box" />
+            <input v-model="confirmReplace" :disabled="committing" type="checkbox" class="credit__box" />
             <span class="credit__text">
               <span class="h3">我确认要替换</span>
               <span class="tiny">现有记录会被文件内容取代，可从备份恢复</span>
@@ -218,7 +237,7 @@ const totalRecords = computed(() => {
           <button
             class="btn btn--action btn--block"
             style="margin-top: 14px"
-            :disabled="mode === 'replace' && !confirmReplace"
+            :disabled="busy || committing || (mode === 'replace' && !confirmReplace)"
             @click="doImport"
           >
             {{ mode === 'merge' ? '确认合并导入' : '确认替换' }}
@@ -237,7 +256,7 @@ const totalRecords = computed(() => {
       <p class="small" style="margin-top: 6px">
         上次替换前保存的快照（{{ backup.state.sessions.length }} 条训练）。
       </p>
-      <button class="btn btn--ghost btn--block" style="margin-top: 12px" @click="restore">恢复到替换前</button>
+      <button class="btn btn--ghost btn--block" style="margin-top: 12px" :disabled="busy || committing" @click="restore">恢复到替换前</button>
     </section>
 
     <!-- 清空 -->
@@ -246,7 +265,7 @@ const totalRecords = computed(() => {
       <p class="small" style="margin-top: 6px">
         删除本机所有训练、饮食与体重记录，恢复到初始状态。若你配置过同步，远端数据不会被删除，重新同步可能再次下载。
       </p>
-      <button class="btn btn--danger btn--block" style="margin-top: 12px" @click="confirmWipe = true">清空本机数据</button>
+      <button class="btn btn--danger btn--block" style="margin-top: 12px" :disabled="busy || committing" @click="confirmWipe = true">清空本机数据</button>
     </section>
     <div class="tabbar-end-spacer" aria-hidden="true"></div>
 
@@ -265,7 +284,7 @@ const totalRecords = computed(() => {
           </p>
           <div class="row gap-10" style="margin-top: 16px">
             <button class="btn btn--ghost btn--block" @click="confirmWipe = false">取消</button>
-            <button class="btn btn--danger btn--block" @click="wipe">确认清空</button>
+            <button class="btn btn--danger btn--block" :disabled="busy || committing" @click="wipe">确认清空</button>
           </div>
         </div>
       </div>

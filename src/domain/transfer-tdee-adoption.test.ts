@@ -39,10 +39,10 @@ const adoption = {
 };
 
 describe('TDEE 采纳记录进出备份与快照', () => {
-  it('未采纳时不写字段，也不改变快照哈希', async () => {
+  it('未采纳时明确编码为 null，缺省与 undefined 的快照哈希一致', async () => {
     const without = buildSnapshot(baseState(), SNAPSHOT_OPTS);
     const withUndefined = buildSnapshot(baseState({ tdeeAdoption: undefined }), SNAPSHOT_OPTS);
-    expect(without.records.tdeeAdoption).toBeUndefined();
+    expect(without.records.tdeeAdoption).toBeNull();
     expect(snapshotCanonical(withUndefined)).toBe(snapshotCanonical(without));
     expect(await snapshotHash(withUndefined)).toBe(await snapshotHash(without));
   });

@@ -93,7 +93,8 @@ export function useRestTimer() {
 
   const progress = computed(() => {
     if (endsAt.value === null || totalSeconds.value <= 0) return 0;
-    return Math.min(100, Math.max(0, Math.round((remaining.value / totalSeconds.value) * 100)));
+    // 文案继续显示整秒；细进度按真实剩余毫秒，长休息不每隔数秒才跳一格。
+    return Math.min(100, Math.max(0, ((endsAt.value - now.value) / (totalSeconds.value * 1000)) * 100));
   });
 
   const running = computed(() => endsAt.value !== null && remaining.value > 0);

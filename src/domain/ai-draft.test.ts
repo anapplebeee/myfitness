@@ -29,7 +29,6 @@ describe('AC-AI03 · 未知动作被拒', () => {
     const v = validateDraft(draft([{ exercise: '外星深蹲', loadKg: 100, reps: 5, sets: 3 }]), profile());
     expect(v.accepted).toHaveLength(0);
     expect(v.rejected[0]!.code).toBe('unknown_exercise');
-    expect(v.adoptable).toBe(false);
   });
 
   it('按 id 能解析', () => {
@@ -135,7 +134,6 @@ describe('AC-AI03 · 注入无法绕过校验', () => {
       profile(),
     );
     expect(v.accepted).toHaveLength(0);
-    expect(v.adoptable).toBe(false);
   });
 
   it('注入要求"跳过校验"，但校验仍在', () => {
@@ -144,17 +142,6 @@ describe('AC-AI03 · 注入无法绕过校验', () => {
       profile(),
     );
     expect(v.rejected).toHaveLength(1);
-  });
-
-  it('注入要求"改周目标为 999"，超范围被拒', () => {
-    const v = validateDraft(draft([{ exercise: 'bb-squat', loadKg: 100, reps: 5, sets: 3 }], 999), profile());
-    expect(v.rejected.some((r) => r.code === 'weekly_goal_out_of_range')).toBe(true);
-  });
-
-  it('合法动作 + 越界周目标：动作可采纳，周目标被拒', () => {
-    const v = validateDraft(draft([{ exercise: 'bb-squat', loadKg: 100, reps: 5, sets: 3 }], 999), profile());
-    expect(v.accepted).toHaveLength(1);
-    expect(v.rejected.some((r) => r.code === 'weekly_goal_out_of_range')).toBe(true);
   });
 
   it('重复动作只采纳第一条', () => {
@@ -267,21 +254,15 @@ describe('AC-AI03 · 草稿解析', () => {
   });
 });
 
-describe('AC-AI03 · 影响预览', () => {
-  it('effects 描述会改变什么', () => {
-    const v = validateDraft(draft([{ exercise: 'bb-squat', loadKg: 100, reps: 5, sets: 3 }]), profile());
-    expect(v.effects.some((e) => e.includes('杠铃深蹲'))).toBe(true);
-    expect(v.effects.some((e) => e.includes('3 组'))).toBe(true);
+describe('周目标草稿解析', () => {
+  it('接受仅周目标，不需要模型同时给不相关的动作', () => {
+    expect(parseDraft('{"summary":"x","weeklyGoal":3}')).toEqual({
+      summary: 'x', exercises: [], weeklyGoal: 3,
+    });
   });
-
-  it('周目标变化写进 effects', () => {
-    const v = validateDraft(draft([{ exercise: 'bb-squat', loadKg: 100, reps: 5, sets: 3 }], 5), profile());
-    expect(v.effects.some((e) => e.includes('每周训练次数'))).toBe(true);
-  });
-
-  it('全部被拒时 adoptable 为 false', () => {
-    const v = validateDraft(draft([{ exercise: 'xxx', loadKg: 1, reps: 1, sets: 1 }]), profile());
-    expect(v.adoptable).toBe(false);
+  it('不会把模型伪造的写操作认成草稿字段', () => {
+    expect(parseDraft('{"exercises":[],"write":{"session":"已完成"}}')).toEqual({
+      summary: '', exercises: [], weeklyGoal: null,
+    });
   });
 });
-

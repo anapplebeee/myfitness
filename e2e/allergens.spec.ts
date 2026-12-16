@@ -54,25 +54,18 @@ test.describe('过敏原', () => {
     await goTab(page, '饮食');
     await page.waitForTimeout(500);
 
-    const before = await page.locator('.add__item .h3').allInnerTexts();
-    // 未打开面板时为空，尝试点任一餐次添加
-    if (before.length === 0) {
-      const addBtn = page.getByRole('button', { name: /添加|记录/ }).first();
-      if (await addBtn.count()) {
-        await addBtn.click();
-        await page.waitForTimeout(600);
-      }
-    }
-
-    const names = await page.locator('.add__item .h3').allInnerTexts();
-    if (names.length > 0) {
-      expect(names).not.toContain('牛奶（全脂）');
-      expect(names).not.toContain('奶酪');
-    }
-    // 排除提示应出现
-    const notice = page.locator('.add__notice');
-    if (await notice.count()) {
-      await expect(notice).toContainText('隐藏');
-    }
+    // 旧日记保留，但旧日记里的乳制品不得作为常吃快捷项绕开过滤。
+    await expect(page.locator('.meal__item').filter({ hasText: '燕麦片 + 牛奶' })).toBeVisible();
+    await expect(page.locator('.meal__frequent .chip').filter({ hasText: /牛奶|乳清/ })).toHaveCount(0);
+    await page.getByRole('button', { name: '添加', exact: true }).first().click();
+    await expect(page.locator('.add__item').first()).toBeVisible();
+    await expect(page.locator('.sheet__panel .frequent__row .chip').filter({ hasText: /牛奶|乳清/ })).toHaveCount(0);
+    await page.getByPlaceholder('搜索食物，如 鸡胸 / 米饭').fill('牛奶');
+    await expect(page.locator('.add__item .h3').filter({ hasText: '牛奶' })).toHaveCount(0);
+    await expect(page.locator('.add__notice')).toContainText('隐藏');
+    await page.getByPlaceholder('搜索食物，如 鸡胸 / 米饭').fill('奶酪');
+    await expect(page.locator('.add__item .h3').filter({ hasText: '奶酪' })).toHaveCount(0);
+    await expect(page.locator('.add__notice')).toContainText('隐藏');
+    await expect(page.locator('.manual__go')).toBeVisible();
   });
 });
