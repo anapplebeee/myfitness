@@ -12,6 +12,7 @@
  */
 
 import type { Session } from './types';
+import { isPlanSkip } from './metrics';
 
 /** 低于这个比例视为"部分完成"。 */
 export const PARTIAL_RATIO = 0.6;
@@ -28,9 +29,15 @@ export interface CompletionSummary {
 }
 
 export function completionSummary(session: Session): CompletionSummary {
-  const workSets = session.exercises.flatMap((ex) => ex.sets.filter((s) => s.kind !== 'warmup'));
-  const plannedWorkSets = workSets.length;
-  const completedWorkSets = workSets.filter((s) => s.status === 'completed').length;
+  let plannedWorkSets = 0;
+  let completedWorkSets = 0;
+  for (const ex of session.exercises) {
+    for (const set of ex.sets) {
+      if (set.kind === 'warmup' || isPlanSkip(set)) continue;
+      plannedWorkSets += 1;
+      if (set.status === 'completed') completedWorkSets += 1;
+    }
+  }
   const ratio = plannedWorkSets ? completedWorkSets / plannedWorkSets : 1;
 
   /*

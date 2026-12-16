@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Session } from '../src/domain/types';
 import { goSeg, goTab, readState, resetApp } from './helpers';
 
 test.describe('自定义动作', () => {
@@ -26,20 +27,23 @@ test.describe('自定义动作', () => {
 
     await expect(page.getByText('地雷杆深蹲').first()).toBeVisible();
 
-    const weight = page.getByLabel('地雷杆深蹲 重量').first();
-    const reps = page.getByLabel('地雷杆深蹲 次数').first();
+    const weight = page.getByLabel('地雷杆深蹲 第 1 组 重量（kg）', { exact: true });
+    const reps = page.getByLabel('地雷杆深蹲 第 1 组 次数', { exact: true });
     await expect(weight).toBeVisible({ timeout: 10_000 });
     await weight.fill('40');
     await reps.fill('8');
-    await page.locator('.set:not(.set--warmup) .set__check').first().click();
-    await page.waitForTimeout(700);
-    await expect(page.getByText('已保存').first()).toBeVisible();
+    await page.getByRole('button', { name: '完成第 1 组', exact: true }).click();
+    await expect(page.getByTestId('live-work-sets')).toContainText('1/3 组');
 
     const state = await readState(page);
     const customs =
       (state?.customExercises as Array<{ name: string; mode: string; id: string }> | undefined) ?? [];
-    expect(
-      customs.some((e) => e.name === '地雷杆深蹲' && e.mode === 'load_reps' && e.id.startsWith('custom-ex-')),
-    ).toBe(true);
+    const custom = customs.find((e) => e.name === '地雷杆深蹲' && e.mode === 'load_reps');
+    expect(custom?.id).toMatch(/^custom-ex-/);
+    await expect.poll(async () => {
+      const sessions = (await readState(page))?.sessions as Session[];
+      const active = sessions.find((s) => s.status === 'active');
+      return active?.exercises.find((ex) => ex.exerciseId === custom?.id)?.sets[0];
+    }).toMatchObject({ kind: 'work', status: 'completed', loadGrams: 40000, reps: 8 });
   });
 });

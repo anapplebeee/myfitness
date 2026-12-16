@@ -12,6 +12,7 @@
 import type { Session } from './types';
 import { isValidCompletedSession, type PlannedOccurrence, type WeekResult } from './week';
 import { completionSummary } from './completion';
+import { activeSession } from './metrics';
 
 export type TodayState =
   /** 有未结束的会话 */
@@ -33,7 +34,7 @@ export interface TodayTraining {
   occurrence: PlannedOccurrence | null;
   /** state === 'moved' 时的目标日期。 */
   movedTo: string | null;
-  /** 今天已完成/进行中的那场训练。 */
+  /** 今天完成或仍可恢复的训练（未结束时可跨日）。 */
   session: Session | null;
   /** 今天还剩几项计划没做。 */
   openCount: number;
@@ -53,8 +54,7 @@ export function todayTraining(input: TodayInput): TodayTraining {
   const { today, result } = input;
   const daySessions = input.sessions.filter((s) => !s.deletedAt && s.businessDate === today);
 
-  const live =
-    daySessions.find((s) => s.status === 'active' || s.status === 'paused') ?? null;
+  const live = activeSession(input.sessions, today);
   const done =
     [...daySessions]
       .filter(isValidCompletedSession)

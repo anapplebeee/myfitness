@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { Session } from '../src/domain/types';
 import { goSeg, goTab, openDataPage, readState, resetApp, startWorkoutFromToday } from './helpers';
 
 async function idbState(page: Page): Promise<Record<string, unknown> | null> {
@@ -162,25 +163,41 @@ test('普通404不触发初始化上传', async ({ page }) => {
 });
 
 test('编辑过的内置模板按新组数执行，复制的自建模板可启用', async ({ page }) => {
+  // 周一，上肢 A 未过期；计划页会把当日课程排在首位，按课名选择而非按顺序猜。
+  await page.clock.setFixedTime(new Date('2026-12-14T12:00:00+08:00'));
   await resetApp(page); await goTab(page, '训练');
   await page.getByRole('button', { name: '编辑', exact: true }).first().click();
   await page.locator('.editor .ex__input').first().fill('5');
   await page.getByRole('button', { name: '保存为新版本' }).click();
   await page.getByRole('button', { name: '确认保存' }).click();
   await expect(page.locator('.editor')).toHaveCount(0);
-  await page.locator('.day').first().click();
+  const editedDay = page.locator('.day', { hasText: '上肢 A · 水平推拉' });
+  await editedDay.click();
+  await expect(page.locator('.live__name h2')).toHaveText('杠铃卧推');
   await expect(page.locator('.set:not(.set--warmup) .set__check')).toHaveCount(5);
-  await page.evaluate(() => history.back());
+  // 只返回会保留原场次，不能用继续旧会话冒充从副本新开一场。
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('button', { name: '放弃这场训练' }).click();
+  await page.getByRole('button', { name: '确认放弃' }).click();
   await expect(page.locator('.live')).toHaveCount(0);
-  await page.getByRole('button', { name: '复制', exact: true }).first().click();
+  await page.locator('.tpl-wrap:has(.tpl.is-on)').getByRole('button', { name: '复制', exact: true }).click();
   await expect(page.locator('.editor')).toBeVisible();
   await page.getByRole('button', { name: '取消', exact: true }).click();
   const copy = page.locator('.tpl', { hasText: '副本' }).first();
   await copy.click();
   await expect(page.locator('.template__sub')).toBeVisible();
-  await page.locator('.day').first().click();
-  await expect(page.locator('.live')).toBeVisible();
-  await expect.poll(async () => (await readState(page))?.activeTemplateId).toMatch(/^tpl_/);
+  await expect(copy).toHaveClass(/is-on/);
+  await editedDay.click();
+  await expect(page.locator('.live__name h2')).toHaveText('杠铃卧推');
+  await expect(page.locator('.set:not(.set--warmup) .set__check')).toHaveCount(5);
+  await expect.poll(async () => {
+    const state = await idbState(page);
+    const active = (state?.sessions as Session[]).filter((s) => s.status === 'active');
+    return { id: state?.activeTemplateId, sessions: active.map((s) => s.templateId) };
+  }).toEqual({ id: expect.stringMatching(/^tpl_/), sessions: [expect.stringMatching(/^tpl_/)] });
+  const state = await idbState(page);
+  const live = (state?.sessions as Session[]).find((s) => s.status === 'active');
+  expect(live?.templateId).toBe(state?.activeTemplateId);
 });
 
 test('上传期间新增本地变更，旧响应不能确认新generation', async ({ page }) => {
@@ -215,8 +232,3 @@ test('上传期间新增本地变更，旧响应不能确认新generation', asyn
   const checkpoint = await page.evaluate(() => JSON.parse(localStorage.getItem('lianji.sync.state')!) as { generation: number; ackedGeneration: number });
   expect(checkpoint.generation).toBeGreaterThan(checkpoint.ackedGeneration);
 });
-
-
-
-
-

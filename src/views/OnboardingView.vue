@@ -64,8 +64,8 @@ const emit = defineEmits<{ (e: 'done'): void }>();
 
 const LIFT_OPTIONS = [
   { id: 'bb-squat', label: '杠铃深蹲' },
-  { id: 'bench-press', label: '杠铃卧推' },
-  { id: 'deadlift', label: '硬拉' },
+  { id: 'bb-bench', label: '杠铃卧推' },
+  { id: 'ext-barbell-deadlift', label: '杠铃硬拉' },
 ] as const;
 
 const bodyGoalNum = computed(() => {
@@ -92,20 +92,26 @@ function finish(): void {
 <template>
   <div class="onb">
     <div class="onb__card">
-      <div class="onb__mark">练</div>
+      <header class="onb__head">
+        <span class="brand__mark">My</span>
+        <span class="brand__name">MyFit</span>
+        <span class="onb__steps" :aria-label="`第 ${step + 1} 步，共 3 步`">
+          <i v-for="i in 3" :key="i" :class="{ 'is-on': i <= step + 1 }" />
+        </span>
+      </header>
 
       <template v-if="step === 0">
-        <p class="label">第一次使用</p>
-        <h1 class="onb__title">先把一件事<br />记下来</h1>
+        <div class="onb__intro">
+          <h1 class="onb__title">从第一组<br />开始</h1>
+          <img src="../components/TrainingArt.svg" width="220" height="180" alt="" />
+        </div>
         <p class="onb__text">
-          MyFit 只做三件事：快速记下一组、可靠留住每次训练、让你看见进步。
-          数据存在本机，不需要账号。
+          记下每一组，回看每一次进步。训练记录保存在本机，无需账号。
         </p>
         <div class="onb__demo">
           <p class="h3">你现在看到的是示例数据</p>
           <p class="tiny">
-            为了让你直接体验界面，我们预置了 12 周训练记录。这些不是你的数据，
-            导出或清空时会一并处理。
+            预置记录只用于体验，不是你的数据。下一步可以选择从空白开始。
           </p>
         </div>
         <button class="btn btn--action btn--block btn--lg" @click="step = 1">知道了，下一步</button>
@@ -114,7 +120,7 @@ function finish(): void {
       <template v-else-if="step === 1">
         <p class="label">第二步</p>
         <h1 class="onb__title">每周练几次？</h1>
-        <p class="onb__text">定一个你能做到的数字。做不到比定太高更伤信心。</p>
+        <p class="onb__text">按频率预览计划，之后可以调整。</p>
 
         <div class="onb__goals">
           <button
@@ -122,6 +128,7 @@ function finish(): void {
             :key="opt.n"
             class="onb__goal"
             :class="{ 'is-on': weeklyGoal === opt.n }"
+            :aria-pressed="weeklyGoal === opt.n"
             @click="weeklyGoal = opt.n"
           >
             <span class="onb__goal-num">{{ opt.label }}</span>
@@ -144,18 +151,18 @@ function finish(): void {
           示例数据是两条明确的路径，而不是一个容易被忽略的勾选框：
           选"体验示例"会一直带着"示例数据"标记；选"从空白开始"才清空。
         -->
-        <div class="onb__choice" :class="{ 'is-on': keepDemo }" role="button" tabindex="0" @click="keepDemo = true" @keydown.enter.prevent="keepDemo = true" @keydown.space.prevent="keepDemo = true">
+        <button type="button" class="onb__choice" :class="{ 'is-on': keepDemo }" :aria-pressed="keepDemo" @click="keepDemo = true">
           <span>
             <span class="h3">体验示例数据</span>
-            <span class="tiny">预置 12 周记录，先看界面怎么用；顶栏会标"示例数据"</span>
+            <span class="tiny">用示例记录体验，顶栏会标明「示例数据」。</span>
           </span>
-        </div>
-        <div class="onb__choice" :class="{ 'is-on': !keepDemo }" role="button" tabindex="0" @click="keepDemo = false" @keydown.enter.prevent="keepDemo = false" @keydown.space.prevent="keepDemo = false">
+        </button>
+        <button type="button" class="onb__choice" :class="{ 'is-on': !keepDemo }" :aria-pressed="!keepDemo" @click="keepDemo = false">
           <span>
             <span class="h3">从空白开始</span>
-            <span class="tiny">清空示例记录，直接记自己的（不可撤销）</span>
+            <span class="tiny">移除示例记录，直接记自己的训练。</span>
           </span>
-        </div>
+        </button>
 
         <div class="row gap-10" style="margin-top: 16px">
           <button class="btn btn--ghost btn--block" @click="step = 0">上一步</button>
@@ -169,15 +176,15 @@ function finish(): void {
         <p class="onb__text">不填也能开始记录，之后在「我的」里随时补。</p>
 
         <div class="onb__optional">
-          <label class="tiny onb__field-label">目标体重（kg）</label>
-          <input v-model="bodyGoalKg" class="input" inputmode="decimal" placeholder="例如 72" />
+          <label class="tiny onb__field-label" for="goal-body">目标体重（kg）</label>
+          <input id="goal-body" v-model="bodyGoalKg" class="input" inputmode="decimal" placeholder="例如 72" />
 
-          <label class="tiny onb__field-label">目标力量（kg）</label>
+          <label class="tiny onb__field-label" for="goal-load">目标力量（kg）</label>
           <div class="onb__lift-row">
-            <select v-model="chosenLift" class="input onb__lift-select">
+            <select v-model="chosenLift" aria-label="目标动作" class="input onb__lift-select">
               <option v-for="l in LIFT_OPTIONS" :key="l.id" :value="l.id">{{ l.label }}</option>
             </select>
-            <input v-model="strengthGoalKg" class="input onb__lift-weight" inputmode="decimal" placeholder="例如 100" />
+            <input id="goal-load" v-model="strengthGoalKg" class="input onb__lift-weight" inputmode="decimal" placeholder="例如 100" />
           </div>
         </div>
 
@@ -195,34 +202,41 @@ function finish(): void {
   inset: 0;
   z-index: 200;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 20px;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   background: var(--paper);
   overflow-y: auto;
 }
 
 .onb__card {
   width: 100%;
-  max-width: 380px;
-  background: var(--paper-card);
+  max-width: 420px;
+  margin-block: auto;
+  background: var(--card);
   border-radius: 24px;
-  padding: 26px 22px 24px;
+  padding: clamp(16px, 5vw, 24px);
   box-shadow: 0 24px 60px rgba(var(--ink-rgb), 0.12);
 }
 
-.onb__mark {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
-  background: var(--surface-ink);
-  color: var(--lime);
-  display: grid;
-  place-items: center;
-  font-size: 20px;
-  font-weight: 700;
-  margin-bottom: 18px;
+.onb__head { display: flex; gap: 10px; align-items: center; margin-bottom: var(--sp-5); }
+.onb__steps { display: flex; gap: 4px; margin-left: auto; }
+.onb__steps i { width: 16px; height: 5px; border-radius: 6px; background: var(--line-strong); }
+.onb__steps .is-on { background: var(--action-ink); }
+.onb__intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--sp-4);
+  padding: 12px 0 12px 16px;
+  color: var(--text-inverse);
+  background: linear-gradient(115deg, var(--surface-ink), #33432e);
+  border-radius: var(--radius-md);
 }
+.onb__intro .onb__title { font-size: clamp(22px, 6.5vw, 30px); line-height: 1.35; }
+.onb__intro img { width: 50%; height: auto; }
+.onb__plan + .onb__choice { margin-top: 12px; }
+.onb__goal.is-on .tiny { color: var(--on-action); }
 
 .onb__title {
   font-size: 30px;
@@ -250,38 +264,9 @@ function finish(): void {
   gap: 4px;
 }
 
-.onb__templates {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  max-height: 44vh;
-  overflow-y: auto;
-}
-
-.onb__tpl {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 13px 15px;
-  border-radius: 16px;
-  border: 1.5px solid var(--line-strong);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.onb__tpl.is-on {
-  border-color: var(--text);
-  background: rgba(var(--ink-rgb), 0.04);
-}
-
-.onb__tpl-meta {
-  color: var(--text-3);
-}
-
 .onb__goals {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 9px;
   margin: 16px 0;
 }
@@ -325,7 +310,6 @@ function finish(): void {
   margin-top: 4px;
   color: var(--text-3);
 }
-.onb__keep,
 .onb__choice {
   display: flex;
   align-items: flex-start;
@@ -344,7 +328,6 @@ function finish(): void {
   border-color: var(--text);
 }
 
-.onb__keep > span,
 .onb__choice > span {
   display: flex;
   flex-direction: column;
@@ -356,24 +339,11 @@ function finish(): void {
   margin-top: 10px;
 }
 
-.onb__check {
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  accent-color: var(--text);
-  flex: none;
-}
 .onb__optional {
   margin-top: 16px;
   padding: 14px;
   border-radius: 16px;
   background: rgba(var(--ink-rgb), 0.035);
-}
-
-.onb__opt-hint {
-  margin-top: 4px;
-  color: var(--text-3);
-  line-height: 1.5;
 }
 
 .onb__field-label {
@@ -396,18 +366,11 @@ function finish(): void {
 
 .onb__optional .input {
   margin-top: 6px;
+  padding-inline: 8px;
+}
+@media (max-width: 359px) {
+  .onb__goals { gap: 5px; }
+  .onb__goal-num { font-size: 19px; }
+  .onb__lift-row { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
-
-
-
-
-
-
-
-
-
-
-
-
-

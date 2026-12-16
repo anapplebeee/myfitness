@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 180" fill="none">
+  <!-- Original vector illustration, deliberately no network, bitmaps or filter effects. -->
+  <defs>
+    <linearGradient id="iron" x2="0" y2="1">
+      <stop stop-color="#C2CBBF"/><stop offset=".13" stop-color="#748177"/>
+      <stop offset=".4" stop-color="#303C34"/><stop offset=".76" stop-color="#17231B"/>
+      <stop offset="1" stop-color="#495349"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".22" y1="0" x2=".68" y2="1">
+      <stop stop-color="#58635A"/><stop offset=".55" stop-color="#222B25"/><stop offset="1" stop-color="#101913"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#F1FFC6"/><stop offset=".22" stop-color="#CFFF48"/>
+      <stop offset=".65" stop-color="#9BCF18"/><stop offset="1" stop-color="#4E7114"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#67746E"/><stop offset=".25" stop-color="#EFF3E7"/>
+      <stop offset=".48" stop-color="#88958A"/><stop offset=".82" stop-color="#34423B"/>
+      <stop offset="1" stop-color="#92A092"/>
+    </linearGradient>
+    <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 0 4 4M0 4 4 0" stroke="#1C3122" stroke-opacity=".38" stroke-width=".65"/>
+    </pattern>
+    <g id="weight">
+      <path d="M0-41h13a18 41 0 0 1 0 82H0a18 41 0 0 1 0-82" fill="url(#iron)"/>
+      <ellipse cy="0" rx="18" ry="41" fill="url(#face)" stroke="#99AB94" stroke-opacity=".4"/>
+      <ellipse cy="0" rx="14" ry="35" stroke="#101C15" stroke-width="2"/>
+      <ellipse cy="0" rx="11" ry="31" stroke="#829684" stroke-opacity=".38"/>
+      <path d="M8-41h4a18 41 0 0 1 0 82H8a18 41 0 0 0 0-82" fill="url(#edge)"/>
+    </g>
+  </defs>
+  <g transform="translate(112 90) rotate(-33)">
+    <g stroke="#C5FC62" stroke-opacity=".22">
+      <ellipse rx="122" ry="25"/><ellipse rx="129" ry="32"/>
+      <ellipse rx="136" ry="39"/><ellipse rx="143" ry="46"/>
+    </g>
+    <path d="M57-8h32a4 8 0 0 1 0 16H57" fill="url(#steel)"/>
+    <use href="#weight" x="61"/><use href="#weight" x="42"/>
+    <path d="M-48-8h87a4 8 0 0 1 0 16h-87" fill="url(#steel)"/>
+    <rect x="-33" y="-8" width="62" height="16" fill="url(#grain)"/>
+    <use href="#weight" x="-55"/><use href="#weight" x="-74"/>
+    <ellipse cx="-74" rx="7" ry="15" fill="url(#edge)"/>
+    <path d="M-87-8h13a4 8 0 0 1 0 16h-13" fill="url(#steel)"/>
+    <ellipse cx="-87" rx="4" ry="8" fill="url(#face)" stroke="#91A695"/>
+    <ellipse cx="-87" rx="1.6" ry="4.2" fill="#0A1109"/>
+  </g>
+</svg>

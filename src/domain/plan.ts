@@ -13,7 +13,6 @@ import {
   canSetMinimumTarget,
   initialWeekGoal,
   inWeek,
-  type Disposition,
   type PlannedOccurrence,
   type WeekGoal,
 } from './week';
@@ -147,14 +146,6 @@ export interface PlanChangeResult {
   affectedWeeks: string[];
 }
 
-function hasStartedSession(o: PlannedOccurrence, sessions: Session[]): boolean {
-  return sessions.some(
-    (s) =>
-      !s.deletedAt &&
-      s.occurrenceId === o.id && (s.status === 'active' || s.status === 'paused' || s.status === 'completed'),
-  );
-}
-
 /**
  * 换模板：只改生效日及以后、且未开始的项目（09:25）。
  * 已开始/完成项目与历史会话不动；原 N 不变，A 按新集合重算，记一次调整。
@@ -169,52 +160,68 @@ export function switchTemplate(options: {
   recordedAt: string;
 }): PlanChangeResult {
   const { occurrences, goals, next, effectiveFrom, sessions, idFactory, recordedAt } = options;
-  const actionable = (o: PlannedOccurrence): boolean =>
-    o.disposition === 'scheduled' && o.scheduledDate >= effectiveFrom && !hasStartedSession(o, sessions);
-
-  const kept = occurrences.map((o) => {
-    if (!actionable(o)) return o;
+  const started = new Set<string>();
+  for (const s of sessions) {
+    if (!s.deletedAt && s.occurrenceId && (s.status === 'active' || s.status === 'paused' || s.status === 'completed')) {
+      started.add(s.occurrenceId);
+    }
+  }
+  const version = `${next.id}@v${next.version}`;
+  const slots = new Set(next.days.map((day) => `${next.id}-${day.id}`));
+  const kept = occurrences.map((o): PlannedOccurrence => {
+    if (o.scheduledDate < effectiveFrom || started.has(o.id)) return o;
+    const sameSlot = o.planVersionId === version && slots.has(o.slotId);
+    if (sameSlot && inTemplateWindow(next, o.scheduledDate, effectiveFrom)) {
+      // 同版本重选不重复建课。A→B→A 只恢复曾由切换取消的项目，保留原 ID 与顺延日期。
+      if (o.disposition !== 'cancelled' || o.cancelledByTemplateSwitch !== true) return o;
+      const revived: PlannedOccurrence = { ...o, disposition: 'scheduled', disposedAt: recordedAt };
+      delete revived.cancelledByTemplateSwitch;
+      delete revived.dispositionReason;
+      return revived;
+    }
+    if (o.disposition !== 'scheduled') return o;
     return {
       ...o,
-      disposition: 'cancelled' as Disposition,
+      disposition: 'cancelled',
+      cancelledByTemplateSwitch: true,
       dispositionReason: '换模板',
       disposedAt: recordedAt,
     };
   });
 
-  const targetWeekStart = mondayOf(effectiveFrom);
-  const merged = clipOccurrencesToHorizon(
-    ensureOccurrences(kept, {
-      template: next,
-      fromWeekStart: targetWeekStart,
-      weeks: PREDEFINED_WEEKS,
-      today: effectiveFrom,
-      idFactory,
-    }),
-    next,
-    recordedAt,
-  );
+  const merged = ensureOccurrences(kept, {
+    template: next,
+    fromWeekStart: mondayOf(effectiveFrom),
+    weeks: PREDEFINED_WEEKS,
+    today: effectiveFrom,
+    idFactory,
+  });
 
-  const affectedWeeks = [...new Set([...kept, ...merged].map((o) => o.weekStart))].sort();
-  let nextGoals = ensureWeekGoals(goals, merged);
-
-  for (const weekStart of affectedWeeks) {
-    const idx = nextGoals.findIndex((g) => g.weekStart === weekStart);
-    if (idx < 0) continue;
-    const goal = nextGoals[idx]!;
-    const weekOcc = merged.filter((o) => o.weekStart === weekStart);
-    const before = occurrences.filter((o) => o.weekStart === weekStart);
-    const A = weekOcc.filter((o) => o.disposition === 'scheduled').length;
-    const target = Math.min(goal.minimumTarget, A);
-    const updated: WeekGoal = {
+  // ensureOccurrences 保持旧项目顺序，只在末尾追加新项目。仅变动的周需要重算和审计。
+  const changed = new Set<string>();
+  merged.forEach((o, i) => { if (o !== occurrences[i]) changed.add(o.weekStart); });
+  if (!changed.size) return { occurrences, goals, affectedWeeks: [] };
+  const relevant = merged.filter((o) => changed.has(o.weekStart));
+  const before = scheduledIdsByWeek(occurrences, changed);
+  const after = scheduledIdsByWeek(relevant, changed);
+  const nextGoals = ensureWeekGoals(goals, relevant).map((goal) => {
+    if (!changed.has(goal.weekStart)) return goal;
+    const ids = after.get(goal.weekStart) ?? [];
+    const last = goal.adjustments.at(-1);
+    // 若上次切换造成整周无排课，此次恢复到当时的最低目标，不覆盖已有非零目标。
+    const prior = goal.minimumTarget === 0 && last?.reason === '换模板' && last.afterMinimum === 0 &&
+      last.beforeOccurrenceIds.length > 0 && last.afterOccurrenceIds.length === 0
+      ? last.beforeMinimum : goal.minimumTarget;
+    const target = Math.min(prior, ids.length);
+    return {
       ...goal,
       minimumTarget: target,
       adjustments: [
         ...goal.adjustments,
         {
           id: idFactory('adj'),
-          beforeOccurrenceIds: before.filter((o) => o.disposition === 'scheduled').map((o) => o.id),
-          afterOccurrenceIds: weekOcc.filter((o) => o.disposition === 'scheduled').map((o) => o.id),
+          beforeOccurrenceIds: before.get(goal.weekStart) ?? [],
+          afterOccurrenceIds: ids,
           beforeMinimum: goal.minimumTarget,
           afterMinimum: target,
           reason: '换模板',
@@ -222,10 +229,19 @@ export function switchTemplate(options: {
         },
       ],
     };
-    nextGoals = nextGoals.map((g, i) => (i === idx ? updated : g));
-  }
+  });
+  return { occurrences: merged, goals: nextGoals, affectedWeeks: [...changed].sort() };
+}
 
-  return { occurrences: merged, goals: nextGoals, affectedWeeks };
+function scheduledIdsByWeek(items: PlannedOccurrence[], weeks: Set<string>): Map<string, string[]> {
+  const byWeek = new Map<string, string[]>();
+  for (const o of items) {
+    if (!weeks.has(o.weekStart) || o.disposition !== 'scheduled') continue;
+    const ids = byWeek.get(o.weekStart) ?? [];
+    ids.push(o.id);
+    byWeek.set(o.weekStart, ids);
+  }
+  return byWeek;
 }
 
 export type OccurrenceCommand =
@@ -298,6 +314,8 @@ export function runOccurrenceCommand(options: {
       return { occurrences, goals, error: '未知操作' };
   }
 
+  // 已经由用户明确操作的项目不再归自动切换恢复。
+  delete updated.cancelledByTemplateSwitch;
   const nextOcc = occurrences.map((o) => (o.id === target.id ? updated : o));
 
   const nextGoals = goals.map((g) => {

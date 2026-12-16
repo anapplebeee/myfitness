@@ -76,6 +76,16 @@ function build(occurrences: PlannedOccurrence[], sessions: Session[], now = new 
 }
 
 describe('todayTraining', () => {
+  it('跨日仍可恢复最近一次暂停，不改变原业务日、不抵扣今天的安排', () => {
+    const paused = session('paused', 'paused', { businessDate: '2026-10-20', startedAt: '2026-10-20T23:00:00Z' });
+    const older = session('older', 'active', { businessDate: '2026-10-18', startedAt: '2026-10-18T21:00:00Z' });
+    const removed = session('removed', 'active', { deletedAt: '2026-10-21T14:00:00Z' });
+    const info = build([occurrence('o1')], [older, paused, removed]);
+    expect(info).toMatchObject({ state: 'live', session: { id: 'paused', businessDate: '2026-10-20' }, openCount: 1, credited: false });
+    expect(build([occurrence('o1')], [removed]).state).toBe('planned');
+    expect(build([], [paused, session('new', 'active')]).session?.id).toBe('new');
+  });
+
   it('有未结束会话时优先显示进行中', () => {
     const occ = occurrence('o1');
     const info = build([occ], [session('s1', 'active')]);

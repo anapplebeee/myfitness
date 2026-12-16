@@ -5,6 +5,7 @@ import {
   e1rm,
   isValidCompleted,
   lastExerciseSets,
+  lastExerciseSetsById,
   plannedSetCount,
   sessionVolumeGrams,
   trainingDays,
@@ -129,6 +130,37 @@ describe('AC-T13 · 容量与组数口径', () => {
       ],
     });
     expect(plannedSetCount(s)).toBe(7);
+  });
+});
+
+describe('开训历史一次性预填', () => {
+  it('乱序、同刻、重复动作保留首条；排除本场、墓碑、热身和跳过', () => {
+    const lift = (id: string, exerciseId = 'bb-squat') => exercise({
+      id, exerciseId,
+      sets: [set({ id: 'warm', kind: 'warmup' }), set({ id }), set({ id: 'skip', status: 'skipped' })],
+    });
+    const rows = [
+      session({ id: 'excluded', businessDate: '2026-10-14', exercises: [lift('self')] }),
+      session({ id: 'deleted', businessDate: '2026-10-13', deletedAt: '2026-10-14', exercises: [lift('deleted')] }),
+      session({ id: 'new', businessDate: '2026-10-12', exercises: [lift('a'), lift('b')] }),
+      session({ id: 'tie', businessDate: '2026-10-12', exercises: [lift('same-day')] }),
+      session({ id: 'old', businessDate: '2026-10-10', exercises: [lift('old'), lift('bench', 'bb-bench')] }),
+    ];
+    const result = lastExerciseSetsById(rows, ['bb-squat', 'bb-bench', 'unknown'], 'excluded');
+    expect(result.get('bb-squat')?.map((s) => s.id)).toEqual(['a']);
+    expect(result.get('bb-bench')?.map((s) => s.id)).toEqual(['bench']);
+    expect(result.has('unknown')).toBe(false);
+  });
+
+  it('最近一次有效训练里该动作全跳过时，不从更早的场次带入重量', () => {
+    const older = session({ id: 'old', businessDate: '2026-10-10', exercises: [
+      exercise({ id: 'sq', exerciseId: 'bb-squat', sets: [set({ id: 'older' })] }),
+    ] });
+    const newer = session({ id: 'new', businessDate: '2026-10-12', exercises: [
+      exercise({ id: 'sq', exerciseId: 'bb-squat', sets: [set({ id: 'skip', status: 'skipped' })] }),
+      exercise({ id: 'bn', exerciseId: 'bb-bench', sets: [set({ id: 'bench' })] }),
+    ] });
+    expect(lastExerciseSetsById([older, newer], ['bb-squat'], null).get('bb-squat')).toEqual([]);
   });
 });
 

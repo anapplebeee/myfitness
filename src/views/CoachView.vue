@@ -5,13 +5,12 @@ import { store } from '../store/appStore';
 import { exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
 import { suggestProgression } from '../domain/amend';
 import { formatLoad, formatVolume, shortDate } from '../domain/units';
-import { trendGeometry } from '../domain/trend';
+import { coachExerciseRows, type ExerciseRow } from '../domain/coach-progress';
 import { useLoadUnit } from '../composables/useLoadUnit';
 import AiCoachPanel from '../components/AiCoachPanel.vue';
 import WeeklyReportCard from '../components/WeeklyReportCard.vue';
 import MuscleBalanceCard from '../components/MuscleBalanceCard.vue';
 import {
-  bestSet,
   isValidCompleted,
   sessionVolumeGrams,
 } from '../domain/metrics';
@@ -35,67 +34,7 @@ const sessions = computed(() =>
   [...store.state.sessions].filter(isValidCompleted).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)),
 );
 
-interface ExerciseRow {
-  exerciseId: string;
-  bestGrams: number;
-  lastReps: number;
-  /** 最近 6 次顶组重量（kg），时间正序 */
-  series: number[];
-  /** 与 series 一一对应的业务日期，用于首尾标注 */
-  dates: string[];
-  /** 折线 / 面积 path（按真实 min/max 缩放，见 domain/trend.ts） */
-  line: string;
-  area: string;
-  /** Y 轴标注用的真实极值 */
-  min: number;
-  max: number;
-  flat: boolean;
-  /**
-   * 首末变化百分比。
-   * 样本不足 3 次时为 null——两个点算出来的"涨幅"没有统计意义，
-   * 却会让用户以为自己在稳定进步（PM 深评 §2.8）。
-   */
-  changePct: number | null;
-}
-
-const exercises = computed<ExerciseRow[]>(() => {
-  const map = new Map<string, Array<{ value: number; date: string }>>();
-  for (const s of [...sessions.value].reverse()) {
-    for (const ex of s.exercises) {
-      const top = ex.sets
-        .filter((x) => x.kind !== 'warmup' && x.status === 'completed' && x.loadGrams)
-        .reduce((max, x) => Math.max(max, x.loadGrams ?? 0), 0);
-      if (!top) continue;
-      const list = map.get(ex.exerciseId) ?? [];
-      list.push({ value: top / 1000, date: s.businessDate });
-      map.set(ex.exerciseId, list);
-    }
-  }
-  return [...map.entries()]
-    .map(([exerciseId, points]) => {
-      const best = bestSet([...sessions.value], exerciseId);
-      const recent = points.slice(-6);
-      const series = recent.map((p) => p.value);
-      const first = series[0] ?? 0;
-      const last = series[series.length - 1] ?? 0;
-      const geo = trendGeometry(series);
-      return {
-        exerciseId,
-        bestGrams: best?.loadGrams ?? 0,
-        lastReps: best?.reps ?? 0,
-        series,
-        dates: recent.map((p) => p.date),
-        line: geo.line,
-        area: geo.area,
-        min: geo.min,
-        max: geo.max,
-        flat: geo.flat,
-        changePct:
-          series.length >= 3 && first > 0 ? Math.round(((last - first) / first) * 100) : null,
-      };
-    })
-    .sort((a, b) => b.series.length - a.series.length);
-});
+const exercises = computed(() => coachExerciseRows(sessions.value));
 
 /** 趋势卡默认只展开最近练得最多的 3 个，其余折起（原来 20 张全展开 = 5.3 屏）。 */
 const showAll = ref(false);

@@ -56,8 +56,8 @@ const emit = defineEmits<{
   z-index: 15;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
 }
 .rest__row {
   display: flex;
@@ -65,6 +65,11 @@ const emit = defineEmits<{
   justify-content: space-between;
   gap: 12px;
 }
+.rest .label { color: rgba(var(--inv-rgb), .8); }
+.rest--done .label { color: var(--text-2); }
+.rest .btn { min-height: 44px; padding-inline: 11px; }
+.rest .btn:focus-visible { outline-color: var(--text-inverse); }
+.rest--done .btn:focus-visible { outline-color: var(--text); }
 .rest__time {
   font-size: 26px;
   font-weight: 700;
@@ -72,7 +77,7 @@ const emit = defineEmits<{
   color: var(--progress);
   line-height: 1.05;
 }
-.rest__btn {
+.rest .rest__btn {
   background: rgba(var(--inv-rgb), 0.1);
   color: var(--text-inverse);
 }
@@ -96,5 +101,14 @@ const emit = defineEmits<{
   font-size: 17px;
   font-weight: 700;
   color: var(--text);
+}
+@media (max-width: 359px) {
+  .rest { padding: 10px; }
+  .rest__row { gap: 6px; }
+  .rest .btn { padding-inline: 8px; }
+  .rest__time { font-size: 23px; }
+}
+@media (max-height: 480px) {
+  .rest { position: static; }
 }
 </style>

@@ -32,6 +32,8 @@ export interface PlannedOccurrence {
   title: string;
   exerciseIds: string[];
   disposition: Disposition;
+  /** 仅供切回模板时辨认系统取消；不根据自由文本理由推断用户意图。 */
+  cancelledByTemplateSwitch?: true;
   /** 仅用于展示与审计；完成关联以 session.occurrenceId 为唯一权威。 */
   dispositionReason?: string;
   disposedAt?: string;
@@ -63,6 +65,13 @@ export const RULE_VERSION = 1;
  */
 export function isValidCompletedSession(session: Session): boolean {
   return isValidCompleted(session);
+}
+
+/** 计划卡和开训绑定共用：先核对关联及本人确认，避免遍历无关历史中的所有组。 */
+export function creditedSessionForOccurrence(sessions: readonly Session[], occurrenceId: string): Session | undefined {
+  return sessions.find((s) =>
+    s.occurrenceId === occurrenceId && s.goalCreditConfirmed === true && isValidCompletedSession(s),
+  );
 }
 
 export function weekRange(weekStart: string): { from: string; to: string } {
@@ -152,10 +161,11 @@ export function computeWeek(input: WeekInput): WeekResult {
   // 给有效性判定加新口径时把删除的会话重新放回统计。
   const weekSessions: Session[] = [];
   const sessionSeen = new Set<string>();
+  const { from, to } = weekRange(weekStart);
   for (const s of sessions) {
     if (sessionSeen.has(s.id)) continue;
     if (s.deletedAt) continue;
-    if (!inWeek(s.businessDate, weekStart)) continue;
+    if (!(s.businessDate >= from && s.businessDate < to)) continue;
     if (!isValidCompletedSession(s)) continue;
     sessionSeen.add(s.id);
     weekSessions.push(s);

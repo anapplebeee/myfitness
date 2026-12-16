@@ -126,7 +126,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  padding: 14px 0 12px;
+  padding: 12px 0;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   /*
@@ -146,7 +146,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   /* 标题现在可点（回今日/滚到顶），按钮形态需要清掉默认外观 */
   padding: 0;
   border: 0;
@@ -207,7 +207,8 @@ button.chip::after,
   place-items: center;
   font-weight: 700;
   font-size: 17px;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
+  font-style: italic;
   box-shadow: var(--shadow-card);
 }
 
@@ -219,12 +220,12 @@ button.chip::after,
 
 .brand__name {
   font-weight: var(--fw-bold);
-  font-size: var(--fs-h3);
+  font-size: var(--fs-h2);
   letter-spacing: -0.02em;
 }
 
 .brand__sub {
-  font-size: var(--fs-micro);
+  font-size: var(--fs-caption);
   color: var(--text-3);
   letter-spacing: 0.02em;
 }
@@ -502,17 +503,17 @@ button.chip::after,
 .tabbar {
   position: fixed;
   left: 50%;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: 0;
   transform: translateX(-50%);
   z-index: 40;
   display: flex;
-  gap: 0;
-  padding: 6px;
-  border-radius: 24px;
-  /* 不透明实色替掉 blur：底部常驻层每帧都要重新合成，滚动时最费 GPU */
-  background: var(--surface-ink);
-  box-shadow: var(--shadow-float);
-  max-width: calc(100vw - 20px);
+  align-items: stretch;
+  width: min(100%, 620px);
+  min-height: var(--tabbar-height);
+  padding: 5px 8px calc(5px + var(--tabbar-offset));
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, .045);
 }
 
 .tabbar__item {
@@ -521,55 +522,36 @@ button.chip::after,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  height: 52px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 18px;
-  min-width: 52px;
+  gap: 4px;
+  min-height: 54px;
+  min-width: 44px;
   flex: 1;
-  color: rgba(var(--inv-rgb), 0.55);
-  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
   font-weight: var(--fw-medium);
-  letter-spacing: 0.01em;
-  transition: color 0.24s var(--ease-out), background 0.24s var(--ease-out);
 }
-
-.tabbar__item svg {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-
-.tabbar__item:hover {
-  color: rgba(var(--inv-rgb), 0.9);
-}
-
+.tabbar__item svg { width: 23px; height: 23px; flex: none; }
+.tabbar__item:hover { color: var(--text); }
 .tabbar__item.is-active {
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
+.tabbar__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 30px;
+  border-radius: 15px;
+}
+.tabbar__item.is-active .tabbar__icon {
   background: var(--action);
   color: var(--on-action);
 }
-
-.tabbar__label {
-  display: block;
-  line-height: 1;
-  white-space: nowrap;
-  word-break: keep-all;
-}
-
-@media (min-width: 760px) {
-  .tabbar__item {
-    flex-direction: row;
-    gap: 7px;
-    height: 46px;
-    padding: 0 16px;
-    font-size: var(--fs-label);
-  }
-
-  .tabbar__item svg {
-    width: 18px;
-    height: 18px;
-  }
+.tabbar__item.is-active svg { stroke-width: 2.2; }
+.tabbar__label { display: block; line-height: 1; white-space: nowrap; }
+@media (min-width: 620px) {
+  .tabbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; border: 1px solid var(--line); }
+  .tabbar__item { flex-direction: row; gap: 6px; font-size: var(--fs-body); }
 }
 
 /* ---------- stats ---------- */
@@ -909,12 +891,3 @@ button.chip::after,
   text-transform: none;
   letter-spacing: 0.08em;
 }
-
-
-
-
-
-
-
-
-

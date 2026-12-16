@@ -2,12 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import LiveRestBar from './LiveRestBar.vue';
+import LiveExerciseRail from './LiveExerciseRail.vue';
+import LiveSetTable from './LiveSetTable.vue';
+import { draftFromSet, draftGrams, loadDraft, parseSetDraft, type DraftSet } from './liveDraft';
+import { workoutCursor } from './workoutCursor';
 import { exerciseName, lookupExercise, mergeExercises, MUSCLES, suggestedAlternatives } from '../content/exercises';
 import CustomExerciseSheet from './CustomExerciseSheet.vue';
 import type { Exercise } from '../content/types';
 import { formatLoad, formatRest, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { formatPlates, solvePlates } from '../domain/plates';
-import { completedWorkingSets, lastExerciseSets, plannedSetCount } from '../domain/metrics';
+import { lastExerciseSets } from '../domain/metrics';
 import { evaluatePersonalRecord, formatPersonalRecordToast } from '../domain/personal-record';
 import { completionSummary, shouldDefaultCredit } from '../domain/completion';
 import { suggestNextLoad } from '../domain/next-load';
@@ -18,9 +22,9 @@ import { armRestNotification, disarmRestNotification, ensureRestNotifyPermission
 import { useLoadUnit } from '../composables/useLoadUnit';
 import { useToast } from '../composables/useToast';
 import ExerciseDemo from './ExerciseDemo.vue';
-import { setSummary } from '../domain/tracking';
+import { setSummary, validateSetForExercise } from '../domain/tracking';
 import { diffSessions, previousComparableSession, summarizeSession } from '../domain/goals';
-import type { SetRecord, TrackingMode } from '../domain/types';
+import type { SetRecord } from '../domain/types';
 import {
   canToggleSuperset,
   isInSuperset,
@@ -28,7 +32,6 @@ import {
   restSecondsAfterSet,
   shouldStartRestAfterSet,
   supersetHint,
-  supersetLetters,
 } from '../domain/supersets';
 import { setImmersive } from '../composables/useImmersive';
 import { mondayOf } from '../domain/plan';
@@ -106,7 +109,13 @@ watch(rest.finished, (done) => {
   navigator.vibrate?.([180, 80, 180]);
   playRestChime();
 });
-const activeExIndex = ref(0);
+const cursor = computed(() => session.value && workoutCursor(session.value));
+const activeExIndex = ref(cursor.value?.index ?? 0);
+const panel = ref<HTMLElement>();
+function chooseExercise(index: number): void {
+  activeExIndex.value = index;
+  panel.value?.scrollIntoView({ block: 'nearest' });
+}
 const showPicker = ref(false);
 const finishing = ref(false);
 const finishNote = ref('');
@@ -190,12 +199,12 @@ const loadSuggestion = computed(() => {
 });
 
 const planExercise = computed(() => {
-  const session = store.state.sessions.find((s) => s.id === props.sessionId);
+  const current = session.value;
   const ex = activeExercise.value;
-  if (!session?.templateId || !session.dayId || !ex) return null;
-  const day = store.templateById(session.templateId)?.days.find((d) => d.id === session.dayId);
-  if (!day) return null;
-  return day.exercises[ex.order] ?? day.exercises.find((item) => item.exerciseId === ex.exerciseId) ?? null;
+  if (!current?.templateId || !current.dayId || !ex) return null;
+  const day = store.templateById(current.templateId)?.days.find((d) => d.id === current.dayId);
+  // 换动作会改变 order，不能把被替换动作的负荷和提示显示给新动作。
+  return day?.exercises.find((item) => item.exerciseId === ex.exerciseId) ?? null;
 });
 
 const activeDef = computed(() => (activeExercise.value ? lookupExercise(activeExercise.value.exerciseId) : undefined));
@@ -212,21 +221,21 @@ const firstWorkLoad = computed(() => {
   if (!ex) return 0;
   const first = ex.sets.find((s) => s.kind !== 'warmup');
   if (!first) return 0;
-  const raw = draftFor(ex.exerciseId, first).load;
-  const n = Number.parseFloat(raw.replace(',', '.'));
-  if (!Number.isFinite(n) || n <= 0) return first.loadGrams ?? 0;
-  return Math.round((unit.value === 'kg' ? n : n / 2.20462) * 1000);
+  return draftGrams(draftFor(ex.exerciseId, first), unit.value) ?? 0;
 });
 
 const warmupSets = computed(() => (activeExercise.value?.sets ?? []).filter((s) => s.kind === 'warmup'));
 const warmupEditable = computed(() => warmupSets.value.every((s) => s.status === 'planned'));
 
-/** 工作组列表与"正在做的组"：视觉焦点跟着第一个未完成的工作组走。 */
-const workRows = computed(() => (activeExercise.value?.sets ?? []).filter((s) => s.kind !== 'warmup'));
-const firstWorkIdx = computed(() => (activeExercise.value?.sets ?? []).findIndex((s) => s.kind !== 'warmup'));
-const currentSetId = computed(
-  () => (activeExercise.value?.sets ?? []).find((s) => s.kind !== 'warmup' && s.status === 'planned')?.id ?? null,
-);
+/** 历史只取当前待录行的同序数据；次数、距离与计时同样有可比记录。 */
+const previousHint = computed(() => {
+  const def = activeDef.value;
+  const history = lastWorkSets.value;
+  if (!def || !history.length) return '暂无上次记录';
+  const index = activeExercise.value?.sets.filter((s) => s.kind !== 'warmup').findIndex((s) => s.status === 'planned') ?? -1;
+  const matched = index >= 0 ? history[index] : null;
+  return `${matched ? '上次第 ' + String(index + 1) + ' 组' : '上次末组'} · ${setSummary(def, matched ?? history[history.length - 1]!, unit.value)}`;
+});
 
 /** 工作重量改过、且热身还没开始 → 提示可以按新重量更新。 */
 const workLoadEdited = computed(() => {
@@ -241,10 +250,9 @@ function applySuggestion(): void {
   const ex = activeExercise.value;
   const s = loadSuggestion.value;
   if (!ex || !s) return;
-  const load = unit.value === 'kg' ? String(s.grams / 1000) : String(Math.round((s.grams / 1000) * 2.20462 * 10) / 10);
   for (const set of ex.sets) {
     if (set.kind !== 'warmup' && set.status === 'planned') {
-      updateDraft(ex.exerciseId, set.id, { load });
+      updateDraft(ex.exerciseId, set.id, loadDraft(s.grams, unit.value));
     }
   }
   push(`已填入建议重量 ${formatLoad(s.grams, unit.value)}`, 'success');
@@ -274,14 +282,6 @@ function setRpe(set: SetRecord, value: number | null): void {
   if (error) push(error, 'error');
 }
 
-interface DraftSet {
-  load: string;
-  reps: string;
-  duration: string;
-  distance: string;
-  rpe: string;
-}
-
 const drafts = ref<Record<string, DraftSet>>({});
 
 function draftKey(exId: string, setId: string): string {
@@ -290,38 +290,21 @@ function draftKey(exId: string, setId: string): string {
 
 function draftFor(exId: string, set: SetRecord): DraftSet {
   const key = draftKey(exId, set.id);
-  if (!drafts.value[key]) {
-    const base = set.loadGrams ?? 0;
-    drafts.value[key] = {
-      load: base ? String(unit.value === 'kg' ? base / 1000 : (base / 1000) * 2.20462) : '',
-      reps: set.reps ? String(set.reps) : '',
-      duration: set.durationSeconds ? String(set.durationSeconds) : '',
-      distance: set.distanceMeters ? String(set.distanceMeters) : '',
-      rpe: '',
-    };
-  }
-  return drafts.value[key]!;
+  return drafts.value[key] ??= draftFromSet(set, unit.value);
 }
 
-/*
- * 切换单位时必须换算已填的草稿。
- *
- * 草稿里存的是"按当时单位格式化过的字符串"，而 parseDraft 会按**当前**单位
- * 再换算一次。不换算就会出现：预填 100（kg）→ 点 lb → 直接保存 →
- * 100 被当成 100 lb 存成 45.36 kg，重量凭空少一半。
- */
 function switchUnit(next: 'kg' | 'lb'): void {
   if (next === unit.value) return;
-  const factor = next === 'lb' ? 2.20462 : 1 / 2.20462;
   for (const d of Object.values(drafts.value)) {
-    const n = Number.parseFloat(d.load.replace(',', '.'));
-    if (Number.isFinite(n)) d.load = String(Math.round(n * factor * 10) / 10);
+    const grams = draftGrams(d, unit.value);
+    if (grams !== null) Object.assign(d, loadDraft(grams, next));
   }
   setUnit(next);
 }
+
 function updateDraft(exId: string, setId: string, patch: Partial<DraftSet>): void {
   const key = draftKey(exId, setId);
-  const current: DraftSet = drafts.value[key] ?? { load: '', reps: '', duration: '', distance: '', rpe: '' };
+  const current = drafts.value[key] ?? { load: '', reps: '', duration: '', distance: '' };
   drafts.value[key] = { ...current, ...patch };
 }
 
@@ -335,43 +318,12 @@ function updateDraft(exId: string, setId: string, patch: Partial<DraftSet>): voi
  */
 const touchedDrafts = new Set<string>();
 
-function onDraftInput(exId: string, setId: string, patch: Partial<DraftSet>): void {
+function onDraftInput(setId: string, patch: Partial<DraftSet>): void {
+  const exId = activeExercise.value?.exerciseId;
+  if (!exId) return;
   touchedDrafts.add(draftKey(exId, setId));
+  if ('load' in patch) patch.originalGrams = undefined;
   updateDraft(exId, setId, patch);
-}
-
-/** 按动作模式把草稿解析成组记录；返回 null 表示输入不完整。 */
-function parseDraft(exId: string, set: SetRecord): Partial<SetRecord> | null {
-  const ex = lookupExercise(exId);
-  if (!ex) return null;
-  const d = draftFor(exId, set);
-  const patch: Partial<SetRecord> = {};
-
-  if (ex.mode === 'load_reps') {
-    const load = Number.parseFloat(d.load.replace(',', '.'));
-    const reps = Number.parseInt(d.reps, 10);
-    if (!Number.isFinite(load) || load < 0 || !Number.isFinite(reps) || reps <= 0) return null;
-    patch.loadGrams = unit.value === 'kg' ? Math.round(load * 1000) : Math.round((load / 2.20462) * 1000);
-    patch.reps = reps;
-  } else if (ex.mode === 'reps') {
-    const reps = Number.parseInt(d.reps, 10);
-    if (!Number.isFinite(reps) || reps <= 0) return null;
-    patch.reps = reps;
-  } else if (ex.mode === 'duration') {
-    const secs = Number.parseInt(d.duration, 10);
-    if (!Number.isFinite(secs) || secs <= 0) return null;
-    patch.durationSeconds = secs;
-  } else {
-    const dist = Number.parseFloat(d.distance.replace(',', '.'));
-    const secs = Number.parseInt(d.duration, 10);
-    if (!Number.isFinite(dist) || dist <= 0 || !Number.isFinite(secs) || secs <= 0) return null;
-    patch.distanceMeters = Math.round(dist);
-    patch.durationSeconds = secs;
-  }
-
-  const rpeRaw = d.rpe;
-  patch.rpe = rpeRaw ? Number(rpeRaw) : null;
-  return patch;
 }
 
 const pickerKeyword = ref('');
@@ -385,7 +337,6 @@ function onCustomSaved(exercise: Exercise): void {
   pickExercise(exercise.id);
 }
 
-const letters = computed(() => supersetLetters(session.value?.exercises ?? []));
 const activeInSuperset = computed(() => isInSuperset(session.value?.exercises ?? [], activeExercise.value ?? undefined));
 const canToggleActiveSuperset = computed(() => canToggleSuperset(session.value?.exercises ?? [], activeExIndex.value));
 const pairHint = computed(() => supersetHint(session.value?.exercises ?? [], activeExIndex.value));
@@ -475,16 +426,6 @@ const pickerResults = computed(() => {
   );
 });
 
-/** 动作标签上的完成度角标（如 "✓" 或 "2/4"）。 */
-function exerciseProgressBadge(ex: { sets: SetRecord[] }): string {
-  const work = ex.sets.filter((s) => s.kind !== 'warmup');
-  if (!work.length) return '';
-  const done = work.filter((s) => s.status === 'completed').length;
-  if (done === work.length) return '✓';
-  if (done > 0) return `${done}/${work.length}`;
-  return '';
-}
-
 /** 目标提示按模式给：计时动作要写出秒数；下次目标只是意向。 */
 function targetHint(ex: { exerciseId: string; targetSets: number; repMin: number; repMax: number }): string {
   const def = lookupExercise(ex.exerciseId);
@@ -512,57 +453,32 @@ const plateHint = computed(() => {
   if (def?.equipment !== '杠铃') return null;
   const work = ex.sets.filter((s) => s.kind !== 'warmup');
   const activeWork = work.find((s) => s.status === 'planned') ?? work.find((s) => (s.loadGrams ?? 0) > 0);
-  let load: number | null = null;
-  if (activeWork) {
-    const raw = draftFor(ex.exerciseId, activeWork).load;
-    const n = Number.parseFloat(raw.replace(',', '.'));
-    if (Number.isFinite(n) && n > 0) {
-      load = Math.round((unit.value === 'kg' ? n : n / 2.20462) * 1000);
-    } else {
-      load = activeWork.loadGrams ?? null;
-    }
-  }
+  const load = activeWork ? draftGrams(draftFor(ex.exerciseId, activeWork), unit.value) : null;
   if (!load || load <= 0) return null;
   const r = solvePlates(load);
   return { perSide: formatPlates(r.perSide), exact: r.exact, achieved: r.achievedGrams };
 });
 
 
-/**
- * 工作组序号（1 起）。
- *
- * 热身组不占编号：肌肉记忆里的"第 3 组"指的是第 3 个工作组，
- * 不是列表里的第 3 行。
- */
-function workIndex(sets: Array<{ kind: string }>, idx: number): number {
-  let n = 0;
-  for (let i = 0; i <= idx && i < sets.length; i += 1) {
-    if (sets[i]?.kind !== 'warmup') n += 1;
-  }
-  return n;
-}
-function completedSummary(exerciseId: string, set: SetRecord): string {
-  const def = lookupExercise(exerciseId);
-  if (!def) return '—';
-  return setSummary(def, set, unit.value);
-}
-
 function modeLabel(mode: string): string {
   return mode === 'load_reps' ? '负重' : mode === 'reps' ? '次数' : mode === 'duration' ? '计时' : '距离';
 }
 
-function modeOf(exId: string): TrackingMode {
-  return lookupExercise(exId)?.mode ?? 'load_reps';
-}
-
-async function complete(exId: string, set: SetRecord): Promise<void> {
-  if (saving.value) return;
-  const parsed = parseDraft(exId, set);
+async function complete(set: SetRecord): Promise<void> {
+  const ex = activeExercise.value;
+  const def = activeDef.value;
+  if (saving.value || !ex || !def) return;
+  const exId = ex.exerciseId;
+  const parsed = parseSetDraft(draftFor(exId, set), def.mode, unit.value);
   if (!parsed) {
-    push(lookupExercise(exId)?.mode === 'load_reps' ? '先填重量和次数' : '先填完整数据', 'error');
+    push(def.mode === 'load_reps' ? '请填写有效重量和整数次数' : '请检查本组记录', 'error');
     return;
   }
-  const ex = activeExercise.value;
+  const check = validateSetForExercise(def, { ...set, ...parsed });
+  if (!check.ok) {
+    push(check.issue ?? '请检查本组记录', 'error');
+    return;
+  }
   saving.value = true;
   const saved = await store.completeSet(props.sessionId, exId, set.id, parsed);
   saving.value = false;
@@ -572,11 +488,9 @@ async function complete(exId: string, set: SetRecord): Promise<void> {
   }
   // 网页/PWA 的休息通知需要一次性授权；第一次记录时顺手申请，不打断流程
   void ensureRestNotifyPermission();
-  let restKind: 'rest' | 'advance' | 'none' = 'none';
-  if (ex) {
-    restKind = applyPairRest(set, 'complete');
-    carryForward(ex, set.id);
-  }
+  const restKind = applyPairRest(set, 'complete');
+  // 热身重量不能覆盖已预填好的工作组。
+  if (set.kind !== 'warmup') carryForward(ex, set.id);
   const pr = evaluatePersonalRecord({
     sessions: [...store.state.sessions],
     currentSessionId: props.sessionId,
@@ -618,8 +532,7 @@ function carryForward(
     if (drafts.value[draftKey(ex.exerciseId, next.id)] && touchedDrafts.has(draftKey(ex.exerciseId, next.id))) continue;
     const patch: Partial<DraftSet> = {};
     if (done.loadGrams !== null) {
-      const shown = unit.value === 'kg' ? done.loadGrams / 1000 : (done.loadGrams / 1000) * 2.20462;
-      patch.load = String(Math.round(shown * 10) / 10);
+      Object.assign(patch, loadDraft(done.loadGrams, unit.value));
     }
     if (next.reps === null && done.reps !== null) patch.reps = String(done.reps);
     if (next.durationSeconds === null && done.durationSeconds !== null) patch.duration = String(done.durationSeconds);
@@ -677,47 +590,11 @@ function skip(setId: string): void {
   }
 }
 
-function lastHint(exId: string): string {
-  const last = lastExerciseSets([...store.state.sessions], exId, props.sessionId);
-  if (!last.length) return '首次记录';
-  const top = last.reduce((a, b) => ((b.loadGrams ?? 0) > (a.loadGrams ?? 0) ? b : a));
-  if (top.loadGrams === null || top.reps === null) return '首次记录';
-  return `上次 ${formatLoad(top.loadGrams, unit.value)} × ${top.reps}`;
-}
-
-/**
- * 上一场同一索引组的数值，供输入框做 ghost 占位。
- *
- * 原来每组单独占一列「上次」：360px 宽时 `105 kg ×` / `6` 折成两行，
- * 且同一动作 5 行组的文字完全一样，是纯噪声（PM 深评 P0-4）。
- * 现在把上次值放进输入框 placeholder，行宽从 5 列回到 4 列。
- */
-function prevSetFor(
-  exId: string,
-  index: number,
-): { loadGrams: number | null; reps: number | null } | null {
-  const last = lastExerciseSets([...store.state.sessions], exId, props.sessionId);
-  const rec = last[index];
-  if (!rec) return null;
-  return { loadGrams: rec.loadGrams, reps: rec.reps };
-}
-
-function prevLoadPlaceholder(exId: string, workIdx: number, set: SetRecord): string {
-  const grams = (set.kind === 'warmup' ? null : prevSetFor(exId, workIdx)?.loadGrams) ?? set.loadGrams ?? 0;
-  if (!grams) return '0';
-  const value = unit.value === 'kg' ? grams / 1000 : (grams / 1000) * 2.20462;
-  return String(Math.round(value * 10) / 10);
-}
-
-function prevRepsPlaceholder(exId: string, workIdx: number, fallback: number, isWarmup = false): string {
-  return String((isWarmup ? null : prevSetFor(exId, workIdx)?.reps) ?? fallback);
-}
-
 function finish(): void {
   if (saving.value) return;
   const s = session.value;
   if (!s) return;
-  if (completedWorkingSets(s) === 0) {
+  if (completion.value.completedWorkSets === 0) {
     push('至少完成一个工作组才能结束', 'error');
     return;
   }
@@ -863,35 +740,32 @@ function pickExercise(exerciseId: string): void {
   push(swapping ? '已更新本场动作，仅影响本次' : '已加入本场，仅影响本次');
 }
 
-const progress = computed(() => {
-  const s = session.value;
-  if (!s) return 0;
-  const planned = plannedSetCount(s);
-  // 分子只数工作组：热身组不是计划的一部分，算进去会出现 16/12 这种超过 100% 的完成度
-  return planned ? Math.min(100, Math.round((completedWorkingSets(s) / planned) * 100)) : 0;
-});
+const progress = computed(() => completion.value.plannedWorkSets ? completion.value.ratio * 100 : 0);
 </script>
 
 <template>
   <div v-if="session" class="live">
-    <!-- header -->
     <header class="live__head">
-      <button class="icon-btn" aria-label="返回" @click="emit('close')">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <button class="icon-btn" aria-label="返回" :disabled="saving" @click="emit('close')">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M15 6l-6 6 6 6" />
         </svg>
       </button>
       <div class="live__title">
-        <p class="label">{{ session.status === 'paused' ? '已暂停' : '训练中' }}</p>
-        <p class="h3">{{ session.title }}</p>
+        <p class="small">
+          {{ session.status === 'paused' ? '已暂停' : '训练中' }}
+          <span v-if="completion.plannedWorkSets" data-testid="live-work-sets"> · 工作组 {{ completion.text }}</span>
+        </p>
+        <h1 class="h2">{{ session.title }}</h1>
       </div>
       <div class="live__head-right">
-        <span class="chip chip--sm" :class="saveState.cls">{{ saveState.text }}</span>
-        <span class="chip chip--sm mono">{{ formatDuration(elapsed) }}</span>
+        <strong class="mono">{{ formatDuration(elapsed) }}</strong>
+        <span role="status" class="live__save" :class="saveState.cls">{{ saving ? '保存中' : saveState.text }}</span>
       </div>
     </header>
-
-    <div class="bar live__progress"><div class="bar__fill" :style="{ width: `${progress}%` }" /></div>
+    <div v-if="completion.plannedWorkSets" class="bar live__progress" aria-hidden="true">
+      <div class="bar__fill" :style="{ width: `${progress}%` }" />
+    </div>
 
     <!-- rest timer + 结束后的停留提示（抽到 LiveRestBar） -->
     <LiveRestBar
@@ -906,277 +780,122 @@ const progress = computed(() => {
     />
 
 
-    <!-- exercise tabs -->
-    <div class="scroll-x live__exlist">
-      <button
-        v-for="(ex, i) in session.exercises"
-        :key="ex.id"
-        class="chip"
-        :class="{ 'chip--on': i === activeExIndex }"
-        @click="activeExIndex = i"
-      >
-        <template v-if="ex.supersetId && letters.get(ex.supersetId)">{{ letters.get(ex.supersetId) }} </template>{{ exerciseName(ex.exerciseId) }}
-        <span v-if="exerciseProgressBadge(ex)" class="live__ex-badge">{{ exerciseProgressBadge(ex) }}</span>
-      </button>
-      <button class="chip chip--action" data-testid="live-add-exercise" @click="openLibraryPicker">
-        加动作
-      </button>
-    </div>
+    <LiveExerciseRail
+      :exercises="session.exercises"
+      :active="activeExIndex"
+      :saving="saving"
+      @choose="chooseExercise"
+      @add="openLibraryPicker"
+    />
 
-    <!-- active exercise -->
-    <section v-if="activeExercise" class="card live__panel">
-      <div class="live__panel-head">
-        <div class="live__panel-top">
-          <p class="label">{{ MUSCLES.find((m) => m.id === lookupExercise(activeExercise!.exerciseId)?.group)?.label }}</p>
-          <div class="live__panel-actions">
-            <div v-if="modeOf(activeExercise.exerciseId) === 'load_reps'" class="seg seg--mini">
-              <button class="seg__item" :class="{ 'is-on': unit === 'kg' }" @click="switchUnit('kg')">kg</button>
-              <button class="seg__item" :class="{ 'is-on': unit === 'lb' }" @click="switchUnit('lb')">lb</button>
-            </div>
-            <button
-              class="chip chip--sm"
-              type="button"
-              data-testid="superset-toggle"
-              :class="{ 'chip--on': activeInSuperset }"
-              :disabled="!canToggleActiveSuperset"
-              @click="toggleSuperset"
-            >
-              超级组
-            </button>
-            <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">
-              要领
-            </button>
-          </div>
-        </div>
-
-        <div class="live__name">
-          <h2 class="h2">{{ exerciseName(activeExercise.exerciseId) }}</h2>
-          <button class="btn btn--ghost btn--sm live__swap" type="button" @click="openSwapPicker">换</button>
-        </div>
-
-        <div class="live__meta">
-          <p class="tiny">{{ lastHint(activeExercise.exerciseId) }} · {{ targetHint(activeExercise) }}</p>
-          <p v-if="planExercise?.skip" class="tiny" data-testid="plan-skip-note">
-            按计划跳过{{ planExercise.skipNote ? `：${planExercise.skipNote}` : '' }}。不要用别的动作顶上训练量。
+    <section v-if="activeExercise" ref="panel" class="card live__panel">
+      <div class="live__name">
+        <div>
+          <p class="live__position">
+            动作 {{ activeExIndex + 1 }} / {{ session.exercises.length }}
+            <span v-if="activeDef"> · {{ MUSCLES.find((m) => m.id === activeDef?.group)?.label }}</span>
           </p>
-          <p v-else-if="planExercise?.loadNote || planExercise?.nextTargetNote" class="tiny live__meta-note">
-            <template v-if="planExercise.loadNote">{{ planExercise.loadNote }}</template>
-            <template v-if="planExercise.nextTargetNote"> · {{ planExercise.nextTargetNote }}</template>
-          </p>
-          <p v-if="pairHint" class="tiny" data-testid="superset-hint">{{ pairHint }}</p>
-          <div class="live__meta-bar">
-            <span v-if="plateHint" class="chip chip--sm live__plates-chip">
-              每边 {{ plateHint.perSide }}
-              <span v-if="!plateHint.exact" class="live__plates-warn">
-                · 实际 {{ formatLoad(plateHint.achieved, unit) }}
-              </span>
-            </span>
-            <span class="tiny live__counts">
-              已完成 {{ setCounts.done }} · 跳过 {{ setCounts.skipped }} · 未记录 {{ setCounts.pending }}
-            </span>
-          </div>
+          <h2>{{ exerciseName(activeExercise.exerciseId) }}</h2>
         </div>
+        <button class="btn btn--ghost btn--sm live__swap" type="button" :disabled="saving" @click="openSwapPicker">换动作</button>
+      </div>
+
+      <p class="live__target">{{ targetHint(activeExercise) }}</p>
+      <p v-if="planExercise?.skip" class="small live__note" data-testid="plan-skip-note">
+        按计划跳过{{ planExercise.skipNote ? `：${planExercise.skipNote}` : '' }}。不要用别的动作顶上训练量。
+      </p>
+      <p v-else-if="planExercise?.loadNote || planExercise?.nextTargetNote" class="small live__note">
+        {{ [planExercise.loadNote, planExercise.nextTargetNote].filter(Boolean).join(' · ') }}
+      </p>
+      <p v-if="pairHint" class="small live__note" data-testid="superset-hint">{{ pairHint }}</p>
+
+      <div class="live__previous">
+        <div>
+          <p>{{ previousHint }}</p>
+          <p v-if="plateHint" class="small">
+            每边 {{ plateHint.perSide }}
+            <span v-if="!plateHint.exact" class="live__plates-warn"> · 实际 {{ formatLoad(plateHint.achieved, unit) }}</span>
+          </p>
+        </div>
+        <div v-if="activeDef?.mode === 'load_reps'" class="seg seg--mini" role="group" aria-label="重量单位">
+          <button v-for="value in (['kg', 'lb'] as const)" :key="value" class="seg__item"
+            :class="{ 'is-on': unit === value }" :aria-pressed="unit === value" :disabled="saving" @click="switchUnit(value)"
+          >{{ value }}</button>
+        </div>
+      </div>
+
+      <LiveSetTable
+        :exercise="activeExercise"
+        :history="lastWorkSets"
+        :unit="unit"
+        :saving="saving"
+        :draft-for="draftFor"
+        @input="onDraftInput"
+        @complete="complete"
+        @undo="undoSet"
+        @skip="skip"
+        @rpe="setRpe"
+        @add="addSet"
+      />
+
+      <div class="live__counts">
+        <p class="small">已完成 {{ setCounts.done }} · 跳过 {{ setCounts.skipped }} · 待录 {{ setCounts.pending }}</p>
+        <p v-if="warmupSets.length" class="tiny">热身不计入工作组</p>
+      </div>
+      <button v-if="!setCounts.pending && cursor && cursor.index !== activeExIndex" type="button"
+        class="btn btn--action btn--block live__next" :disabled="saving" @click="chooseExercise(cursor.index)"
+      >下一项 · {{ exerciseName(cursor.exerciseId) }}</button>
+
+      <div class="live__tools">
+        <button v-if="warmupEditable && firstWorkLoad > 0" class="btn btn--ghost btn--sm" :disabled="saving" @click="refreshWarmups">
+          {{ warmupSets.length ? '更新热身' : '加热身' }}
+        </button>
+        <button
+          class="btn btn--ghost btn--sm"
+          type="button"
+          data-testid="superset-toggle"
+          :class="{ 'chip--on': activeInSuperset }"
+          :aria-pressed="activeInSuperset"
+          :disabled="saving || !canToggleActiveSuperset"
+          @click="toggleSuperset"
+        >超级组</button>
+        <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">要领</button>
+      </div>
+      <p v-if="workLoadEdited && warmupEditable && warmupSets.length" class="small live__warm-hint">工作重量已改，可更新热身组。</p>
+
+      <div v-if="loadSuggestion && setCounts.pending" class="live__assist">
+        <p class="small">建议 <strong>{{ formatLoad(loadSuggestion.grams, unit) }}</strong> · {{ loadSuggestion.reason }}</p>
+        <button class="btn btn--ghost btn--sm" :disabled="saving" @click="applySuggestion">采用</button>
       </div>
 
       <div v-if="showCuePanel" class="live__cues" data-testid="live-cues">
         <div class="live__cues-row">
-          <p v-if="cueLine" class="tiny live__cues-line">{{ cueLine }}</p>
-          <p v-else class="tiny live__cues-line">点开可查看姿势要点、常见错误和呼吸。</p>
-          <button class="live__cues-toggle" type="button" @click="cuesOpen = !cuesOpen">
+          <p class="small live__cues-line">{{ cueLine || '查看姿势要点、常见错误和呼吸。' }}</p>
+          <button class="live__cues-toggle" type="button" :aria-expanded="cuesOpen" @click="cuesOpen = !cuesOpen">
             {{ cuesOpen ? '收起' : '错误与呼吸' }}
           </button>
         </div>
         <div v-if="cuesOpen" class="live__cues-detail">
-          <p v-if="formCuesOf(activeDef).length" class="tiny"><strong>姿势：</strong>{{ formCuesOf(activeDef).join('；') }}</p>
-          <p v-if="cueMistakes.length" class="tiny"><strong>常见错误：</strong>{{ cueMistakes.join('；') }}</p>
-          <p v-if="cueBreathing" class="tiny"><strong>呼吸：</strong>{{ cueBreathing }}</p>
+          <p v-if="formCuesOf(activeDef).length" class="small"><strong>姿势：</strong>{{ formCuesOf(activeDef).join('；') }}</p>
+          <p v-if="cueMistakes.length" class="small"><strong>常见错误：</strong>{{ cueMistakes.join('；') }}</p>
+          <p v-if="cueBreathing" class="small"><strong>呼吸：</strong>{{ cueBreathing }}</p>
         </div>
-      </div>
-
-      <!-- 下次怎么练：可解释的建议 + 热身入口（都可拒绝/跳过） -->
-      <div class="live__assist">
-        <template v-if="loadSuggestion">
-          <span class="tiny">
-            建议 <strong>{{ formatLoad(loadSuggestion.grams, unit) }}</strong> · {{ loadSuggestion.reason }}
-          </span>
-          <button class="btn btn--ghost btn--sm" @click="applySuggestion">采用</button>
-        </template>
-        <span v-else class="tiny">这个动作历史不足，先按自己的重量练</span>
-        <button
-          v-if="warmupEditable && firstWorkLoad > 0"
-          class="btn btn--ghost btn--sm"
-          @click="refreshWarmups"
-        >
-          {{ warmupSets.length ? '更新热身' : '加热身' }}
-        </button>
-      </div>
-      <p v-if="workLoadEdited && warmupEditable" class="tiny live__warm-hint">
-        工作重量已改，建议按新重量更新热身组
-      </p>
-
-      <div class="sets">
-        <!--
-          热身与工作组分成两个区块：热身压缩高度、工作组编号更清楚；
-          正在做的组（第一个未完成工作组）用荧光条标出。
-        -->
-        <div v-if="warmupSets.length" class="sets__head">
-          <span class="label">热身</span>
-          <span class="tiny">{{ warmupSets.length }} 组 · 不计入训练量</span>
-        </div>
-        <template v-for="(set, idx) in activeExercise.sets" :key="set.id">
-          <div v-if="idx === firstWorkIdx" class="sets__head">
-            <span class="label">工作组</span>
-            <span class="tiny">共 {{ workRows.length }} 组</span>
-          </div>
-          <div
-            class="set"
-            :class="[`set--${set.status}`, { 'set--warmup': set.kind === 'warmup', 'is-current': set.id === currentSetId }]"
-          >
-          <span class="set__idx">
-            <template v-if="set.kind === 'warmup'">热身</template>
-            <template v-else>{{ workIndex(activeExercise.sets, idx) }}</template>
-          </span>
-          <template v-if="set.status === 'completed'">
-            <span class="set__done">
-              <strong>{{ completedSummary(activeExercise.exerciseId, set) }}</strong>
-              <select
-                class="set__rpe-select"
-                :aria-label="`第 ${idx + 1} 组主观强度`"
-                :value="set.rpe ?? ''"
-                @change="setRpe(set, ($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)"
-              >
-                <option value="">RPE</option>
-                <option v-for="n in [6, 7, 8, 9, 10]" :key="n" :value="n">{{ n }}</option>
-              </select>
-            </span>
-            <!-- 误点勾选后能立刻退回未记录；数值保留，改一个再勾即可 -->
-            <button class="set__undo" :aria-label="`撤销第 ${idx + 1} 组`" @click="undoSet(set)">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 14 4 9l5-5" />
-                <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
-              </svg>
-            </button>
-          </template>
-          <template v-else-if="set.status === 'skipped'">
-            <span class="set__skip">已跳过</span>
-            <button class="set__undo" :aria-label="`恢复第 ${idx + 1} 组`" title="恢复本组" @click="undoSet(set)">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 14 4 9l5-5" />
-                <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
-              </svg>
-            </button>
-          </template>
-          <template v-else>
-            <div
-              class="set__inputs"
-              :class="{
-                'set__inputs--single': modeOf(activeExercise.exerciseId) === 'reps' || modeOf(activeExercise.exerciseId) === 'duration',
-                'set__inputs--pair': modeOf(activeExercise.exerciseId) === 'distance_duration',
-              }"
-            >
-              <template v-if="modeOf(activeExercise.exerciseId) === 'load_reps'">
-                <input
-                  class="input input--lg set__input"
-                  inputmode="decimal"
-                  :aria-label="`${exerciseName(activeExercise.exerciseId)} 重量`"
-                  :value="draftFor(activeExercise.exerciseId, set).load"
-                  :placeholder="prevLoadPlaceholder(activeExercise.exerciseId, Math.max(0, workIndex(activeExercise.sets, idx) - 1), set)"
-                  @input="onDraftInput(activeExercise.exerciseId, set.id, { load: ($event.target as HTMLInputElement).value })"
-                />
-                <span class="set__x">×</span>
-                <input
-                  class="input input--lg set__input"
-                  inputmode="numeric"
-                  :aria-label="`${exerciseName(activeExercise.exerciseId)} 次数`"
-                  :value="draftFor(activeExercise.exerciseId, set).reps"
-                  :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, Math.max(0, workIndex(activeExercise.sets, idx) - 1), activeExercise.repMin, set.kind === 'warmup')"
-                  @input="onDraftInput(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
-                />
-              </template>
-
-              <template v-else-if="modeOf(activeExercise.exerciseId) === 'reps'">
-                <input
-                  class="input input--lg set__input"
-                  inputmode="numeric"
-                  aria-label="次数"
-                  :value="draftFor(activeExercise.exerciseId, set).reps"
-                  :placeholder="prevRepsPlaceholder(activeExercise.exerciseId, Math.max(0, workIndex(activeExercise.sets, idx) - 1), activeExercise.repMin, set.kind === 'warmup')"
-                  @input="onDraftInput(activeExercise.exerciseId, set.id, { reps: ($event.target as HTMLInputElement).value })"
-                />
-                <span class="set__unit">次</span>
-              </template>
-
-              <template v-else-if="modeOf(activeExercise.exerciseId) === 'duration'">
-                <input
-                  class="input input--lg set__input"
-                  inputmode="numeric"
-                  aria-label="时长（秒）"
-                  :value="draftFor(activeExercise.exerciseId, set).duration"
-                  placeholder="45"
-                  @input="onDraftInput(activeExercise.exerciseId, set.id, { duration: ($event.target as HTMLInputElement).value })"
-                />
-                <span class="set__unit">秒</span>
-              </template>
-
-              <template v-else>
-                <input
-                  class="input input--lg set__input"
-                  inputmode="decimal"
-                  aria-label="距离（米）"
-                  :value="draftFor(activeExercise.exerciseId, set).distance"
-                  placeholder="2000"
-                  @input="onDraftInput(activeExercise.exerciseId, set.id, { distance: ($event.target as HTMLInputElement).value })"
-                />
-                <span class="set__unit">m</span>
-                <input
-                  class="input input--lg set__input"
-                  inputmode="numeric"
-                  aria-label="时长（秒）"
-                  :value="draftFor(activeExercise.exerciseId, set).duration"
-                  placeholder="720"
-                  @input="onDraftInput(activeExercise.exerciseId, set.id, { duration: ($event.target as HTMLInputElement).value })"
-                />
-                <span class="set__unit">秒</span>
-              </template>
-            </div>
-            <button
-              class="set__check"
-              :disabled="saving"
-              :aria-label="`完成第 ${idx + 1} 组`"
-              @click="complete(activeExercise.exerciseId, set)"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
-              </svg>
-            </button>
-            <button class="set__skipbtn" aria-label="跳过本组" title="跳过" @click="skip(set.id)">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            </button>
-          </template>
-          </div>
-        </template>
-
-        <button class="addset" @click="addSet">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          加一组
-        </button>
       </div>
     </section>
 
-    <p v-else class="empty card">还没有动作，先从「加动作」开始。</p>
+    <div v-else class="card live__empty">
+      <h2 class="h2">先添加一个动作</h2>
+      <p class="small">选择要练的动作，或在动作库里新建。记完一组就可以保存这场训练。</p>
+    </div>
 
     <!-- actions -->
     <div class="live__actions">
-      <button class="btn btn--ghost btn--lg live__more" aria-label="更多操作" @click="moreOpen = true">
+      <button class="btn btn--ghost btn--lg live__more" aria-label="更多操作" :disabled="saving" @click="moreOpen = true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
         </svg>
       </button>
-      <button class="btn btn--primary btn--lg live__finish" @click="finish">结束训练</button>
+      <button class="btn btn--primary btn--lg live__finish" :disabled="saving" @click="finish">结束训练</button>
     </div>
 
     <!-- 更多操作：放弃低频且危险，收进来别和逐组确认抢位置 -->
@@ -1208,7 +927,7 @@ const progress = computed(() => {
             <button class="icon-btn" aria-label="关闭" @click="confirmDiscard = false">✕</button>
           </div>
           <p class="small">
-            已经记录 {{ completedWorkingSets(session) }} 个工作组。放弃后本场不计入任何统计，
+            已经记录 {{ completion.completedWorkSets }} 个工作组。放弃后本场不计入任何统计，
             也不能恢复。想保留数据就选「结束训练」。
           </p>
           <div class="row gap-10" style="margin-top: 16px">
@@ -1231,8 +950,8 @@ const progress = computed(() => {
             <button class="icon-btn" @click="finishing = false" aria-label="关闭">✕</button>
           </div>
           <div class="grid-2">
-            <div class="stat"><span class="stat__value">{{ completedWorkingSets(session) }}</span><span class="stat__label">工作组</span></div>
-            <div class="stat"><span class="stat__value">{{ completedWorkingSets(session) }}/{{ plannedSetCount(session) }}</span><span class="stat__label">全场完成/计划</span></div>
+            <div class="stat"><span class="stat__value">{{ completion.completedWorkSets }}</span><span class="stat__label">工作组</span></div>
+            <div class="stat"><span class="stat__value">{{ completion.completedWorkSets }}/{{ completion.plannedWorkSets }}</span><span class="stat__label">全场完成/计划</span></div>
           </div>
           <div class="divider" />
           <!-- 一个工作组都没完成时，这场连训练次数都算不上，必须说清楚 -->
@@ -1245,7 +964,7 @@ const progress = computed(() => {
             默认不计入周目标。如果这次就是练到这儿，可以自己勾上。
           </p>
           <p v-else class="small">
-            {{ completedWorkingSets(session) < plannedSetCount(session) ? '有未录的计划组，未录组不会自动算完成。' : '全部计划组已完成。' }}
+            {{ completion.completedWorkSets < completion.plannedWorkSets ? '有未录的计划组，未录组不会自动算完成。' : '全部计划组已完成。' }}
           </p>
 
           <!--
@@ -1404,468 +1123,87 @@ const progress = computed(() => {
 .live {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
+  padding-top: var(--sp-3);
+  max-width: 720px;
+  margin: 0 auto;
 }
-
-.live__head {
+.live__head,
+.live__name,
+.live__previous,
+.live__counts,
+.live__assist,
+.live__tools {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
 }
-
-.live__title {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.live__progress {
-  margin-top: -2px;
-}
-
-/* 休息结束提示：浅绿底，和"正在计时"的深色卡形成区分 */
-
-.live__exlist {
-  padding: 2px 0;
-}
-
+.live__head .icon-btn, .live__name .btn { flex: none; }
+.live__title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.live__title .h2 { font-weight: var(--fw-bold); }
+.live__progress { height: 5px; margin-top: -2px; }
+.live__progress .bar__fill { background: var(--success-ink); }
+.live__head-right { flex: none; display: grid; justify-items: end; gap: 2px; }
+.live__head-right strong { font-size: 20px; line-height: 1.1; }
+.live__save { padding: 2px 7px; font-size: var(--fs-micro); border-radius: 6px; }
+.live__empty { display: grid; gap: var(--sp-2); }
 .live__panel {
-  padding: 18px;
+  padding: var(--sp-4);
+  scroll-margin-top: 105px;
 }
-
-.live__panel-head {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
+.live__position { font-size: var(--fs-caption); color: var(--text-2); }
+.live__name h2 {
+  font-size: 23px;
+  line-height: 1.3;
+  margin-top: var(--sp-1);
+  overflow-wrap: anywhere;
 }
-
-.live__panel-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.live__name {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.live__name .h2 {
-  margin: 0;
-  font-size: 20px;
-  line-height: 1.25;
-}
-
-.live__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.live__meta-note {
-  color: var(--text-2);
-  line-height: 1.45;
-}
-
-.live__meta-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.live__plates-chip {
-  background: var(--action-soft);
-  color: var(--action-ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.live__swap {
-  flex: none;
-  height: 28px;
-  min-width: 36px;
-  padding: 0 10px;
-}
-
-.picker__section {
-  margin: 8px 0 4px;
-}
-
-.demo-btn {
-  flex: none;
-}
-
-.completion__warn {
-  color: var(--clay);
+.live__target { color: var(--text-2); margin-top: 5px; font-size: var(--fs-body); line-height: 1.45; }
+.live__note { margin-top: var(--sp-1); }
+.live__previous {
+  padding-top: var(--sp-2);
+  margin-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-label);
   line-height: 1.55;
+  font-weight: var(--fw-medium);
 }
-
-.live__ex-badge {
-  margin-left: 4px;
-  font-size: 11px;
-  opacity: 0.78;
-  font-variant-numeric: tabular-nums;
-}
-
-.live__panel-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-/* 迷你单位切换：只占动作名右侧一小块，不再独占整行 */
-.seg--mini {
-  flex: none;
-  padding: 2px;
-  border-radius: 10px;
-}
-
+.live__plates-warn, .live__warm-hint, .completion__warn { color: var(--clay); }
+.completion__warn { line-height: 1.55; }
+.seg--mini { padding: 2px; border-radius: var(--radius-sm); flex: none; }
 .seg--mini .seg__item {
   flex: none;
-  height: 28px;
-  min-width: 30px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-size: 11px;
-}
-
-.sets {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/*
- * 组行用 CSS Grid，不用 flex。
- *
- * 为什么：flex + min-width 在 360px 宽时会溢出，
- * 导致勾选框压在"次数"输入框上面（实测截图确认，完全无法点击）。
- * Grid 的列是"分配制"而非"竞争制"：列宽加起来等于容器宽，
- * 不可能互相压盖，这是这里最需要的性质。
- *
- * 列：组号 / 输入区 / 勾选 / 跳过
- */
-.set {
-  display: grid;
-  /* 「上次」列已并入输入框 placeholder，行宽从 5 列回到 4 列，360px 不折行 */
-  grid-template-columns: 32px minmax(0, 1fr) 44px 44px;
-  align-items: center;
-  gap: 6px;
-  padding: 10px;
-  border-radius: 16px;
-  background: rgba(var(--ink-rgb), 0.028);
-}
-
-.set--completed {
-  background: rgba(201, 245, 63, 0.14);
-}
-
-/* 热身与工作组分成两个区块 */
-.sets__head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 10px 0 6px;
-}
-
-/* 热身行压缩：更弱的存在感，别和工作组抢 */
-.set--warmup {
-  padding-block: 6px;
-  background: rgba(var(--ink-rgb), 0.014);
-  border-left: 2px solid var(--line);
-}
-
-.set--warmup .set__input {
-  height: 40px;
-  font-size: 14px;
-}
-
-/* 正在做的组：荧光条描边，一眼找到下一步 */
-.set.is-current {
-  box-shadow: inset 0 0 0 1.5px var(--action), inset 4px 0 0 var(--action);
-}
-
-.set--skipped {
-  opacity: 0.5;
-}
-
-.set__idx {
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: rgba(var(--ink-rgb), 0.07);
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-2);
-  flex: none;
-}
-
-.set__done {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex: 1;
-}
-
-.set__done strong {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.set__done span {
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.set__skip {
-  font-size: 12px;
-  color: var(--text-3);
-  flex: 1;
-}
-
-.set__inputs {
-  display: grid;
-  /* 两个输入框等分，中间的乘号固定宽度，绝不重叠 */
-  grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.set__inputs--single {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.set__inputs--pair {
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-}
-
-.set__input {
-  height: 46px;
-  font-size: 18px;
-  border-radius: 12px;
-  min-width: 0;
-  width: 100%;
-  /*
-   * 等宽数字：9 变 10 时列宽不跳动。
-   * 训练中反复改重量，比例数字会让整行左右抖，非常干扰。
-   */
-  font-variant-numeric: tabular-nums;
-  /* 数字在格子里居中，扫读时两列数字能对齐成一条竖线 */
-  text-align: center;
-  /* 覆盖 .input 的默认内边距：居中后需要左右等宽留白，否则数字偏左 */
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.set__x {
-  color: var(--text-3);
-  font-size: 13px;
-}
-
-/*
- * 跳过改成图标（✕）。
- * 原来竖排"跳过"两字要占 16px 且视觉很吵，
- * 图标同样可识别、宽度更小，且不干扰组表扫读。
- * 触控区仍保持 40px 高（按钮本身撑开）。
- */
-.set__skipbtn {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
   padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-3);
-  opacity: 0.55;
-  cursor: pointer;
-}
-
-.set__skipbtn:active {
-  opacity: 1;
-}
-
-/*
- * 勾选框：替代原来的「完成」文字按钮。
- * 原来那个按钮一行里最宽，真机 369px 宽时把「跳过」挤到下一行；
- * 换成 44px 方形后整行结构稳定，且能一眼扫出完成进度。
- */
-.set__check {
-  flex: 0 0 auto;
   width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  border: 1.6px solid var(--line-strong);
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  min-height: 44px;
+  font-size: var(--fs-label);
+  border-radius: 10px;
 }
-
-.set__check:active {
-  background: rgba(var(--ink-rgb), 0.06);
-}
-
-/* 已完成的组整行染绿（对齐标杆产品的"扫一眼就知道进度"） */
-.set--completed .set__check {
-  background: var(--success);
-  border-color: var(--success);
-  color: var(--on-lime);
-}
-
-/*
- * 已完成的行没有输入框：数值区占住输入区+跳过列，
- * 最右列留给「撤销」，避免整行只剩一个没有出口的绿条。
- */
-.set--completed .set__done,
-.set--skipped .set__skip {
-  grid-column: 2 / 4;
-}
-
-/* 撤销按钮：和勾选框同为 44px 触控区，手套/单手也能点中 */
-.set__undo {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: none;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-}
-
-.set__undo:active {
-  background: rgba(var(--ink-rgb), 0.08);
-  color: var(--text);
-}
-
-.set__done {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  /*
-   * 与第 2 列的「上次」之间加一条细分隔线。
-   * 不加的话两个数字会连成一串：真机实测显示成 "80 kg ×7 80 kg × 8"，
-   * 用户根本分不清哪个是历史、哪个是本次。
-   */
-  padding-left: 8px;
-  border-left: 1.5px solid var(--line-strong);
-}
-
-.set__done strong {
-  font-size: 16px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
-.set__rpe {
-  font-size: 11px;
-  color: var(--text-3);
-}
-
-/* RPE 选填：已完成组上用下拉，不打断记录流程 */
-.set__rpe-select {
-  /* 30px 在健身房里很难点中（手套+汗），提到 36px 并保留视觉密度 */
-  height: 36px;
-  min-width: 44px;
-  padding: 0 4px;
-  border-radius: 8px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
-}
-
-.live__head-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.live__counts {
-  margin-top: 3px;
-}
-
-/* 建议 + 热身入口：一行、可换行，不抢组行的注意力 */
-.live__assist {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.live__counts { flex-wrap: wrap; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.live__tools {
+  margin-top: var(--sp-2);
+  justify-content: flex-start;
   flex-wrap: wrap;
-  margin: 10px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper-card);
+  gap: 8px;
 }
-
-.live__assist .tiny {
-  flex: 1;
-  min-width: 0;
+.live__tools .btn, .live__swap { min-height: 44px; padding-inline: 12px; }
+.live__tools .chip--on { color: var(--action); background: var(--surface-ink); }
+.live__next { white-space: normal; overflow-wrap: anywhere; }
+.live__assist { padding-block: var(--sp-2); margin-top: var(--sp-2); }
+.live__assist strong { color: var(--text); }
+.live__actions { display: flex; gap: 10px; }
+.live__more { flex: none; width: 56px; padding: 0; }
+.live__actions .btn { min-height: 50px; border-radius: var(--radius-control); }
+.live__finish { flex: 1; }
+.picker__section { margin: 8px 0 4px; }
+@media (max-width: 359px) {
+  .live__panel { padding: var(--sp-3); }
+  .live__tools .btn, .live__swap { padding-inline: 9px; }
+  .live__title .small { font-size: var(--fs-micro); }
 }
-
-.live__warm-hint {
-  margin: -2px 0 8px;
-  color: var(--clay);
-}
-
-.set--completed .set__prev {
-  color: var(--text-3);
-  opacity: 0.7;
-}
-
-.addset {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 44px;
-  border-radius: 14px;
-  border: 1.5px dashed var(--line-strong);
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 500;
-  margin-top: 4px;
-}
-
-.live__actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 4px;
-  /*
-   * 真机上「放弃」曾被压到贴屏幕左边缘（文字被裁）。
-   * 原因：它没有宽度约束，flex 把剩余空间全给了「结束训练」。
-   * 这里给「放弃」固定最小宽度，并允许它在极窄屏上收缩但不消失。
-   */
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.live__actions .btn--ghost {
-  flex: 0 0 auto;
-  min-width: 88px;
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.live__finish {
-  flex: 1;
+@media (max-height: 480px) {
+  .live__actions { position: static; }
 }
 
 .credit {
@@ -2004,15 +1342,6 @@ const progress = computed(() => {
   margin-top: 8px;
   color: var(--text-2);
 }
-.live__plates {
-  color: var(--action-ink);
-  margin-top: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.live__plates-warn {
-  color: var(--clay);
-}
 .live__cues {
   margin-top: 8px;
   padding: 9px 12px;
@@ -2042,6 +1371,7 @@ const progress = computed(() => {
   font-size: 12px;
   font-weight: 500;
   padding: 4px 2px;
+  min-height: 44px;
   text-decoration: underline;
   text-underline-offset: 3px;
   white-space: nowrap;
@@ -2054,21 +1384,4 @@ const progress = computed(() => {
   border-top: 1px solid var(--line);
 }
 
-/* 热身组：弱化但不隐藏——用户要能看到"先做这些再加重量" */
-.set--warmup {
-  opacity: 0.88;
-}
-
-.set--warmup .set__idx {
-  width: 32px;
-  height: 22px;
-  border-radius: 999px;
-  background: transparent;
-  border: 1px dashed rgba(var(--ink-rgb), 0.28);
-  color: var(--text-3);
-  font-size: 10px;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
 </style>
-

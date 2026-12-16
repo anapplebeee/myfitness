@@ -257,6 +257,85 @@ describe('AC-W05 · 计划命令与约束', () => {
 });
 
 describe('AC-T02 · 换模板只影响未来', () => {
+  const previous = '2026-10-12';
+  const a = template('a', 2);
+  const b = template('b', 3);
+  const switchOnMonday = (
+    plan: { occurrences: PlannedOccurrence[]; goals: WeekGoal[] },
+    next: Template,
+    sessions: Session[] = [],
+  ) => switchTemplate({
+    ...plan, next, sessions, idFactory, effectiveFrom: WEEK, recordedAt: WEEK + 'T10:00:00Z',
+  });
+  function startingPlan() {
+    const occurrences = buildOccurrences({ template: a, fromWeekStart: previous, weeks: 5, today: previous, idFactory });
+    return { occurrences, goals: ensureWeekGoals([], occurrences) };
+  }
+
+  it('重选同版本不取消安排或追加审计；切回后恢复原 ID 与顺延日期，历史周零写入', () => {
+    const plan = startingPlan();
+    const current = plan.occurrences.filter((o) => o.weekStart === WEEK);
+    current[0]!.scheduledDate = TODAY;
+    const again = switchOnMonday(plan, a);
+    expect(again.affectedWeeks).toEqual([]);
+    expect(again.occurrences).toBe(plan.occurrences);
+    expect(again.goals).toBe(plan.goals);
+    const next = switchOnMonday(plan, b);
+    const back = switchOnMonday(next, a);
+    expect(back.affectedWeeks).not.toContain(previous);
+    expect(back.goals.find((g) => g.weekStart === previous)).toBe(plan.goals[0]);
+    const restored = back.occurrences.filter((o) => o.weekStart === WEEK && o.disposition === 'scheduled');
+    expect(restored.map((o) => o.id)).toEqual(current.map((o) => o.id));
+    expect(restored[0]!.scheduledDate).toBe(TODAY);
+    expect(restored[0]!.cancelledByTemplateSwitch).toBeUndefined();
+    const goal = back.goals.find((g) => g.weekStart === WEEK)!;
+    expect(goal.minimumTarget).toBe(2);
+    expect(goal.adjustments).toHaveLength(2);
+    expect(goal.adjustments[1]!.afterOccurrenceIds).toEqual(current.map((o) => o.id));
+    expect(switchOnMonday(back, a).affectedWeeks).toEqual([]);
+  });
+
+  it('不按自由文本猜测来源：手动取消和豁免均不随模板复活', () => {
+    const plan = startingPlan();
+    const current = plan.occurrences.filter((o) => o.weekStart === WEEK);
+    current[0]!.disposition = 'cancelled';
+    current[0]!.dispositionReason = '换模板';
+    current[1]!.disposition = 'excused';
+    const back = switchOnMonday(switchOnMonday(plan, b), a);
+    expect(back.occurrences.filter((o) => o.weekStart === WEEK && o.disposition === 'scheduled')).toEqual([]);
+    expect(back.occurrences.find((o) => o.id === current[0]!.id)).toBe(current[0]);
+    expect(back.occurrences.find((o) => o.id === current[1]!.id)).toBe(current[1]);
+  });
+
+  it('用户再处理系统取消的项目后不自动恢复，已开始的项目与已删除会话分别处理', () => {
+    const plan = startingPlan();
+    const current = plan.occurrences.filter((o) => o.weekStart === WEEK);
+    const next = switchOnMonday(plan, b, [
+      { ...session('live', WEEK, current[0]!.id), status: 'paused' },
+      { ...session('deleted', WEEK, current[1]!.id), deletedAt: WEEK + 'T10:00:00Z' },
+    ]);
+    expect(next.occurrences.find((o) => o.id === current[0]!.id)).toBe(current[0]);
+    expect(next.occurrences.find((o) => o.id === current[1]!.id)?.cancelledByTemplateSwitch).toBe(true);
+    const manual = runOccurrenceCommand({
+      ...next, sessions: [], idFactory, recordedAt: WEEK + 'T11:00:00Z',
+      command: { kind: 'cancel', id: current[1]!.id, reason: '主动休息' },
+    });
+    expect(manual.error).toBeUndefined();
+    const back = switchOnMonday(manual, a);
+    expect(back.occurrences.find((o) => o.id === current[1]!.id)).toMatchObject({
+      disposition: 'cancelled', dispositionReason: '主动休息',
+    });
+  });
+
+  it('切换导致零排课后再启用，恢复先前明确选择的最低目标，而非原始计划上限', () => {
+    const plan = startingPlan();
+    plan.goals.find((g) => g.weekStart === WEEK)!.minimumTarget = 1;
+    const pause = switchOnMonday(plan, { ...b, effectiveFrom: '2026-10-26' });
+    expect(pause.goals.find((g) => g.weekStart === WEEK)?.minimumTarget).toBe(0);
+    const back = switchOnMonday(pause, a);
+    expect(back.goals.find((g) => g.weekStart === WEEK)?.minimumTarget).toBe(1);
+  });
+
   it('取消未来项目并建立新项目，原 N 不变，记调整', () => {
     const occ = buildOccurrences({
       template: template('t1', 3),

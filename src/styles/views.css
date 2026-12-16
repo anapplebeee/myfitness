@@ -89,14 +89,6 @@
     gap: var(--sp-2);
   }
 
-  .tabbar {
-    padding: 6px;
-    gap: 0;
-  }
-
-  .tabbar__item {
-    padding: 0 12px;
-  }
 }
 
 /* 平板起双列 */
@@ -122,10 +114,9 @@
 }
 
 .group-head__label {
-  font-size: var(--fs-micro);
-  font-weight: var(--fw-medium);
-  letter-spacing: 0.08em;
-  color: var(--text-3);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  color: var(--text);
   white-space: nowrap;
 }
 

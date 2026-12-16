@@ -3,13 +3,14 @@ import { todayHeroPrimaryLabel, todayHeroSecondaryLabel, todayHeroTitle } from '
 
 describe('todayHeroTitle', () => {
   it('按训练状态给出明确标题，而不是一律「开始训练」', () => {
-    expect(todayHeroTitle('done')).toBe('今天已经练完了');
-    expect(todayHeroTitle('partial')).toBe('今天只练了一半');
+    expect(todayHeroTitle('done')).toBe('今天已有记录');
+    expect(todayHeroTitle('partial')).toBe('今天部分完成');
     expect(todayHeroTitle('live')).toBe('训练进行中');
+    expect(todayHeroTitle('live', ' 下肢 A ')).toBe('下肢 A');
     expect(todayHeroTitle('moved')).toBe('今天这项已顺延');
     expect(todayHeroTitle('rest')).toBe('今天没有安排');
-    expect(todayHeroTitle('planned')).toBe('开始今天的训练');
-    expect(todayHeroTitle('planned', '上肢 A')).toBe('开始今天的「上肢 A」');
+    expect(todayHeroTitle('planned')).toBe('今天的训练');
+    expect(todayHeroTitle('planned', '上肢 A')).toBe('上肢 A');
   });
 });
 

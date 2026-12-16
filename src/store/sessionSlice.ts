@@ -2,7 +2,7 @@
 import type { Session, SessionExercise, SetRecord } from '../domain/types';
 import { buildWarmup } from '../domain/warmup';
 import { businessDate } from '../domain/units';
-import { lastExerciseSets } from '../domain/metrics';
+import { activeSession, lastExerciseSetsById } from '../domain/metrics';
 import { lookupExercise } from '../content/exercises';
 import {
   buildBackfill,
@@ -14,7 +14,7 @@ import {
   updateSet,
   type BackfillInput,
 } from '../domain/amend';
-import { isValidCompletedSession } from '../domain/week';
+import { creditedSessionForOccurrence } from '../domain/week';
 import { allocateSupersetId, pruneSupersets, toggleSupersetWithNeighbor } from '../domain/supersets';
 import { mondayOf } from '../domain/plan';
 import { isPlaceholderDay } from '../domain/template';
@@ -46,19 +46,14 @@ export const sessionSlice = {
     const day = tpl?.days.find((d) => d.id === dayId);
     if (!tpl || !day) return null;
     if (isPlaceholderDay(day)) return null;
+    // 双击或跨日返回不能再生成第二场；由调用方展示恢复入口。
+    if (activeSession(state.sessions)) return null;
     const today = businessDate();
     const candidate = planOccurrenceForDay(state, tpl.id, day.id, today);
     // 已经被别的场次满足的项目不再绑定，否则两场训练会抢同一个计划项
-    const taken =
-      candidate !== null &&
-      state.sessions.some(
-        (s) =>
-          !s.deletedAt &&
-          isValidCompletedSession(s) &&
-          s.occurrenceId === candidate.id &&
-          s.goalCreditConfirmed === true,
-      );
+    const taken = candidate && creditedSessionForOccurrence(state.sessions, candidate.id);
     const bound = taken ? null : candidate;
+    const history = lastExerciseSetsById(state.sessions, day.exercises.map((ex) => ex.exerciseId), null);
     const session = createSessionRecord({
       id: nextId('s'),
       templateId: tpl.id,
@@ -73,7 +68,7 @@ export const sessionSlice = {
       ...(bound ? { occurrenceId: bound.id } : {}),
       exercises: day.exercises.map((pe, i) => {
         // 用上次可比记录预填计划组，首次训练则留空
-        const last = lastExerciseSets([...state.sessions], pe.exerciseId, null);
+        const last = history.get(pe.exerciseId) ?? [];
         const top = last.reduce<number>((max, s) => Math.max(max, s.loadGrams ?? 0), 0);
         const topReps = last.find((s) => (s.loadGrams ?? 0) === top)?.reps ?? pe.repMin;
         /*
@@ -133,6 +128,7 @@ export const sessionSlice = {
               id: nextId('set'),
               kind: 'work' as const,
               status: skipped ? 'skipped' as const : 'planned' as const,
+              ...(skipped ? { skippedByPlan: true as const } : {}),
               loadGrams: meta?.mode === 'duration' || skipped ? null : load,
               reps: meta?.mode === 'duration' || skipped ? null : reps,
               durationSeconds: skipped ? null : durationSeconds,
@@ -149,6 +145,10 @@ export const sessionSlice = {
   },
 
   createSession(session: Session): Session {
+    if (!session.deletedAt && (session.status === 'active' || session.status === 'paused')) {
+      const existing = activeSession(state.sessions, businessDate());
+      if (existing) return existing;
+    }
     return createSessionRecord(session);
   },
 
@@ -250,11 +250,11 @@ export const sessionSlice = {
 
   async completeSet(sessionId: string, exerciseId: string, setId: string, patch: Partial<SetRecord>): Promise<boolean> {
     const s = state.sessions.find((x) => x.id === sessionId);
-    if (!s) return false;
+    if (!s || s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) return false;
     const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
     if (!ex) return false;
     const set = ex.sets.find((x) => x.id === setId);
-    if (!set || set.status === 'completed') return false;
+    if (!set || set.status !== 'planned') return false;
     const before = { ...set };
     Object.assign(set, patch, { status: 'completed', completedAt: new Date().toISOString() });
     schedulePersist();
@@ -265,7 +265,7 @@ export const sessionSlice = {
 
   async finishSession(sessionId: string, occurrenceId: string | null): Promise<boolean> {
     const s = state.sessions.find((x) => x.id === sessionId);
-    if (!s || (s.status !== 'active' && s.status !== 'paused')) return false;
+    if (!s || s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) return false;
     const before = JSON.parse(JSON.stringify(s)) as Session;
     Object.assign(s, { status: 'completed', endedAt: new Date().toISOString(), restEndsAt: null,
       occurrenceId: occurrenceId ?? undefined, goalCreditConfirmed: occurrenceId !== null });
@@ -288,6 +288,7 @@ export const sessionSlice = {
     if (!s) return '找不到这场训练';
     if (s.deletedAt) return '这场训练已删除，先恢复再继续';
     if (s.status === 'active' || s.status === 'paused') return null;
+    if (activeSession(state.sessions)) return '请先结束正在进行的训练';
     s.status = 'active';
     s.endedAt = null;
     schedulePersist();
@@ -296,16 +297,16 @@ export const sessionSlice = {
 
   skipSet(sessionId: string, exerciseId: string, setId: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
-    if (!s) return;
+    if (!s || s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) return;
     const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
     const set = ex?.sets.find((x) => x.id === setId);
-    if (!set) return;
+    if (!set || set.status !== 'planned') return;
     set.status = 'skipped';
     schedulePersist();
   },
 
   /**
-   * 撤销一组已完成的记录，回到"未记录"。
+   * 撤销已完成或恢复跳过的一组，回到"未记录"。
    *
    * 训练中的误触是高频事件（手套、汗、单手），而原来没有任何回溯入口：
    * 用户只能带着错数练完再进历史逐组修正，或直接放弃整场。
@@ -314,12 +315,14 @@ export const sessionSlice = {
   undoSet(sessionId: string, exerciseId: string, setId: string): string | null {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s) return '找不到这场训练';
+    if (s.deletedAt) return '这场训练已删除，先恢复再继续';
     if (s.status !== 'active' && s.status !== 'paused') return '训练已结束，请到历史里修改';
     const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
     const set = ex?.sets.find((x) => x.id === setId);
     if (!set) return '找不到这一组';
-    if (set.status !== 'completed') return null;
+    if (set.status === 'planned') return null;
     set.status = 'planned';
+    delete set.skippedByPlan;
     set.completedAt = null;
     set.rpe = null;
     schedulePersist();

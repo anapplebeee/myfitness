@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import { trainDayChip } from './trainStatus';
+import { startBlankWorkout } from './startBlankWorkout';
+import { completionSummary } from '../domain/completion';
+import { workoutCursor } from '../components/workoutCursor';
 import { displayToKg, useLoadUnit } from '../composables/useLoadUnit';
 import { mergeExercises, exerciseName, exerciseGroup, MUSCLES } from '../content/exercises';
 import { isPlaceholderDay, startBlockReason } from '../domain/template';
@@ -69,7 +72,6 @@ const demoId = ref<string | null>(null);
 const missedDay = ref<{ dayId: string; occurrenceId: string | null; title: string; date: string } | null>(null);
 
 const sessions = computed(() => [...store.state.sessions].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)));
-const active = computed(() => sessions.value.find((s) => s.status === 'active' || s.status === 'paused') ?? null);
 
 const history = computed(() => sessions.value.filter(isValidCompleted));
 
@@ -97,6 +99,10 @@ const todayInfo = computed(() =>
     result: weekResult.value,
   }),
 );
+
+const active = computed(() => todayInfo.value.state === 'live' ? todayInfo.value.session : null);
+const resumePoint = computed(() => active.value && workoutCursor(active.value));
+const resumeProgress = computed(() => active.value && completionSummary(active.value));
 
 const weekStatusText = computed(() => ({
   label: statusLabel(weekResult.value.status),
@@ -223,6 +229,11 @@ function startFromTemplate(dayId: string): void {
     if (info.sessionId) openSession(info.sessionId);
     return;
   }
+  if (active.value) {
+    push('先继续未结束的训练，结束后再开始另一场。');
+    resume();
+    return;
+  }
   if (info.status === 'moved') {
     push(`这项已顺延到 ${shortDate(info.movedTo ?? '')}，现在开始会记为加练`, 'error');
   } else if (info.status === 'excused') {
@@ -255,6 +266,10 @@ function doMissed(action: 'makeup' | 'extra'): void {
   const target = missedDay.value;
   if (!target) return;
   missedDay.value = null;
+  if (active.value) {
+    resume();
+    return;
+  }
   if (action === 'makeup' && target.occurrenceId) {
     const error = store.runPlanCommand({ kind: 'postpone', id: target.occurrenceId, date: today });
     if (error) {
@@ -270,50 +285,21 @@ function doMissed(action: 'makeup' | 'extra'): void {
   liveSessionId.value = session.id;
 }
 
-function dayChip(dayId: string): { text: string; cls: string } | null {
-  return trainDayChip(store.planStateForDay(dayId), today, shortDate);
-}
-
-function dayStatus(dayId: string) {
-  return store.planStateForDay(dayId).status;
-}
-
-function isDayDone(dayId: string): boolean {
-  return dayStatus(dayId) === 'done';
-}
-
-function isTodayDay(dayId: string): boolean {
-  const status = dayStatus(dayId);
-  if (status === 'open') return true;
-  const occ = store.planStateForDay(dayId);
-  return occ.status === 'done' && (todayInfo.value.occurrence?.slotId === dayId || todayInfo.value.session?.dayId === dayId);
-}
-
+// 列表文本只依赖计划和记录。每秒刷新的计时器不应重新为每一日多次查询计划。
 const orderedDays = computed(() => {
-  const days = [...(currentTemplate.value?.days ?? [])];
-  const idx = days.findIndex((d) => isTodayDay(d.id));
-  if (idx <= 0) return days;
-  const [todayDay] = days.splice(idx, 1);
-  if (todayDay) days.unshift(todayDay);
+  const days = (currentTemplate.value?.days ?? []).map((day, index) => {
+    const info = store.planStateForDay(day.id);
+    const done = info.status === 'done';
+    const isToday = info.status === 'open' || (done && info.occurrenceId === todayInfo.value.occurrence?.id);
+    return {
+      ...day, index, done, isToday, summary: daySummary(day),
+      chip: trainDayChip(info, today, shortDate),
+    };
+  });
+  const idx = days.findIndex((day) => day.isToday);
+  if (idx > 0) days.unshift(...days.splice(idx, 1));
   return days;
 });
-
-function startBlank(): void {
-  const session = store.createSession({
-    id: store.newId('s'),
-    templateId: null,
-    dayId: null,
-    title: '空白训练',
-    status: 'active',
-    startedAt: new Date().toISOString(),
-    endedAt: null,
-    businessDate: businessDate(),
-    restEndsAt: null,
-    note: '',
-    exercises: [],
-  });
-  liveSessionId.value = session.id;
-}
 
 function resume(): void {
   if (active.value) liveSessionId.value = active.value.id;
@@ -345,6 +331,10 @@ function createNewTemplate(): void {
 
 // ---- 补录 ----
 const backfillOpen = ref(false);
+// 只在本次查看历史时短暂置顶，退出后仍按实际训练日期排序。
+const freshBackfillId = ref<string | null>(null);
+watch(mode, (next) => { if (next !== 'history') freshBackfillId.value = null; });
+onDeactivated(() => { freshBackfillId.value = null; });
 const backfillDate = ref('');
 const backfillTitle = ref('补录训练');
 const backfillSelfReported = ref(false);
@@ -384,6 +374,8 @@ function submitBackfill(): void {
     const n = Number.parseFloat(v.replace(',', '.'));
     return Number.isFinite(n) ? n : 0;
   };
+  // backfillSession 成功时同步追加一条，不靠重名标题或日期反查。
+  const insertAt = store.state.sessions.length;
   const error = store.backfillSession({
     date: backfillDate.value,
     title: backfillTitle.value,
@@ -397,6 +389,9 @@ function submitBackfill(): void {
     push(error, 'error');
     return;
   }
+  freshBackfillId.value = store.state.sessions[insertAt]?.id ?? null;
+  monthAnchor.value = backfillDate.value;
+  mode.value = 'history';
   push('补录已保存', 'success');
   backfillOpen.value = false;
 }
@@ -423,7 +418,7 @@ const nowTick = ref(Date.now());
 let clockTick: number | null = null;
 
 function startClock(): void {
-  if (clockTick !== null) return;
+  if (clockTick !== null || !active.value) return;
   nowTick.value = Date.now();
   clockTick = window.setInterval(() => {
     nowTick.value = Date.now();
@@ -449,7 +444,16 @@ onBeforeUnmount(stopClock);
  * 现在保留首屏长度，但有明确的"继续加载 + 还剩多少场"。
  */
 const historyLimit = ref(20);
-const visibleHistory = computed(() => history.value.slice(0, historyLimit.value));
+const visibleHistory = computed(() => {
+  const rows = history.value.slice(0, historyLimit.value);
+  if (!freshBackfillId.value) return rows;
+  const index = history.value.findIndex((s) => s.id === freshBackfillId.value);
+  if (index <= 0) return rows;
+  // 很久以前的补录也能直接点开；不一次渲染几千条，也不在翻页时重复展示。
+  rows.splice(Math.min(index, rows.length - 1), 1);
+  rows.unshift(history.value[index]!);
+  return rows;
+});
 const hiddenHistoryCount = computed(() => Math.max(0, history.value.length - visibleHistory.value.length));
 
 function loadMoreHistory(): void {
@@ -459,26 +463,28 @@ function loadMoreHistory(): void {
 
 <template>
   <div class="train">
-    <!-- 录制面板由 App.vue 统一渲染（覆盖层），此处不再重复 -->
-    <!-- 录制面板由 App.vue 统一渲染（覆盖层），此处不再重复 -->
-      <header class="page-head">
+      <header class="page-head train__head">
         <div>
-          <p class="label">训练</p>
-          <h1 class="page-head__title">{{ active ? '有一场未结束' : todayInfo.state === 'done' ? '今天已经练完' : '今天练点力气' }}</h1>
+          <h1 class="page-head__title">{{ active ? '有一场未结束' : '训练' }}</h1>
         </div>
-        <div class="page-head__actions">
-          <button
-            class="chip chip--sm chip--tap"
-            type="button"
-            @click="emit('navigate', { to: 'plan', from: 'train' })"
-          >
-            {{ weekStatusText.label }} {{ weekStatusText.done }}/{{ weekStatusText.target }}
-          </button>
-          <span v-if="active" class="chip chip--clay">{{ sessionDuration(active.startedAt) }}</span>
-          <button class="btn btn--ghost btn--sm" data-testid="train-blank" @click="startBlank">空白训练</button>
-          <button class="btn btn--ghost btn--sm" @click="openBackfill">补记训练</button>
-        </div>
+        <button
+          class="train__week"
+          type="button"
+          @click="emit('navigate', { to: 'plan', from: 'train' })"
+        >
+          周目标 · {{ weekStatusText.target ? `${weekStatusText.done}/${weekStatusText.target}` : weekStatusText.label }}
+          <span aria-hidden="true">›</span>
+        </button>
       </header>
+      <div v-if="!active" class="train__quick">
+        <button class="btn btn--primary" data-testid="train-blank" @click="startBlankWorkout">
+          <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 4v16M4 12h16" />
+          </svg>
+          空白训练
+        </button>
+        <button class="btn btn--ghost" @click="openBackfill">补记训练</button>
+      </div>
 
       <!-- 今天的真实状态：避免"已练完/已顺延"还摆着开始按钮 -->
       <button
@@ -505,12 +511,17 @@ function loadMoreHistory(): void {
         </span>
       </div>
 
-      <button v-if="active" class="card resume" @click="resume">
+      <button v-if="active" class="card card--ink resume" @click="resume">
         <span class="resume__pulse" />
         <span class="resume__body">
           <span class="h3">{{ active.title }}</span>
-          <span class="tiny">{{ shortDate(active.businessDate) }} 开始 · 点按继续</span>
+          <span class="small">
+            {{ shortDate(active.businessDate) }} 开始 · {{ sessionDuration(active.startedAt) }}
+            <template v-if="resumeProgress?.plannedWorkSets"> · 工作组 {{ resumeProgress.text }}</template>
+          </span>
+          <span v-if="resumePoint" class="small">下一组 · {{ exerciseName(resumePoint.exerciseId) }} · 第 {{ resumePoint.number }} 组</span>
         </span>
+        <span class="resume__go">继续</span>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M9 6l6 6-6 6" />
         </svg>
@@ -538,26 +549,27 @@ function loadMoreHistory(): void {
               v-for="day in orderedDays"
               :key="day.id"
               class="card day"
-              :class="{ 'day--done': isDayDone(day.id), 'day--today': isTodayDay(day.id) && !isDayDone(day.id) }"
+              :class="{ 'day--done': day.done, 'day--today': day.isToday && !day.done }"
               @click="startFromTemplate(day.id)"
             >
               <span
                 class="day__badge"
-                :class="{ 'day__badge--done': isDayDone(day.id) }"
-                :aria-label="isDayDone(day.id) ? '已完成' : `${day.exercises.length} 个动作`"
+                :class="{ 'day__badge--done': day.done }"
+                :aria-label="day.done ? '已完成' : `${day.exercises.length} 个动作`"
               >
-                <svg v-if="isDayDone(day.id)" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <svg v-if="day.done" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
                   <path d="M5 13l4 4L19 7" />
                 </svg>
+                <template v-else>{{ String(day.index + 1).padStart(2, '0') }}</template>
               </span>
               <span class="day__body">
                 <span class="h3">{{ day.title }}</span>
                 <span class="tiny">
-                  {{ daySummary(day) }}
+                  {{ day.summary }}
                 </span>
               </span>
-              <span v-if="dayChip(day.id)" class="chip chip--sm" :class="dayChip(day.id)!.cls">
-                {{ dayChip(day.id)!.text }}
+              <span v-if="day.chip" class="chip chip--sm" :class="day.chip.cls">
+                {{ day.chip.text }}
               </span>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M9 6l6 6-6 6" />
@@ -673,7 +685,7 @@ function loadMoreHistory(): void {
               </span>
             </span>
             <span v-if="s.completionBasis === 'selfReported'" class="chip chip--sky chip--sm">自报</span>
-            <span v-else-if="s.backfilledAt" class="chip chip--sm">补录</span>
+            <span v-else-if="s.backfilledAt" class="chip chip--sm">{{ s.id === freshBackfillId ? '刚补录' : '补录' }}</span>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M9 6l6 6-6 6" />
             </svg>
@@ -862,9 +874,30 @@ function loadMoreHistory(): void {
   gap: 12px;
 }
 
-.train__seg {
-  margin-top: 4px;
+.train__head {
+  margin-bottom: 0;
+  align-items: center;
+  row-gap: 0;
 }
+.train__head > :first-child { flex-basis: auto; min-width: 0; }
+.train__week {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+.train__week span { font-size: var(--fs-h2); }
+.train__quick {
+  display: grid;
+  gap: var(--sp-3);
+  grid-template-columns: 1.2fr 1fr;
+}
+.train__quick .btn { min-height: 50px; padding-inline: 8px; }
+.train__seg { margin-top: 4px; }
+.train__seg .seg__item { min-height: 44px; }
+.train .section__head h2 { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
 
 .resume {
   display: flex;
@@ -872,7 +905,8 @@ function loadMoreHistory(): void {
   gap: 12px;
   text-align: left;
   width: 100%;
-  border-color: rgba(226, 87, 44, 0.28);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
 }
 
 /* 今日状态条：把"已经练完 / 已经顺延"写在最上面 */
@@ -887,7 +921,7 @@ function loadMoreHistory(): void {
 
 .todaybar--done {
   border-color: rgba(201, 245, 63, 0.5);
-  background: linear-gradient(120% 100% at 100% 0%, rgba(201, 245, 63, 0.18), var(--card) 62%);
+  background: var(--success-soft);
 }
 
 .todaybar--moved {
@@ -921,33 +955,24 @@ function loadMoreHistory(): void {
 }
 
 .resume__pulse {
-  width: 10px;
-  height: 10px;
+  flex: none;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--clay);
-  box-shadow: 0 0 0 4px rgba(226, 87, 44, 0.16);
-  animation: breathe 1.8s var(--ease-out) infinite;
+  background: var(--action);
+  box-shadow: 0 0 0 4px rgba(201, 245, 63, .14);
 }
-
-@keyframes breathe {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(226, 87, 44, 0.16); }
-  50% { box-shadow: 0 0 0 8px rgba(226, 87, 44, 0.05); }
-}
-
 .resume__body {
   display: flex;
   flex-direction: column;
   gap: 3px;
   flex: 1;
+  min-width: 0;
 }
+.resume__body .small { color: rgba(var(--inv-rgb), .8); }
+.resume__go { color: var(--action); font-size: var(--fs-body); }
 
-.start {
-  margin-top: 2px;
-}
-
-.template__sub {
-  margin-bottom: 12px;
-}
+.template__sub { margin-bottom: 12px; }
 
 .day {
   display: flex;
@@ -965,31 +990,26 @@ function loadMoreHistory(): void {
 }
 
 .day__badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text-3);
+  width: 36px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: rgba(var(--ink-rgb), .05);
+  color: var(--text-2);
   display: grid;
   place-items: center;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--fs-h3);
+  font-weight: var(--fw-bold);
   flex: none;
 }
-.day__badge--done {
-  background: transparent;
-  color: var(--text-3);
-  border: 1.5px solid var(--line-strong);
-}
-.day--done {
-  opacity: 0.62;
-}
-.day--done .h3,
-.day--done .tiny {
-  color: var(--text-3);
-}
-.day--today {
-  box-shadow: inset 0 0 0 1.5px var(--text);
+.day__badge--done { color: var(--success-ink); background: var(--success-soft); }
+.day--today .day__badge { color: var(--on-action); background: var(--action); }
+.day--today { border-color: var(--text); }
+.day__body .h3 { font-weight: var(--fw-bold); }
+.day__body .tiny { font-size: var(--fs-caption); word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.day > svg { flex: none; }
+@media (max-width: 380px) {
+  .day { padding-inline: 10px; gap: 8px; }
+  .day > svg { display: none; }
 }
 
 .day__body {
@@ -1193,20 +1213,3 @@ function loadMoreHistory(): void {
   overflow: auto;
 }
 </style>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

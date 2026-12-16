@@ -17,7 +17,7 @@ import {
   switchTemplate,
   type OccurrenceCommand,
 } from '../domain/plan';
-import { isValidCompletedSession, type PlannedOccurrence, type WeekGoal } from '../domain/week';
+import { creditedSessionForOccurrence, type PlannedOccurrence, type WeekGoal } from '../domain/week';
 import {
   state,
   schedulePersist,
@@ -62,13 +62,7 @@ export const planSlice = {
       return { status: 'cancelled', occurrenceId: occ.id, movedTo: null, sessionId: null };
     }
 
-    const credited = state.sessions.find(
-      (s) =>
-        !s.deletedAt &&
-        isValidCompletedSession(s) &&
-        s.occurrenceId === occ.id &&
-        s.goalCreditConfirmed === true,
-    );
+    const credited = creditedSessionForOccurrence(state.sessions, occ.id);
     if (credited) {
       return { status: 'done', occurrenceId: occ.id, movedTo: null, sessionId: credited.id };
     }
@@ -163,6 +157,7 @@ export const planSlice = {
       idFactory: uid,
       recordedAt: new Date().toISOString(),
     });
+    if (state.activeTemplateId === nextId && !result.affectedWeeks.length) return null;
     state.occurrences = result.occurrences;
     state.weekGoals = result.goals;
     state.activeTemplateId = nextId;

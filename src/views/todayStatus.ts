@@ -7,21 +7,20 @@
 import type { TodayState } from '../domain/today';
 
 export function todayHeroTitle(state: TodayState, sessionTitle?: string | null): string {
+  const name = sessionTitle?.trim();
   switch (state) {
     case 'live':
-      return '训练进行中';
+      return name || '训练进行中';
     case 'done':
-      return '今天已经练完了';
+      return name || '今天已有记录';
     case 'partial':
-      return '今天只练了一半';
+      return name || '今天部分完成';
     case 'moved':
-      return '今天这项已顺延';
+      return name || '今天这项已顺延';
     case 'rest':
       return '今天没有安排';
-    case 'planned': {
-      const name = sessionTitle?.trim();
-      return name ? `开始今天的「${name}」` : '开始今天的训练';
-    }
+    case 'planned':
+      return name || '今天的训练';
     default:
       return '把这一组，记下来';
   }

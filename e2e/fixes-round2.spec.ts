@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Session } from '../src/domain/types';
 import { goSeg, goTab, readState, resetApp } from './helpers';
 
 /**
@@ -160,6 +161,7 @@ test.describe('训练完成与周目标联动', () => {
  */
 test.describe('记录可信度', () => {
   test('补录后立刻能在历史里看到', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-16T12:00:00+08:00'));
     await resetApp(page);
     await goTab(page, '训练');
     await goSeg(page, '历史');
@@ -175,17 +177,32 @@ test.describe('记录可信度', () => {
     await page.locator('.sheet input[placeholder="选填"]').fill('60');
     await page.locator('.sheet .pick-grid .chip', { hasText: '杠铃深蹲' }).first().click();
     await page.getByRole('button', { name: '保存补录' }).click();
-    await page.waitForTimeout(1000);
-
-    const state = await readState(page);
-    const sessions = (state?.sessions as Array<Record<string, unknown>>) ?? [];
-    expect(sessions.length).toBeGreaterThan(0);
-
-    await goSeg(page, '历史');
+    await expect(page.locator('.sheet')).toHaveCount(0);
+    await expect.poll(async () => {
+      const sessions = (await readState(page))?.sessions as Session[];
+      const matches = sessions.filter((s) => s.backfilledAt && s.businessDate === '2026-10-25');
+      return matches.map((s) => s.exercises[0]);
+    }).toEqual([expect.objectContaining({
+      exerciseId: 'bb-squat',
+      sets: Array(3).fill(expect.objectContaining({ status: 'completed', loadGrams: 60000, reps: 8 })),
+    })]);
     const afterText = await page.locator('.history__summary .stat__value').first().innerText();
     const after = Number(afterText.replace(/[^\d]/g, ''));
     expect(after).toBe(before + 1);
-    await expect(page.locator('.history__list')).toContainText('补录');
+    const rows = page.locator('.history__btn');
+    await expect(rows.first()).toContainText('刚补录');
+    await expect(rows.first()).toContainText('1440 kg');
+    // 本次查看置顶，退出后回归日期顺序；加载后不能丢失或重复。
+    await goSeg(page, '计划');
+    await goSeg(page, '历史');
+    await expect(rows.first()).not.toContainText('补录');
+    while (await page.locator('.history__more').count()) {
+      const previous = await rows.count();
+      await page.locator('.history__more').click();
+      await expect.poll(() => rows.count()).toBeGreaterThan(previous);
+    }
+    await expect(rows).toHaveCount(after);
+    await expect(rows.filter({ hasText: '补录' })).toHaveCount(1);
   });
 
   test('只完成少量组不算练完，且默认不计入周目标', async ({ page }) => {
@@ -215,7 +232,9 @@ test.describe('记录可信度', () => {
     await page.waitForTimeout(1200);
 
     await goTab(page, '今日');
-    await expect(page.locator('.hero__title')).toContainText('一半');
+    await expect(page.locator('.hero__eyebrow')).toContainText('部分完成');
+    await expect(page.getByTestId('hero-work-sets')).toContainText(/1\/\d+ 组/);
+    await expect(page.getByTestId('today-hero-primary')).toContainText('继续这场');
 
     await goTab(page, '周目标');
     const afterText = (await page.locator('.goalcard__value').innerText()).replace(/\s/g, '');
@@ -247,5 +266,3 @@ test.describe('记录可信度', () => {
     await expect(page.locator('.live')).toHaveCount(0);
   });
 });
-
-

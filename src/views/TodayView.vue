@@ -8,21 +8,21 @@ import {
   formatVolume,
   shortDate,
   weekStartOf,
-  weekdayLabel,
 } from '../domain/units';
 import {
   isValidCompleted,
   sessionVolumeGrams,
-  trainingCount,
 } from '../domain/metrics';
 import Sparkline from '../components/Sparkline.vue';
 import TodayHero from './TodayHero.vue';
+import TodayWeek from './TodayWeek.vue';
+import { startBlankWorkout } from './startBlankWorkout';
 import { todayHeroTitle } from './todayStatus';
 import { openSession, startLive } from '../composables/useOverlay';
 import type { NavigatePayload } from '../types/nav';
-import { computeWeek, dayStatesForWeek, statusLabel, targetNarrative } from '../domain/week';
+import { computeWeek, dayStatesForWeek } from '../domain/week';
 import { todayTraining } from '../domain/today';
-import { isPlaceholderDay, startBlockReason } from '../domain/template';
+import { isPlaceholderDay } from '../domain/template';
 import { useToast } from '../composables/useToast';
 import { useLoadUnit } from '../composables/useLoadUnit';
 import {
@@ -72,13 +72,6 @@ const weekResult = computed(() =>
   }),
 );
 
-// 周目标卡用 09 号口径：完成数来自被唯一满足的项目，而非会话总数
-const doneThisWeek = computed(() => weekResult.value.completedOccurrences);
-const weekGoal = computed(() => Math.max(1, weekResult.value.minimumTarget || store.state.weeklyGoal));
-const weekStatus = computed(() => weekResult.value.status);
-const weekStatusText = computed(() => statusLabel(weekResult.value.status));
-const adjustedHint = computed(() => targetNarrative(weekResult.value));
-
 const template = computed(() =>
   store.state.activeTemplateId ? store.templateById(store.state.activeTemplateId) : null,
 );
@@ -100,25 +93,11 @@ const todayInfo = computed(() =>
 
 const todayPlan = computed(() => {
   const tpl = template.value;
-  if (!tpl) return null;
-  // 优先用今天真正的计划项反查模板日：顺延进来的训练也能显示对
-  const occ = todayInfo.value.occurrence;
-  if (occ) {
-    const bySlot = tpl.days.find((d) => `${tpl.id}-${d.id}` === occ.slotId);
-    if (bySlot) return bySlot;
-  }
-  // 按具体日期排的课只在当天显示，不要按星期循环到下一周。
-  const dated = tpl.days.find((d) => d.date === today);
-  if (dated) return dated;
-  if (tpl.days.some((d) => d.date)) return null;
-  /*
-   * 按模板 slot（0=周一…6=周日）反查，不要把星期几当数组下标。
-   * 4 天模板只有 4 个 day，周六取 days[5] 会 undefined 并回退 days[0]，
-   * 休息日就显示成了"今天 · 上肢 A"。找不到不猜。
-   */
-  const dayIndex = new Date(`${today}T12:00:00`).getDay();
-  const slot = dayIndex === 0 ? 6 : dayIndex - 1;
-  return tpl.days.find((d) => d.slot === slot) ?? null;
+  const info = todayInfo.value;
+  // 只开今天真实的发生项。不能拿同星期的模板课替代已经豁免、顺延的课。
+  if (!tpl || info.state !== 'planned' || !info.occurrence) return null;
+  const day = tpl.days.find((d) => `${tpl.id}-${d.id}` === info.occurrence?.slotId);
+  return day && !isPlaceholderDay(day) && day.exercises.some((ex) => !ex.skip) ? day : null;
 });
 
 /** 今天预计的组数：给首屏一句话说明，替代整列动作清单。 */
@@ -126,20 +105,19 @@ const todayPlanSets = computed(() =>
   todayPlan.value?.exercises.reduce((sum, ex) => (ex.skip ? sum : sum + ex.sets), 0) ?? 0,
 );
 
-const recent = computed(() =>
-  [...sessions.value]
-    .filter(isValidCompleted)
-    .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))
-    .slice(0, 4),
+// 一个有序投影供次数、最近记录、容量趋势共用，避免同一列表过滤/排序三次。
+const completed = computed(() =>
+  sessions.value.filter(isValidCompleted).sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
 );
-
-const volumeTrend = computed(() => {
-  const list = [...sessions.value]
-    .filter(isValidCompleted)
-    .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))
-    .slice(-10);
-  return list.map((s) => sessionVolumeGrams(s) / 1000);
-});
+const recent = computed(() => completed.value.slice(0, 4));
+const totalTraining = computed(() => completed.value.length);
+const volumeTrend = computed(() =>
+  completed.value
+    .filter((s) => s.completionBasis !== 'selfReported' && s.completionBasis !== 'legacyReported')
+    .slice(0, 10)
+    .reverse()
+    .map((s) => sessionVolumeGrams(s) / 1000),
+);
 
 const weightTrend = computed(() => derived.weightSeries.value.map((w) => w.grams / 1000));
 const latestWeight = computed(() => derived.latestWeight.value);
@@ -208,27 +186,14 @@ const proteinTarget = computed(() => store.state.targetProtein ?? 0);
 const kcalPct = computed(() => (kcalTarget.value ? Math.min(100, Math.round((caloriesToday.value.kcal / kcalTarget.value) * 100)) : 0));
 const proteinPct = computed(() => (proteinTarget.value ? Math.min(100, Math.round((caloriesToday.value.protein / proteinTarget.value) * 100)) : 0));
 
-const weekDays = computed(() => {
-  const cells = dayStatesForWeek(weekStart, [...store.state.occurrences], [...sessions.value], weekResult.value, today);
-  return cells.map((cell) => ({
-    date: cell.date,
-    done: cell.primary === 'done',
-    live: cell.primary === 'in_progress',
-    excused: cell.primary === 'excused',
-    isToday: cell.date === today,
-    isFuture: cell.date > today,
-    isPlanDay: cell.openCount > 0,
-    note: cell.missedNote,
-    label: weekdayLabel(cell.date),
-  }));
-});
-
-const totalTraining = computed(() => trainingCount([...sessions.value]));
+const weekDays = computed(() =>
+  dayStatesForWeek(weekStart, [...store.state.occurrences], [...sessions.value], weekResult.value, today),
+);
 
 const heroTitle = computed(() =>
   todayHeroTitle(
     todayInfo.value.state,
-    todayInfo.value.occurrence?.title ?? todayInfo.value.session?.title,
+    todayInfo.value.session?.title ?? todayInfo.value.occurrence?.title,
   ),
 );
 
@@ -261,11 +226,11 @@ function startWorkout(): void {
     if (info.session) openSession(info.session.id);
     return;
   }
-  const day = todayPlan.value;
-  if (day && isPlaceholderDay(day)) {
-    push(startBlockReason(day) ?? '这节课还没有动作清单，不能开一场空课。', 'error');
+  if (info.state === 'rest') {
+    startBlankWorkout();
     return;
   }
+  const day = todayPlan.value;
   if (day) {
     const session = store.startSessionFromDay(day.id);
     if (session) {
@@ -278,22 +243,6 @@ function startWorkout(): void {
 
 function openRecent(id: string): void {
   openSession(id);
-}
-
-/**
- * 点 hero 标题区。
- *
- * 大块深色区域看起来最像"能点"，之前点了没反应（用户实测）。
- * 有当天会话（进行中 / 已完成 / 部分完成）就打开会话；
- * 否则去训练页选今天的计划。
- */
-function tapHeroHead(): void {
-  const info = todayInfo.value;
-  if (info.session && (info.state === 'live' || info.state === 'done' || info.state === 'partial')) {
-    openSession(info.session.id);
-    return;
-  }
-  emit('navigate', 'train');
 }
 
 /* 大卡片的目的地：点哪儿都比"没反应"强 */
@@ -316,61 +265,19 @@ function goFood(): void {
 
 <template>
   <div class="today">
-    <!-- hero -->
-    <TodayHero
-      :today-info="todayInfo"
-      :today-plan="todayPlan"
-      :today-plan-sets="todayPlanSets"
-      :hero-title="heroTitle"
-      :done-this-week="doneThisWeek"
-      :week-goal="weekGoal"
-      :demo-mode="Boolean(store.state.demoMode)"
-      @tap-head="tapHeroHead"
-      @continue-session="continueSession"
-      @start-workout="startWorkout"
-      @go-plan="emit('navigate', { to: 'plan', from: 'today' })"
-      @go-train="emit('navigate', { to: 'train', from: 'today' })"
-    />
-
-    <!-- week strip -->
-    <section
-      class="week card tap-card"
-      role="button"
-      tabindex="0"
-      aria-label="查看周目标"
-      @click="goPlan"
-      @keydown.enter.prevent="goPlan"
-      @keydown.space.prevent="goPlan"
-    >
-      <div class="section__head">
-        <div>
-          <p class="label">本周节奏</p>
-          <p class="h3">{{ doneThisWeek }} / {{ weekGoal }} 项完成</p>
-          <p class="tiny week__narr">{{ adjustedHint }}</p>
-        </div>
-        <div class="week__badges">
-          <span class="chip chip--sm" :class="weekStatus === 'achieved' ? 'chip--success' : weekStatus === 'notAchieved' ? 'chip--clay' : ''">
-            {{ weekStatusText }}
-          </span>
-          <span class="tap-go" aria-hidden="true">›</span>
-        </div>
-      </div>
-      <div class="week__strip">
-        <div
-          v-for="d in weekDays"
-          :key="d.date"
-          class="week__day"
-          :class="{ 'is-done': d.done, 'is-today': d.isToday, 'is-plan': d.isPlanDay && !d.done }"
-        >
-          <span class="week__label">{{ d.label }}</span>
-          <span class="week__dot">
-            <svg v-if="d.done" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-              <path d="M5 13l4 4L19 7" />
-            </svg>
-          </span>
-        </div>
-      </div>
-    </section>
+    <div class="today__lead">
+      <TodayHero
+        :today-info="todayInfo"
+        :today-plan="todayPlan"
+        :today-plan-sets="todayPlanSets"
+        :hero-title="heroTitle"
+        @continue-session="continueSession"
+        @start-workout="startWorkout"
+        @go-plan="goPlan"
+        @go-train="emit('navigate', { to: 'train', from: 'today' })"
+      />
+      <TodayWeek :days="weekDays" :result="weekResult" :today="today" @open="goPlan" />
+    </div>
 
     <!-- 分组：下面两张是"回看趋势"，和上面的本周节奏、下面的今日记录分开 -->
     <div v-if="hasAnyData" class="group-head">
@@ -391,7 +298,8 @@ function goFood(): void {
       >
         <p class="label">累计训练 <span class="tap-go" aria-hidden="true">›</span></p>
         <p class="stat__value">{{ totalTraining }}<span class="stat__unit">次</span></p>
-        <Sparkline :points="volumeTrend" :height="36" tone="ink" />
+        <p class="tiny">{{ volumeTrend.length > 1 ? `近 ${volumeTrend.length} 场容量趋势` : '记录多场后显示趋势' }}</p>
+        <Sparkline v-if="volumeTrend.length > 1" :points="volumeTrend" :height="34" tone="ink" />
       </article>
       <article
         class="card quick__card tap-card"
@@ -409,7 +317,8 @@ function goFood(): void {
         <p v-if="weightChangeLabel" class="tiny" :class="`tone-${weightTone}`">
           {{ weightChangeLabel }}
         </p>
-        <Sparkline :points="weightTrend" :height="36" tone="clay" />
+        <p v-else class="tiny">{{ latestWeight ? '还需要一次称重' : '记录第一笔体重' }}</p>
+        <Sparkline v-if="weightTrend.length > 1" :points="weightTrend" :height="34" tone="clay" />
       </article>
     </section>
 
@@ -433,12 +342,12 @@ function goFood(): void {
         >
           <p class="label">今日饮食</p>
           <p class="h3">
-            {{ caloriesToday.kcal }}<span v-if="kcalTarget" class="tiny"> / {{ kcalTarget }} kcal</span><span v-else class="tiny"> kcal · 未设目标</span>
+            {{ caloriesToday.slots ? caloriesToday.kcal : '—' }}<span v-if="kcalTarget" class="tiny"> / {{ kcalTarget }} kcal</span><span v-else class="tiny"> kcal · 未设目标</span>
           </p>
         </div>
         <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'food', from: 'today' })">记录</button>
       </div>
-      <div class="nutrition__bars">
+      <div v-if="caloriesToday.slots" class="nutrition__bars">
         <div>
           <div class="row between nutrition__bar-head">
             <span class="tiny">热量</span>
@@ -459,12 +368,12 @@ function goFood(): void {
       </p>
     </section>
 
-    <!-- 空状态：不显示 0 与默认目标，给三条最直接的入口 -->
+    <!-- 首屏只有一个开练入口，空状态补充另外两个记录入口。 -->
     <section v-else class="card empty-guide">
       <p class="label">从第一条记录开始</p>
       <h2 class="h2">先记一笔，之后才有趋势</h2>
       <p class="small empty-guide__lead">
-        现在还没有训练、饮食或体重记录。没有数据时不显示 0 和默认目标——那会让“空”看起来像“没达标”。
+        可以直接开始训练，也可以先记下今天的体重和饮食。
       </p>
       <div class="empty-guide__actions">
         <button class="btn btn--primary btn--block" @click="emit('navigate', { to: 'me', from: 'today' })">
@@ -473,7 +382,6 @@ function goFood(): void {
         <button class="btn btn--ghost btn--block" @click="emit('navigate', { to: 'food', from: 'today' })">
           记饮食
         </button>
-        <button class="btn btn--action btn--block" @click="startWorkout">开始训练</button>
       </div>
     </section>
 
@@ -534,11 +442,12 @@ function goFood(): void {
           </span>
           <span class="recent__body">
             <span class="h3">{{ s.title }}</span>
-            <span class="tiny">{{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} 容量</span>
+            <span v-if="s.completionBasis === 'selfReported' || s.completionBasis === 'legacyReported'" class="tiny">自报训练</span>
+            <span v-else class="tiny">{{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} 容量</span>
           </span>
           <span class="chip chip--success chip--sm">完成</span>
         </button>
-        <p v-if="!recent.length" class="empty">还没有训练记录，从上面的「开始训练」开始。</p>
+        <p v-if="!recent.length" class="empty">完成一次训练后，就能在这里回看。</p>
       </div>
     </section>
   </div>
@@ -570,113 +479,25 @@ function goFood(): void {
 .empty-guide__actions {
   margin-top: 14px;
   display: flex;
-  flex-direction: column;
   gap: 8px;
 }
 
-/* 圆环从 div 改成 button，去掉浏览器默认外观 */
-.ring--tap {
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.ring--tap:active {
-  transform: scale(0.97);
-}
-
-.ring__inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-}
-
-.ring__num {
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-}
-
-.ring__num span {
-  font-size: 13px;
-  color: rgba(var(--inv-rgb), 0.5);
-  font-weight: 500;
-}
-
-.ring__cap {
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  color: rgba(var(--inv-rgb), 0.5);
-}
-
-.week__narr {
-  margin-top: 3px;
-}
-
-.week__badges {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.week__strip {
+.today__lead {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
+  gap: var(--sp-3);
+  grid-template-columns: minmax(0, 1fr);
 }
-
-.week__day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 0;
-  border-radius: 14px;
-  background: rgba(var(--ink-rgb), 0.03);
+@media (min-width: 780px) {
+  .today__lead { grid-template-columns: 1.2fr 1fr; }
 }
-
-.week__day.is-done {
-  background: var(--surface-ink);
-  color: var(--success);
+.quick__card .label {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
 }
-
-.week__day.is-today {
-  box-shadow: inset 0 0 0 1.5px var(--text);
-}
-
-.week__day.is-plan:not(.is-done) .week__dot {
-  background: rgba(var(--ink-rgb), 0.12);
-}
-
-.week__label {
-  font-size: 11px;
-  color: var(--text-3);
-  font-weight: 650;
-  letter-spacing: 0;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.week__day.is-done .week__label {
-  color: rgba(201, 245, 63, 0.7);
-}
-
-.week__dot {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  color: var(--text);
-}
-
-.week__day.is-done .week__dot {
-  background: var(--success);
-}
-
+.quick__card .tap-go { float: right; }
+.quick__card svg { margin-top: auto; }
+.quick__card .stat__value { line-height: 1.15; }
+.quick__card .tiny { margin-bottom: var(--sp-1); }
 .quick__card {
   display: flex;
   flex-direction: column;
@@ -730,6 +551,8 @@ function goFood(): void {
 
 .water__actions .btn {
   flex: 1;
+  min-height: 44px;
+  padding-inline: 4px;
 }
 
 .water__note {
@@ -770,6 +593,6 @@ function goFood(): void {
   gap: 3px;
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 </style>
-

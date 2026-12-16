@@ -16,6 +16,29 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('数据安全与模板执行回归', () => {
+  it('暂停后重复开课、空白开训及重开历史均不会新建第二场，恢复跳过后可落盘重读', async () => {
+    const { store } = await import('./appStore');
+    await store.init();
+    const old = store.state.sessions[0]!;
+    const dayId = store.templateById(store.state.activeTemplateId!)!.days[0]!.id;
+    const current = store.startSessionFromDay(dayId)!;
+    const ex = current.exercises[0]!;
+    const set = ex.sets.find((s) => s.kind === 'work')!;
+    store.updateSession(current.id, { status: 'paused' });
+    store.skipSet(current.id, ex.exerciseId, set.id);
+    expect(set.status).toBe('skipped');
+    expect(store.startSessionFromDay(dayId)).toBeNull();
+    expect(store.createSession({ ...current, id: 'second' }).id).toBe(current.id);
+    expect(store.reopenSession(old.id)).toContain('先结束');
+    expect(store.state.sessions.filter((s) => s.status === 'active' || s.status === 'paused')).toHaveLength(1);
+    expect(store.undoSet(current.id, ex.exerciseId, set.id)).toBeNull();
+    expect(await store.flushPending()).toBe(true);
+    await store.init();
+    expect(store.findSession(current.id)?.exercises[0]!.sets.find((s) => s.id === set.id)).toMatchObject({
+      status: 'planned', loadGrams: set.loadGrams, reps: set.reps,
+    });
+  });
+
   it('未来版本不会播种、补计划或覆盖原始字节', async () => {
     const raw = JSON.stringify({ ...seedState(), version: 999 }); data.set(KEY, raw);
     const { store } = await import('./appStore'); await store.init();

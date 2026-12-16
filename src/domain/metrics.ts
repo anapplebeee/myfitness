@@ -10,6 +10,11 @@ export function isWorkingSet(set: SetRecord): boolean {
   return set.kind !== 'warmup' && set.status === 'completed';
 }
 
+/** 预先排除的工作组不是未完成的任务。手动跳过、没有来源的旧记录仍计入计划。 */
+export function isPlanSkip(set: SetRecord): boolean {
+  return set.kind !== 'warmup' && set.status === 'skipped' && set.skippedByPlan === true;
+}
+
 export function completedWorkingSets(session: Session): number {
   let count = 0;
   for (const ex of session.exercises) {
@@ -22,11 +27,11 @@ export function isEmptySession(session: Session): boolean {
   return session.exercises.every((ex) => ex.sets.every((s) => s.status !== 'completed'));
 }
 
-/**
- * 有效完成：completed 且至少一个完成工作组；放弃/仅热身不算。
- * tombstone（deletedAt 非空）一律不算——删除是显式事实，不参与任何统计
- * （amend.ts:140、types.ts:88）。
- */
+/** 只判断是否存在时，找到第一个工作组即可，不必统计整场。 */
+function containsWorkingSet(session: Session): boolean {
+  return session.exercises.some((ex) => ex.sets.some(isWorkingSet));
+}
+
 /**
  * 这场训练算不算"练过"。
  *
@@ -44,7 +49,7 @@ export function isValidCompleted(session: Session): boolean {
   if (session.completionBasis === 'selfReported' || session.completionBasis === 'legacyReported') {
     return true;
   }
-  return completedWorkingSets(session) > 0;
+  return containsWorkingSet(session);
 }
 
 /**
@@ -52,7 +57,13 @@ export function isValidCompleted(session: Session): boolean {
  * 自报补录没有组，所以这里为 false —— 分享卡、PR、容量都该用它。
  */
 export function hasWorkingSets(session: Session): boolean {
-  return isValidCompleted(session) && completedWorkingSets(session) > 0;
+  return !session.deletedAt && session.status === 'completed' && containsWorkingSet(session);
+}
+
+/** 容量与力量 PR 共用负荷约定。缺少定义的历史动作沿用原有外部负荷口径。 */
+export function tracksExternalLoad(exerciseId: string): boolean {
+  const def = lookupExercise(exerciseId);
+  return !def || (def.mode === 'load_reps' && volumeEligible(def.load));
 }
 
 /**
@@ -62,9 +73,7 @@ export function hasWorkingSets(session: Session): boolean {
 export function sessionVolumeGrams(session: Session): number {
   let total = 0;
   for (const ex of session.exercises) {
-    const def = lookupExercise(ex.exerciseId);
-    const eligible = def ? def.mode === 'load_reps' && volumeEligible(def.load) : true;
-    if (!eligible) continue;
+    if (!tracksExternalLoad(ex.exerciseId)) continue;
     for (const set of ex.sets) {
       if (!isWorkingSet(set) || set.loadGrams === null || set.reps === null) continue;
       total += set.loadGrams * set.reps;
@@ -84,7 +93,10 @@ export function totalReps(session: Session): number {
 }
 
 export function plannedSetCount(session: Session): number {
-  return session.exercises.reduce((sum, ex) => sum + ex.targetSets, 0);
+  return session.exercises.reduce(
+    (sum, ex) => sum + Math.max(0, ex.targetSets - ex.sets.filter(isPlanSkip).length),
+    0,
+  );
 }
 
 export function completedSetCount(session: Session): number {
@@ -109,8 +121,18 @@ export function sessionsOn(sessions: Session[], date: string): Session[] {
   return sessions.filter((s) => s.businessDate === date);
 }
 
-export function activeSession(sessions: Session[]): Session | null {
-  return sessions.find((s) => s.status === 'active' || s.status === 'paused') ?? null;
+/** 默认按输入顺序。恢复训练时优先今日，跨天则保留原业务日期，选最近未结束的场次。 */
+export function activeSession(sessions: readonly Session[], today?: string): Session | null {
+  let current: Session | null = null;
+  let other: Session | null = null;
+  for (const s of sessions) {
+    if (s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) continue;
+    if (today === undefined) return s;
+    if (s.businessDate === today) {
+      if (!current || s.startedAt > current.startedAt) current = s;
+    } else if (!other || s.startedAt > other.startedAt) other = s;
+  }
+  return current ?? other;
 }
 
 /** e1RM：Epley，仅适用于 1–10 次外部负荷工作组。 */
@@ -129,9 +151,8 @@ export interface ExerciseBest {
 /** 某动作的历史最佳工作组，比较键为动作 ID + 负荷约定。 */
 export function bestSet(sessions: Session[], exerciseId: string): ExerciseBest | null {
   let best: ExerciseBest | null = null;
-  const def = lookupExercise(exerciseId);
   // 力量 PR 只对负重类有意义；计时/距离/自重另走各自趋势
-  if (def && !(def.mode === 'load_reps' && volumeEligible(def.load))) return null;
+  if (!tracksExternalLoad(exerciseId)) return null;
   for (const session of sessions) {
     if (!isValidCompleted(session)) continue;
     for (const ex of session.exercises) {
@@ -147,23 +168,40 @@ export function bestSet(sessions: Session[], exerciseId: string): ExerciseBest |
   return best;
 }
 
+/**
+ * 一次扫完本次训练需要的动作。只为每个动作保留最近的一条记录，最后才取工作组。
+ * 不假定历史按时间排序；同一时刻（含同场重复动作）保留首条，与单动作预填一致。
+ */
+export function lastExerciseSetsById(
+  sessions: readonly Session[],
+  exerciseIds: readonly string[],
+  excludeSessionId: string | null,
+): Map<string, SetRecord[]> {
+  const wanted = new Set(exerciseIds);
+  const latest = new Map<string, { startedAt: string; sets: SetRecord[] }>();
+  for (const session of sessions) {
+    if (session.id === excludeSessionId || !isValidCompleted(session)) continue;
+    for (const ex of session.exercises) {
+      const id = ex.exerciseId;
+      if (!wanted.has(id)) continue;
+      const previous = latest.get(id);
+      if (!previous || session.startedAt > previous.startedAt) {
+        latest.set(id, { startedAt: session.startedAt, sets: ex.sets });
+      }
+    }
+  }
+  const result = new Map<string, SetRecord[]>();
+  for (const [id, entry] of latest) result.set(id, entry.sets.filter(isWorkingSet));
+  return result;
+}
+
 /** 最近一次可比记录的该动作数据，用于训练现场预填。 */
 export function lastExerciseSets(
-  sessions: Session[],
+  sessions: readonly Session[],
   exerciseId: string,
   excludeSessionId: string | null,
 ): SetRecord[] {
-  let latest: Session | null = null;
-  for (const session of sessions) {
-    if (session.id === excludeSessionId) continue;
-    if (!isValidCompleted(session)) continue;
-    if (!session.exercises.some((ex) => ex.exerciseId === exerciseId)) continue;
-    if (!latest || session.startedAt > latest.startedAt) latest = session;
-  }
-  if (!latest) return [];
-  const found = latest.exercises.find((ex) => ex.exerciseId === exerciseId);
-  if (!found) return [];
-  return found.sets.filter(isWorkingSet);
+  return lastExerciseSetsById(sessions, [exerciseId], excludeSessionId).get(exerciseId) ?? [];
 }
 
 /**

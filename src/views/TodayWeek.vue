@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { computed, useId } from 'vue';
+import { shortDate, weekdayLabel } from '../domain/units';
+import { statusLabel, targetNarrative, type DayCell, type DayState, type WeekResult } from '../domain/week';
+
+const props = defineProps<{ days: DayCell[]; result: WeekResult; today: string }>();
+defineEmits<{ (e: 'open'): void }>();
+const description = useId();
+const stateNames: Record<DayState, string> = {
+  rest: '休息', scheduled: '待练', in_progress: '进行中', done: '已练',
+  missed: '未练', excused: '已豁免', partial: '未完成',
+};
+const notes = computed(() => props.days
+  .filter((day) => day.missedNote)
+  .map((day) => `${shortDate(day.date)}${day.missedNote}`).join('；'),
+);
+</script>
+
+<template>
+  <section class="week card tap-card">
+    <div class="week__head">
+      <h2 class="h2">本周训练</h2>
+      <button
+        type="button"
+        :aria-describedby="description"
+        aria-label="查看周目标"
+        @click="$emit('open')"
+      >
+        周目标
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="m7 5 5 5-5 5" />
+        </svg>
+      </button>
+    </div>
+    <div class="week__strip">
+      <div
+        v-for="day in days"
+        :key="day.date"
+        class="week__day"
+        :class="[`is-${day.primary}`, { 'is-today': day.date === today }]"
+        :aria-current="day.date === today ? 'date' : undefined"
+      >
+        <span>{{ weekdayLabel(day.date) }}</span>
+        <time :datetime="day.date">{{ Number(day.date.slice(-2)) }}</time>
+        <span class="week__status">{{ stateNames[day.primary] }}</span>
+      </div>
+    </div>
+    <div :id="description" class="week__summary">
+      <p v-if="result.minimumTarget" class="week__metric">
+        <strong>{{ result.completedOccurrences }}</strong>
+        <span> / {{ result.minimumTarget }} 项达成</span>
+        <span class="week__badge">{{ statusLabel(result.status) }}</span>
+      </p>
+      <p v-else class="week__metric">{{ statusLabel(result.status) }}</p>
+      <p v-if="result.originalPlanned !== result.adjustedPlanned" class="tiny">{{ targetNarrative(result) }}</p>
+      <p v-else class="tiny">本周练了 {{ result.trainingDays }} 天 · 共 {{ result.actualSessionCount }} 次</p>
+      <p v-if="notes" class="tiny">{{ notes }}</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.week {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+}
+.week__head,
+.week__head button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.week__head h2 { font-weight: var(--fw-bold); }
+.week__head button { color: var(--text-2); font-size: var(--fs-label); padding: 0; }
+.week__head button::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-lg); }
+.week__head button:focus-visible::after { outline: 2px solid var(--text); }
+.week__strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.week__day {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-2) 0;
+  text-align: center;
+}
+.week__day time {
+  color: var(--text);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+.week__status { line-height: 1.25; }
+.is-done { background: var(--success-soft); color: var(--success-ink); }
+.is-in_progress, .is-scheduled { background: rgba(var(--ink-rgb), .045); color: var(--text); }
+.is-missed { color: var(--clay); }
+.is-today { color: var(--text-inverse); background: var(--surface-ink); box-shadow: inset 0 0 0 1px var(--action); }
+.is-today time, .is-today .week__status { color: var(--action); }
+.week__summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.week__metric { font-size: var(--fs-label); color: var(--text-2); }
+.week__metric strong { font-size: var(--fs-h2); color: var(--text); }
+.week__badge { margin-left: 6px; font-size: var(--fs-caption); }
+@media (max-width: 359px) {
+  .week { padding-inline: 10px; }
+  .week__strip { gap: 1px; }
+}
+</style>

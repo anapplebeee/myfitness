@@ -438,10 +438,6 @@ a {
 
 /* ---------- Round 2 UI polish: zero-blur crisp surfaces & smooth sheet physics ---------- */
 
-.tabbar {
-  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-}
-
 .card--ink {
   box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }

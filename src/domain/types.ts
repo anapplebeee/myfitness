@@ -50,6 +50,8 @@ export interface SetRecord {
   id: Id;
   kind: SetKind;
   status: SetStatus;
+  /** 仅明确由模板预跳过时写入；恢复为待录后清除。旧记录不推断来源。 */
+  skippedByPlan?: true;
   loadGrams: number | null;
   reps: number | null;
   durationSeconds: number | null;

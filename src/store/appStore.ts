@@ -4,10 +4,9 @@ import { normalizeReminders } from '../domain/reminders';
 import { validateGoal, type Goal } from '../domain/goals';
 import { stateFingerprint } from '../domain/ai-adopt';
 import { loadState } from './repository';
-import { seedState } from './seed';
+import { emptyState, seedState } from './seed';
 import { normalizeActivityFactor } from '../domain/nutrition-policy';
-import { adoptUserCyclePlan } from '../domain/user-cycle-plan';
-import { businessDate } from '../domain/units';
+import { businessDate, weekStartOf } from '../domain/units';
 import {
   state,
   ready,
@@ -38,16 +37,6 @@ import { transferSlice } from './transferSlice';
  * 现有调用方不必一次性改导入路径。
  */
 
-function applyUserCyclePlanIfNeeded(): boolean {
-  if (!state.onboarded) return false;
-  const result = adoptUserCyclePlan(state, {
-    today: businessDate(),
-    recordedAt: new Date().toISOString(),
-    idFactory: nextId,
-  });
-  return result.changed;
-}
-
 export const store = {
   state: readonly(state) as Readonly<AppState>,
   ready,
@@ -71,7 +60,9 @@ export const store = {
         if (!loaded.profile || !Array.isArray(loaded.sessions) || !Array.isArray(loaded.weights) || !Array.isArray(loaded.foods)) {
           throw new Error('本地数据结构损坏，原始数据未改动，请恢复备份');
         }
-        const restored = { ...seedState(), ...loaded, profile: { ...seedState().profile, ...loaded.profile } };
+        // 只补结构缺省值；旧档、导入和同步恢复均不采纳内置的个人计划或参考训练。
+        const defaults = emptyState();
+        const restored = { ...defaults, ...loaded, profile: { ...defaults.profile, ...loaded.profile } };
         restored.profile.restrictionsConfirmed = loaded.profile.restrictionsConfirmed === true;
         restored.profile.allergies = Array.isArray(loaded.profile.allergies) ? loaded.profile.allergies : [];
         restored.profile.restrictions = Array.isArray(loaded.profile.restrictions) ? loaded.profile.restrictions : [];
@@ -93,7 +84,6 @@ export const store = {
         Object.assign(state, seedState());
         await persist();
       }
-      applyUserCyclePlanIfNeeded();
       ensurePlanAheadImpl(state);
       ready.value = true;
     } catch (error) {
@@ -116,6 +106,9 @@ export const store = {
     bodyGoalKg?: number | null;
     strengthGoal?: { exerciseId: string; targetKg: number } | null;
   }): void {
+    // 防止重复点击再次清掉首次引导后录入的真实记录。
+    if (state.onboarded) return;
+    const today = businessDate();
     if (!input.keepDemoData) {
       // 清空示例业务数据，但保留 datasetId 与内容包
       state.sessions = [];
@@ -141,11 +134,18 @@ export const store = {
         birthYear: null,
         activity: null,
       };
+    } else if (state.demoMode && state.activeTemplateId !== input.templateId) {
+      // 用户选择了另一种频率：不能把示例模板的预排和新模板叠加。
+      // 只处理首次引导的示例日程，不动历史周及已关联场次的项目。
+      const from = weekStartOf(today);
+      const linked = new Set(state.sessions.map((s) => s.occurrenceId));
+      state.occurrences = state.occurrences.filter((o) => o.weekStart < from || linked.has(o.id));
+      state.weekGoals = state.weekGoals.filter((g) => g.weekStart < from);
     }
     // 示例数据标识跟着用户的选择走：顶栏会一直显示"示例数据"
     state.demoMode = input.keepDemoData;
-    state.activeTemplateId = input.templateId;
-    state.activeTemplateSince = businessDate();
+    state.activeTemplateId = input.templateId || null;
+    state.activeTemplateSince = today;
     state.weeklyGoal = input.weeklyGoal;
     state.profile.weeklyTarget = input.weeklyGoal;
 
@@ -180,7 +180,6 @@ export const store = {
       });
     }
     state.onboarded = true;
-    applyUserCyclePlanIfNeeded();
 
     /*
      * 选择"从零开始"时上面把 occurrences 清空了，必须立刻按新模板重建本周计划。

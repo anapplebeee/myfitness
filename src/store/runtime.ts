@@ -9,14 +9,14 @@ import { reactive, ref, watch } from 'vue';
 import type { AppState, Session } from '../domain/types';
 import { businessDate } from '../domain/units';
 import { saveState } from './repository';
-import { seedState } from './seed';
+import { emptyState } from './seed';
 import { loadSyncState, saveSyncState } from './syncStateStore';
 import { TEMPLATE_BY_ID, syncCustomExercises } from '../content/exercises';
 import type { Template } from '../content/types';
 import { clipOccurrencesToHorizon, ensureOccurrences, ensureWeekGoals, mondayOf, PREDEFINED_WEEKS } from '../domain/plan';
 import type { PlannedOccurrence } from '../domain/week';
 
-export const state = reactive<AppState>(seedState());
+export const state = reactive<AppState>(emptyState());
 
 watch(
   () => state.customExercises,

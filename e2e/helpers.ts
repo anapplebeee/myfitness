@@ -122,8 +122,8 @@ export async function goTab(page: Page, label: string): Promise<void> {
 /**
  * 从今日页进入录制页。
  *
- * 有当日计划时 hero 主按钮直接建会话；休息日它按产品行为把人带到训练页，
- * 需要再点「空白训练」。测试不应把"今天恰好有计划"当成前提，
+ * 有当日计划时直接开课；休息日一键创建空白训练。无可用动作清单时才进入训练页选择。
+ * 测试不应把"今天恰好有计划"当成前提，
  * 否则日期一变 CI 就红。
  */
 export async function startWorkoutFromToday(page: Page): Promise<void> {
@@ -176,7 +176,3 @@ export async function openDataPage(page: Page): Promise<void> {
 export async function expectDataPage(page: Page): Promise<void> {
   await page.waitForSelector('.data__count', { timeout: 10_000 });
 }
-
-
-
-

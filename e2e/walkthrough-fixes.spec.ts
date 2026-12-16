@@ -145,11 +145,14 @@ test.describe('走查修复', () => {
   test('待训练时今日标题带课次名，「去设置目标」落到营养目标', async ({ page }) => {
     const hero = page.locator('.hero__title');
     await expect(hero).toBeVisible();
-    const title = (await hero.innerText()).trim();
-    // 休息日 hero 显示的是"今天没有安排"，此时这条用例的前提不成立
-    test.skip(!title.startsWith('开始今天的'), '今天没有待训练计划，跳过');
-    expect(title.startsWith('开始今天的')).toBe(true);
-    expect(title).toMatch(/「.+」/);
+    // 按真实排课验证标题，而不是根据标题前缀跳过；营养入口在休息日也要测。
+    if (await page.locator('.hero[data-state="planned"]').count()) {
+      const date = await page.locator('.week [aria-current="date"] time').getAttribute('datetime');
+      const state = await readState(page);
+      const items = state?.occurrences as { scheduledDate: string; disposition: string; title: string }[];
+      const titles = items.filter((item) => item.scheduledDate === date && item.disposition === 'scheduled').map((item) => item.title);
+      expect(titles).toContain((await hero.innerText()).trim());
+    }
 
     await writeState(page, (s) => {
       s.targetKcal = null;

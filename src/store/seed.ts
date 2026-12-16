@@ -1,4 +1,4 @@
-/** 首次进入时的示例数据：让空状态也有可信的内容，而不是白屏。 */
+/** 空状态和首次引导演示必须分开：旧档缺少的字段不能从示例用户继承。 */
 
 import type { AppState, Session, SetRecord } from '../domain/types';
 import { addDays, businessDate } from '../domain/units';
@@ -7,6 +7,50 @@ import { buildOccurrences, mondayOf } from '../domain/plan';
 import { initialWeekGoal, type PlannedOccurrence, type WeekGoal } from '../domain/week';
 import { DEFAULT_WATER_GOAL_ML } from '../domain/water';
 import { DEFAULT_REMINDERS } from '../domain/reminders';
+
+/** 运行时占位和旧版字段缺省值。此路径不构造任何训练、体测、饮食或排课。 */
+export function emptyState(): AppState {
+  return {
+    version: 2,
+    createdAt: new Date().toISOString(),
+    onboarded: false,
+    profile: {
+      name: '',
+      experience: 'intermediate',
+      equipment: 'gym',
+      weeklyTarget: 4,
+      heightCm: null,
+      sex: null,
+      birthYear: null,
+      activity: null,
+      restrictions: [],
+      allergies: [],
+      restrictionsConfirmed: false,
+    },
+    activeTemplateId: null,
+    activeTemplateSince: null,
+    sessions: [],
+    weights: [],
+    foods: [],
+    // 默认不虚构身体、训练和营养目标；饮水参考量与用户实际记录分开。
+    goals: [],
+    bodyGoalGrams: null,
+    targetKcal: null,
+    targetProtein: null,
+    water: [],
+    waterGoalMl: DEFAULT_WATER_GOAL_ML,
+    reminders: { ...DEFAULT_REMINDERS },
+    demoMode: false,
+    weeklyGoal: 4,
+    occurrences: [],
+    weekGoals: [],
+    customTemplates: [],
+    customFoods: [],
+    customExercises: [],
+    datasetId: `ds_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    lastBackupKey: null,
+  };
+}
 
 function uid(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -183,70 +227,23 @@ export function seedState(): AppState {
     }
   }
 
+  const base = emptyState();
   return {
-    version: 2,
-    createdAt: new Date().toISOString(),
-    // 首次启动必须走引导：新用户不该一打开就看到 42 场示例训练并误以为是自己的数据
-    onboarded: false,
+    ...base,
+    demoMode: true,
     profile: {
-      name: '',
-      experience: 'intermediate',
-      equipment: 'gym',
-      weeklyTarget: 4,
+      ...base.profile,
       heightCm: 176,
       sex: 'male',
       birthYear: 1994,
       activity: 1.55,
-      restrictions: [],
-      allergies: [],
-      restrictionsConfirmed: false,
     },
     activeTemplateId: template.id,
     activeTemplateSince: addDays(today, -historyWeeks * 7),
     sessions: sessions.sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)),
     weights,
     foods,
-    /*
-     * 示例数据不带目标：目标面板的空状态引导是产品有意为之
-     * （"定一个能判断达成没达成的数字"）。
-     *
-     * 同时 bodyGoalGrams 必须跟着为空——只写 74000 而不建 goal，
-     * 会让体重卡显示"目标 74.0 kg"、目标面板却说"还没有目标"，
-     * 同一屏两个互相矛盾的事实。
-     */
-    goals: [],
-    bodyGoalGrams: null,
-    /*
-     * 营养目标不预置。
-     *
-     * 原来写死 2350 kcal / 165 g，且没有 UI 能改——55kg 的用户也看到 2350，
-     * "目标"变成伪装成用户数据的默认值（PM 评审 §3.7 / §4.3）。
-     * 现在由用户在「我的 → 身体 → 营养目标」设置；未设置就如实显示未设置。
-     */
-    targetKcal: null,
-    targetProtein: null,
-    /*
-     * 饮水：记录从空开始，目标给 2000ml 并明确标注为参考值。
-     * 与营养目标不同，水量没有"必须按身体数据推算"的强假设；
-     * 界面会写明"参考值，可在设置改"，不伪装成系统算过的结果。
-     */
-    water: [],
-    waterGoalMl: DEFAULT_WATER_GOAL_ML,
-    reminders: DEFAULT_REMINDERS,
-    /** 种子自带示例数据：首次引导选择"从空白开始"时会清掉并置 false。 */
-    demoMode: true,
-    weeklyGoal: 4,
     occurrences,
     weekGoals: weekGoals.sort((a, b) => (a.weekStart < b.weekStart ? -1 : 1)),
-    customTemplates: [],
-    customFoods: [],
-    customExercises: [],
-    datasetId: `ds_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-    lastBackupKey: null,
   };
 }
-
-
-
-
-

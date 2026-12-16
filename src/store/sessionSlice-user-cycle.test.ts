@@ -6,6 +6,8 @@ import {
   userCyclePlanDay,
 } from '../domain/user-cycle-plan';
 import { sessionSlice } from './sessionSlice';
+import { completionSummary } from '../domain/completion';
+import { plannedSetCount } from '../domain/metrics';
 import { state } from './runtime';
 
 const original = {
@@ -62,10 +64,29 @@ describe('从力量循环课表开训', () => {
     const press = session.exercises.find((e) => e.exerciseId === 'leg-press')!;
     expect(press.sets.every((s) => s.kind === 'work' && s.status === 'skipped')).toBe(true);
     expect(press.sets.every((s) => s.loadGrams == null)).toBe(true);
+    const target = day.exercises.reduce((sum, ex) => sum + (ex.skip ? 0 : ex.sets), 0);
+    expect(press.sets.every((s) => s.skippedByPlan)).toBe(true);
+    expect(completionSummary(session).plannedWorkSets).toBe(target);
+    expect(plannedSetCount(session)).toBe(target);
     const deadlift = session.exercises.find((e) => e.exerciseId === 'ext-barbell-deadlift')!;
     const work = deadlift.sets.filter((s) => s.kind === 'work');
     expect(work).toHaveLength(3);
     expect(work.every((s) => s.loadGrams === 45000 && s.reps === 5)).toBe(true);
     expect(deadlift.sets.some((s) => s.kind === 'warmup')).toBe(true);
+  });
+
+  it('预跳过可恢复；随后手动跳过仍留在计划分母中', () => {
+    const session = sessionSlice.startSessionFromDay(userCyclePlanDay('c')!.id)!;
+    const press = session.exercises.find((e) => e.exerciseId === 'leg-press')!;
+    const first = press.sets[0]!;
+    const before = completionSummary(session).plannedWorkSets;
+    expect(sessionSlice.undoSet(session.id, press.exerciseId, first.id)).toBeNull();
+    expect(first.status).toBe('planned');
+    expect(first.skippedByPlan).toBeUndefined();
+    expect(completionSummary(session).plannedWorkSets).toBe(before + 1);
+    sessionSlice.skipSet(session.id, press.exerciseId, first.id);
+    expect(first.status).toBe('skipped');
+    expect(plannedSetCount(session)).toBe(before + 1);
+    expect(completionSummary(session).plannedWorkSets).toBe(before + 1);
   });
 });

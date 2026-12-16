@@ -1,8 +1,8 @@
 :root {
   /* chalk & iron */
-  --paper: #f2f0ea;
-  --paper-deep: #e8e5db;
-  --paper-card: #fbfaf6;
+  --paper: #f3f5f2;
+  --paper-deep: #e8ece6;
+  --paper-card: #f8f9f7;
   --card: #ffffff;
   --ink: #111411;
   --ink-2: #1b201a;
@@ -62,7 +62,7 @@
   --toast-bad-ink: #ffe3d8;
 
   /* 页面顶部的柔光。深色下必须换掉，否则顶部会出现一块白雾 */
-  --paper-glow: #fbfaf6;
+  --paper-glow: #f3f5f2;
   --paper-glow-0: rgba(251, 250, 246, 0);
 
   /* 警告类提示（导入问题、待确认项）：浅米底 + 褐字 */
@@ -79,8 +79,8 @@
   --on-ink-warn: #ffb59a;
 
   --radius-xl: 30px;
-  --radius-lg: 24px;
-  --radius-md: 18px;
+  --radius-lg: 20px;
+  --radius-md: 16px;
   --radius-control: 14px;
   --radius-sm: 12px;
 
@@ -131,7 +131,7 @@
   --shadow-lime: 0 6px 16px -8px rgba(17, 20, 17, 0.22);
 
   /*
-   * 语义色角色。取值目前都指向品牌酸橙，所以观感不变；
+   * 继续、开始和当前输入用酸橙色；完成、已存使用另一组薄荷绿。
    * 把"行动 / 成功 / 进度"从 --lime 拆开后，以后改一种语义不会误伤另外两种。
    *   --action    主按钮、可点强调、选中态
    *   --success   已完成、已达标、已保存
@@ -142,9 +142,9 @@
   --action-soft: var(--lime-soft);
   --action-ink: var(--lime-ink);
   --on-action: var(--on-lime);
-  --success: var(--lime);
-  --success-soft: var(--lime-soft);
-  --success-ink: var(--lime-ink);
+  --success: #8ee2b2;
+  --success-soft: #dcf6e7;
+  --success-ink: #176344;
   --progress: var(--lime);
   --progress-soft: var(--lime-soft);
   --progress-ink: var(--lime-ink);
@@ -163,7 +163,7 @@
    * 滚动区底部内边距 = 栏高 + 离底偏移 + 16px，避免最后一张卡/主按钮被挡住。
    */
   --tabbar-height: 64px;
-  --tabbar-offset: max(14px, env(safe-area-inset-bottom));
+  --tabbar-offset: env(safe-area-inset-bottom, 0px);
   --tabbar-gap: 16px;
   --tabbar-clearance: calc(var(--tabbar-height) + var(--tabbar-offset) + var(--tabbar-gap));
 
@@ -224,6 +224,8 @@
   --lime: #c9f53f;
   --lime-soft: rgba(201, 245, 63, 0.15);
   --lime-ink: #d8fa78;
+  --success-soft: #1a392b;
+  --success-ink: #9fedc1;
   --clay: #ff7f52;
   --clay-soft: rgba(255, 127, 82, 0.16);
   --sky: #82a4ff;
@@ -261,5 +263,3 @@
     color-scheme: dark;
   }
 }
-
-
