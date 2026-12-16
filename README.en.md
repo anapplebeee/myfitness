@@ -83,6 +83,8 @@ Read more: [Application architecture](docs/02-architecture.md) · [Coach workspa
 
 ## Data and privacy
 
+See the [privacy and data guide](docs/privacy-policy.md) (Chinese) for exports and the difference between local and remote deletion.
+
 - Records are local to the current browser or app by default. A local copy is not an off-device backup. Export before clearing site data, uninstalling or switching devices. Legacy installation IDs and storage keys are retained for upgrades; migration does not replace an existing new database.
 - The Coach workspace does not transmit workouts, meals or conversations. A custom configuration key, if entered, is only held in that page's memory. Legacy “AI 基础问答” is a separate read-only Q&A feature that uses an external service only when you enable it and send a request, according to [its own settings and rules](docs/23-ai-coach.md).
 - Optional single-user self-hosted sync is v1. It is not a backup guarantee or protection against deleted records reappearing across devices. The [v2 contract](docs/sync-contract.md) is not implemented. The commercial [cloud backend and client](docs/29-cloud-backend-implementation.md) are in internal testing, with no official production address or complete disaster recovery.

@@ -1,6 +1,6 @@
 # v1 测试方案
 
-版本：1.0；日期：2026-10-24；状态：**测试计划，全部待执行**。本文不改变 [12](12-v1-acceptance.md) 的验收项，只规定"怎么测、用什么夹具、什么算通过"。验收项编号以 12 为准，实施排期见 [14](14-implementation-plan.md)，追踪表见 [16](16-ac-traceability.md)。
+版本：1.0；日期：2026-10-24；状态：**历史测试计划及质量目标**，不预判当前是否通过。当前命令见 [E2E 与 CI](18-e2e-and-ci.md)，结果以 [12](12-v1-acceptance.md) 为准。本文不改变 [12](12-v1-acceptance.md) 的验收项，只规定"怎么测、用什么夹具、什么算通过"。验收项编号以 12 为准，实施排期见 [14](14-implementation-plan.md)，追踪表见 [16](16-ac-traceability.md)。
 
 ## 1. 目标与原则
 
@@ -24,8 +24,8 @@
 
 | 环境 | 用途 | 配置 |
 |---|---|---|
-| Node LTS + Vitest | D/C 层 | 固定 Node 版本写入 `.nvmrc` 与 CI |
-| fake-indexeddb | 仓储/事务/迁移 | 可注入配额、中断、版本阻塞 |
+| Node.js 与 Vitest | D/C 层 | 当前 CI 使用 Node.js 22；无 `.nvmrc`，以 [verify.yml](../.github/workflows/verify.yml)为准 |
+| 可注入的 IndexedDB 测试替身（计划候选） | 仓储/事务/迁移 | 当前使用仓储夹具及浏览器实测，未依赖 fake-indexeddb |
 | Playwright Chromium | E2E 主环境 | 桌面 1280×800 + 移动 390×844 |
 | Android Chrome | PWA 真机 | 两厂商，覆盖系统下界与当前主流 |
 | Android WebView（Capacitor） | APK | 与 PWA 同版本 |
@@ -213,4 +213,3 @@ docs/evidence/
 ## 14. 与 12 号的关系
 
 12 号定义"验收什么、什么算通过"；本文定义"怎么测、用什么数据、证据放哪"。两者冲突时以 12 号为准；12 号未覆盖的测试方法细节由本文补充，不新增验收项。新增验收项必须先改 12 号并同步 00 的范围追踪。
-

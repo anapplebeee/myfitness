@@ -83,6 +83,8 @@ flowchart TB
 
 ## 数据与隐私
 
+详见[隐私与数据说明](docs/privacy-policy.md)，包括导出文件和本机、远端删除的边界。
+
 - 业务记录默认保存在当前浏览器或 App 内。本机副本不是异地备份；清站点数据、卸载或更换设备前先导出。旧品牌“铁馆 / 练迹”的安装标识和存储键保留兼容；旧数据只在新库为空时迁移。
 - 教练工作区不外发训练、饮食或对话；自定义配置的 Key 只在该页内存暂存。旧版「AI 基础问答」是独立的只读入口，选择开启及发送时才按[它自己的说明](docs/23-ai-coach.md)使用外部服务。
 - 现有单人自托管同步是可选的 v1，不是跨设备自动备份承诺，也不保证服务端删除防复活；[v2 契约](docs/sync-contract.md)尚未实现。商业云后端和客户端为内测，无官方生产地址，灾备未完成。见[实施说明](docs/29-cloud-backend-implementation.md)。
@@ -121,7 +123,7 @@ CI 使用 Playwright Chromium，配置与运行说明见 [E2E 与 CI](docs/18-e2
 | [23 · AI 基础问答](docs/23-ai-coach.md) | 独立的旧问答方案与密钥边界 |
 | [24 · 待研究问题](docs/24-open-questions.md) | BYOK CORS 等未决项（按时间倒序） |
 | [自托管同步契约 v2](docs/sync-contract.md) | 目标协议、条件写、删除防复活；待实现及验收 |
-| [28 · 商业版最小后端设计](docs/28-commercial-backend-mvp.md) | 可选账号、云备份、多设备同步、安全与验收；设计稿，尚未实现 |
+| [28 · 商业版最小后端设计](docs/28-commercial-backend-mvp.md) | 可选账号、云备份、多设备同步、安全与验收；已有内测实现，未正式发布 |
 | [内容授权](docs/content/licensing.md) | 开源动作库评估、Unlicense 采用理由、ODbL 为何不采用 |
 | [QA 验收](docs/qa/2026-10-24-acceptance.md) | 逐提交验收、实测数据、发现的问题与放行建议 |
 | [阶段审核](docs/qa/2026-10-25-stage-review.md) | 计划 vs 实际、门禁状态、P0/P1 问题清单 |

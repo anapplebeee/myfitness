@@ -10,11 +10,11 @@
 
 | 项目 | 规模 | 许可 | 接口形态 | 适合什么 |
 |---|---|---|---|---|
-| **[ruffood/cn-food-mcp](https://github.com/ruffood/cn-food-mcp)** | **~1724 种食物，25 项营养素/100g** | **MIT** | **MCP server**（`npx -y cn-food-mcp`），提供 `search_food` / `get_nutrition` / `compare_foods` / `filter_by_nutrient` / `list_nutrients` | **首选**。是"给 AI 用的接口"本身，不用自己包一层 |
+| **ruffood/cn-food-mcp（原公开源码入口未能复核）** | **~1724 种食物，25 项营养素/100g** | **MIT** | **MCP server**（`npx -y cn-food-mcp`），提供 `search_food` / `get_nutrition` / `compare_foods` / `filter_by_nutrient` / `list_nutrients` | **首选**。是"给 AI 用的接口"本身，不用自己包一层 |
 | [Sanotsu/china-food-composition-data](https://github.com/Sanotsu/china-food-composition-data) | 1677 条，61 类，附 **GI 指数** | 仓库未标统一许可（数据源自公开出版物） | JSON / CSV / XLSX | **离线内置**的数据底，整包 ~几 MB，能塞进 APK |
 | [ljunnan24-hash/recipe](https://github.com/ljunnan24-hash/recipe/) | **185 条真实食堂菜品**（含价格/估算热量） | 数据 **CC BY 4.0** | CSV / JSON / SQL | 参考"菜品级"数据长什么样；也可直接用作测试集 |
 | [WellAlly-health](https://github.com/huifer/WellAlly-health) | 50 种食物，30+ 指标 | MIT | Claude Code skill | 参考**整餐自然语言解析**的实现（"燕麦粥 1 杯 + 鸡蛋 1 个"→ 汇总） |
-| [LightMemo](https://kaiyuanbang.cn/zh-cn/repo/cclicking-lightmemo.html) | 离线 USDA SR Legacy + 中国食物成分表第 6 版 | 见仓库 | Android App | 参考"拍照→识别→匹配→**置信度 + 估重区间 + 数据出处**"的完整链路 |
+| [LightMemo](https://github.com/Cclicking/lightmemo) | 离线 USDA SR Legacy + 中国食物成分表第 6 版 | 见仓库 | Android App | 参考"拍照→识别→匹配→**置信度 + 估重区间 + 数据出处**"的完整链路 |
 
 **结论：数据不缺，缺的是"口语 → 结构"的那一层。** `cn-food-mcp` 解决"查得到"，解决不了"听得懂"。
 

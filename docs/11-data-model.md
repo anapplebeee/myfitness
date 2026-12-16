@@ -1,6 +1,8 @@
 # v1 领域数据模型与不变量
 
-版本：1.0；2026-10-23；状态：待实现的规范。范围见 [00](00-v1-baseline.md)，统计规则见 [09](09-checkin-model.md)，协议见 [02](02-architecture.md)。
+版本：1.0；2026-10-23；状态：最终 v1 的目标数据模型，不是当前本地数据库或导出格式定义。范围见 [00](00-v1-baseline.md)，统计规则见 [09](09-checkin-model.md)，协议见 [02](02-architecture.md)。
+
+> 当前预览中的 AppState 版本为 2，IndexedDB 结构版本为 1，备份和现行同步快照各有独立的 v1 格式；这些版本不互换。当前实体使用稳定字符串 ID，不要求 UUID。
 
 ## 1. 通用约定
 
@@ -130,7 +132,7 @@ FoodLog 总量由 `FoodLogItem` 按 `foodLogId` 聚合派生（查询时计算�
 
 ## 6. 导出、导入与 demo 数据
 
-标准导出信封：`{format:'tieguan-export', schemaVersion:1, exportedAt, dataset:{...}, records:{...}, contentRefs:[...]}`。checksum 针对约定的规范化序列化内容计算，用于完整性检查，不作为认证。
+当前备份导出使用 `format: 'myfit-export'`、`schemaVersion: 1`，并包含 `exportedAt`、`datasetId`、`dataset`、`records`、`contentRefs` 和 `checksum`。旧标识 `tieguan-export`、`lianji-export` 仅兼容导入，仍执行原有校验；详见 [导入导出实现](../src/domain/transfer.ts)。checksum 针对约定的规范化序列化内容计算，用于完整性检查，不作为认证。
 
 导入先限大小/解析/schema/引用/单位/冲突校验，再预览。默认合并：同 ID 同内容忽略，同 ID 异内容冲突保留双方；新 ID 同日体重冲突、同周目标冲突需处理。不同 datasetId 不直接混入，允许作为独立数据集打开，或者显式转换后合并并显示来源。确认后单事务提交，失败完全回滚；替换模式先自动备份。
 

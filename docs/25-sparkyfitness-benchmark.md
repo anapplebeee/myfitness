@@ -1,6 +1,6 @@
 # SparkyFitness 对标分析
 
-日期：2026-10-26
+日期：2026-10-26。功能、星标与技术栈为当期调研快照，不代表当前状态或已完成的 MyFit 功能。
 对象：[CodeWithCJ/SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness)（6,477 stars，活跃维护，TypeScript）
 
 分析方式：读 README、`package.json`、目录结构、CI 工作流、AI 工具目录，

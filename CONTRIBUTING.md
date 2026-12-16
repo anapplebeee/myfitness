@@ -9,7 +9,7 @@ npm run verify       # 类型检查×2、单测、后端契约、构建
 npm run test:e2e     # Playwright（本地用系统 Edge）
 ```
 
-环境：Node 22（与 CI 一致）。`--ignore-scripts` 避免部分环境运行依赖脚本时的权限问题。Linux 可按 [CI 文档](docs/18-e2e-and-ci.md) 使用 Playwright Chromium；不需要启动官方云或填写 API Key。
+环境：Node 22（与 CI 一致）。`--ignore-scripts` 避免部分环境运行依赖脚本时的权限问题。Linux 安装 Playwright Chromium 后按 [CI 文档](docs/18-e2e-and-ci.md#6-门禁) 切换浏览器；不需要启动官方云或填写 API Key。
 
 ## 改代码前先读
 
@@ -24,7 +24,7 @@ npm run test:e2e     # Playwright（本地用系统 Edge）
 
 **视图不碰存储与网络。** `views/` 和 `components/` 不得直接使用 `localStorage`、`indexedDB`、`fetch`。密钥类数据放 `store/deviceSettings.ts`，业务数据走 `store/`。
 
-**删除用墓碑，不移除数组。** 从数组移除在同步时会被另一台设备"复活"。
+**保留需要同步的记录级删除标记。** 例如删除训练历史时保留会话墓碑，不用数组移除模拟同一次删除。这不代表自托管 v1 具备整库删除防复活保证。
 
 ## 提交
 
@@ -34,7 +34,7 @@ Issue / PR 请写清提交 SHA、平台版本、最短复现、预期结果和�
 
 ## 验证门槛
 
-`npm run verify` 与 `npm run test:e2e` 必须全绿。界面改动没有 E2E 时，在提交信息里写明原因。
+应用改动以 `npm run verify` 与针对同一产物的 `npm run test:e2e` 作为本地门禁。界面改动没有新增 E2E 时，在提交信息里写明理由。纯文档改动通常按工作流路径过滤跳过自动 CI；在本地复核链接、锚点、图片、命令和状态说明，不把跳过写成通过。
 
 - 教练约束与复盘协议：`npm test -- src/domain/coach-gate.test.ts src/domain/coach-conversation.test.ts`；端到端用 `npm run test:e2e -- e2e/coach-harness.spec.ts e2e/coach-provider.spec.ts`。
 - 用例必须区分本机规则、合成模拟和真实设备模型。覆盖约束冲突、事实来源、用户确认及重新打开后的保存结果。模型不可用不能标为推理通过；重跑通过不能抹去初次失败。报告真实退出码与未测范围。
@@ -46,4 +46,4 @@ Issue / PR 请写清提交 SHA、平台版本、最短复现、预期结果和�
 
 ## 现状
 
-**未发布**，M1 只能称"试用版"。当前 P0 阻塞：Android 链路未打通、G0 内容审核未签字。详见 [CHANGELOG](CHANGELOG.md) 的已知限制与 [阶段审核](docs/qa/2026-10-25-stage-review.md)。
+仓库是**可自部署的开发预览**，不是已完成验收的正式版。CI 可生成 Android 调试 APK；安装、升级和多机型真实使用另行验证。详见[当前功能与限制](README.md)、[发布门禁](docs/12-v1-acceptance.md)及[历史变更](CHANGELOG.md)。

@@ -1,6 +1,6 @@
 # 多视口视觉审计
 
-日期：2026-10-25
+始于 2026-10-25。第 1–3、7–8 节说明当前审计；第 4–6、9 节记录当时验证及环境。
 
 ## 0. 为什么会有这个脚本
 
@@ -16,8 +16,11 @@
 ## 1. 用法
 
 ```bash
-node scripts/visual-audit.mjs
+npm run build
+npm run audit:visual
 ```
+
+使用 Playwright Chromium 或本机 Chromium 系浏览器。必要时以 `AUDIT_BROWSER_PATH` 指定可执行文件。脚本预览 `dist/`，应先构建；不复用任意正在运行的站点。
 
 输出：
 
@@ -31,7 +34,10 @@ node scripts/visual-audit.mjs
 | 360x800-se | 360×800 @3x | Galaxy S 系列、多数千元机 |
 | 390x844-iphone | 390×844 @3x | iPhone 13/14/15 |
 | 412x915-android | 412×915 @2.6x | Pixel 6/7、多数旗舰 |
-| 430x932-promax | 430×932 @3x | iPhone Pro Max |
+| 430x932-promax | 430×932 @3x | 代表性大屏手机视口 |
+| 390x844-dark | 390×844 @3x | 深色模拟视口 |
+
+前四个视口为浅色。每个视口独立使用合成示例，通过真实入口截取今日、训练、计划、饮食、我的、教练及训练现场，共 35 张。设备命名只是视口标签。
 
 ## 3. 检测项与判定
 
@@ -97,9 +103,9 @@ node scripts/visual-audit.mjs
 
 ## 7. 局限
 
-- 用 Edge headless 渲染，与 WebView 的排版引擎同源（Chromium），但**不是同一版本**
+- 使用 Chromium 系浏览器渲染；不是 Android WebView、iOS Safari 或实体设备
 - 不检测动画、过渡、滚动手感
-- 不检测深色模式（当前产品只有浅色）
+- 有一个深色视口，不能代表所有深色状态、对比度或方案已经验收
 - 触控目标检测基于 `getBoundingClientRect`，`::after` 外扩需靠推断（已实现）
 - **不能替代真机**：GPU 渲染差异、系统字体、软键盘行为都无法模拟
 
@@ -113,7 +119,7 @@ npm run audit:visual
 
 ## 9. 关于 AVD 模拟器（已移除）
 
-曾尝试用 AVD 替代真机，**结论是不可用**，组件已卸载。
+以下是当时一台 Windows 环境的 AVD 安装/性能问题，不能推断其他设备或模拟器不可用。即使模拟器可用，也不能替代当前真机验收。
 
 | 尝试 | 结果 |
 |---|---|

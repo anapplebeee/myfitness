@@ -9,6 +9,16 @@
 
 本文定义目标快照、数据集绑定和删除、条件写与幂等顺序，以及待验证的容量门禁。历史测量不是当前实现或上线通过的证明。
 
+## 当前 v1 实现边界
+
+- 单人自托管 v1 使用 [`scripts/sync-server.mjs`](../scripts/sync-server.mjs) 的文件存储；默认监听本机。离线或未配置时核心记录照常可用。它与 [`/api/cloud/v1` 商业云内测](29-cloud-backend-implementation.md)是两套协议。不要对公网暴露无口令或无 HTTPS 的试用服务。
+- [完整 JSON 备份](../src/domain/transfer.ts)的导出信封是 `myfit-export` v1，用 FNV-1a 作文件完整性检查；同步的 schema v1 [快照](../src/domain/snapshot.ts)用于比对与条件写，使用 SHA-256 并保留训练墓碑。旧备份兼容读取不表示输出仍使用旧品牌名。校验和不是加密，也不提供作者身份认证。
+- 当前完整备份和同步快照对 `water`、`customFoods`、`customExercises` 写明空列表 `[]`，对未采纳的自适应 TDEE 写明 `tdeeAdoption: null`。完整替换或恢复快照按明确空值清除对应本机字段；该字段在旧数据中缺失时保留本机值。合并导入不把空列表或未采纳当成删除本机记录的命令。
+- 老快照的摘要只在比较兼容时识别，线上原始摘要、回执和幂等键不被重写。手工替换导入先预览、再由用户确认并保存；普通合并与整库替换的含义不同。相关回归见 [transfer-presence.test.ts](../src/store/transfer-presence.test.ts)。
+- v1 不提供下文的实例/代次删除墓碑承诺。不能把重新配对、清空本机、清空远端和删除自己保管的备份视为同一个操作。
+
+下文是 **v2 设计**，不是 v1 部署说明。
+
 ## 1. 快照物化
 
 ### 1.1 什么进入快照
@@ -64,7 +74,7 @@ v2 选择兼容当前 JavaScript 实现 `src/domain/transfer.ts` 的序列化方
 
 上述是 v2 目标规则，不保证现有自托管服务已实现全部校验；跨平台测试向量（含数字索引键、Unicode、指数、`-0`、null、缺省、数组顺序）是实施门禁。
 
-**哈希**：对 `canonicalJson(snapshot)` 取 SHA-256，输出小写 hex。当前客户端用 FNV-1a 做完整性检查（足够发现截断），**同步场景必须用 SHA-256**，因为要跨设备比对且需抗碰撞。
+**哈希**：对 `canonicalJson(snapshot)` 取 SHA-256，输出小写 hex。FNV-1a 只用于当前 JSON 导出信封的文件完整性检查；现有同步与 v2 设计均使用 SHA-256。
 
 `snapshotHash` 的作用有三处，缺一不可：
 

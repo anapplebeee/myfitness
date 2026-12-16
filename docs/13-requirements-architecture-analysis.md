@@ -133,7 +133,7 @@
 | 跨域 | 默认同源，Capacitor 来源白名单（02:90） | 未定义 `OPTIONS`、`Allow-Headers`、`Expose-Headers: ETag`；Android 页面 origin 为 `https://localhost`，跨域同步会整体失败 |
 | 认证 | Bearer，token 不写 URL（02:53） | 未定熵/长度、服务端是否存哈希、常量时间比较、限速、轮换、按设备撤销、读/写/删分权 |
 
-**已落地（2026-10-25）**：约定见 [同步契约 v1](sync-contract.md)，实现为 scripts/sync-server.mjs + src/domain/snapshot.ts + src/domain/sync.ts。原建议保留如下：OpenAPI 3.1 + 快照 JSON Schema + 错误码表 + canonical JSON 规范，客户端与服务端共用一套契约测试。否则 404/409/412/428 会在真机上互相打架。
+**历史 v1 已落地（2026-10-25）**：实现见 [sync-server.mjs](../scripts/sync-server.mjs)、[snapshot.ts](../src/domain/snapshot.ts)和 [sync.ts](../src/domain/sync.ts)。[同步契约 v2](sync-contract.md)是后续目标，不是该版本的实现说明。原建议保留如下：OpenAPI 3.1 + 快照 JSON Schema + 错误码表 + canonical JSON 规范，客户端与服务端共用一套契约测试。否则 404/409/412/428 会在真机上互相打架。
 
 ### 3.4 容量实测（本次新增证据）
 
@@ -285,8 +285,3 @@
 - 历史文档 01/06/08/10 只作为背景，不作为范围依据。
 
 **一句话总结：产品需求的方向和边界已经对了，架构的可靠性原则也对了；现在缺的不是更多功能设计，而是把 7 个文档口径阻塞、3 个契约阻塞（含 1 次容量实测）和 1 套测试基线补齐。补齐之前，任何"M1 已开始"的进度都不算数。**
-
-
-
-
-

@@ -1,6 +1,6 @@
 # v1 架构与可靠性契约
 
-版本：1.0；2026-10-23；状态：重构设计，未实现。范围见[00](00-v1-baseline.md)，数据模型[11](11-data-model.md)，周规则[09](09-checkin-model.md)，门禁[12](12-v1-acceptance.md)。现有demo整体可替换，本文不代表实现已符合要求。
+版本：1.0；2026-10-23；状态：最终 v1 的目标架构与可靠性约束，不是运行中的接口清单。范围见[00](00-v1-baseline.md)，数据模型[11](11-data-model.md)，周规则[09](09-checkin-model.md)，门禁[12](12-v1-acceptance.md)。现行分层及教练读写流程见 [README](../README.md) 和 [教练工作区](34-coach-workspace.md)。当前实现以 Vue 响应式状态与切片、本地快照仓储为主；IndexedDB 配限额内的 localStorage 镜像。当前自托管 v1 使用文件快照；下文的服务端 SQLite、同事务 outbox、跨标签页事务，以及模型 HTTP 端口不应当作当前实现。
 
 > 自托管同步的目标线协议以 [同步契约 v2](sync-contract.md) 为准；v2 尚未实现或验收。商业云单独遵循 [28](28-commercial-backend-mvp.md)，不改变单机和自托管边界。
 

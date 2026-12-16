@@ -1,7 +1,6 @@
 # 前端设计研究：训练记录类 App
 
-日期：2026-10-25
-目的：真机验证暴露了多处细节问题，需要以成熟产品为基准重新审视我们的界面。
+日期：2026-10-25。本文是当时的设计比较，不说明当前 MyFit 或参考产品的布局。现有入口见[导航](26-navigation-and-flow.md)，实际界面见[截图](../README.md#界面预览)。
 
 ## 0. 结论先行
 
@@ -16,10 +15,12 @@
 
 | 来源 | 类型 | 为什么看 |
 |---|---|---|
-| [Hevy DESIGN.md](https://github.com/Meliwat/awesome-ios-design-md/tree/main/design-md/fitness/hevy) | 商业产品逆向设计系统 | 与我们的场景几乎完全重合：组表 + 休息计时 + PR |
-| [Strong DESIGN.md](https://github.com/Meliwat/awesome-ios-design-md/tree/main/design-md/fitness/strong) | 商业产品 | 极简派代表，验证"少即是多" |
-| [limelog](https://github.com/Limekana/limelog) | 开源 | **技术栈与我们一致**（React + Capacitor + TS），含全屏训练视图 |
+| [Hevy 官方训练记录介绍](https://www.hevyapp.com/features/track-workouts/) | 产品资料 | 与我们的场景几乎完全重合：组表 + 休息计时 + PR |
+| [Strong 官网](https://www.strong.app/) | 产品资料 | 极简派代表，验证"少即是多" |
+| [limelog](https://github.com/Limecore-Studio/limelog) | 开源 | 同用 Capacitor 和 TypeScript；其界面为 React，MyFit 使用 Vue。均有全屏训练视图 |
 | [Strong App 设计分析](https://enterprise.avante.io/blog/2018/10/the-strong-exersice-tracker-app) | 设计评论 | 解释为什么这类产品要"极简" |
+
+第三方 [Awesome iOS DESIGN.md](https://github.com/Meliwat/awesome-ios-design-md) 是当时的辅助设计资料，不是产品官方规范。
 
 ## 2. Hevy 的设计要点（最有参考价值）
 

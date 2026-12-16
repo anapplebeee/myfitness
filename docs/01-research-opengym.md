@@ -5,7 +5,7 @@
 - 文档性质：技术调研（不含实现）
 - 调研对象：`DuarteSantos8/openGym`（自托管健身追踪器），横向对比 `wger` / `SparkyFitness` / `FitTrackee` / `Sanotsu/free-fitness`
 - 调研日期：2026-10-22
-- 对应项目：铁馆（`X:/doc/workbuddy/sport`）
+- 对应项目：铁馆（MyFit 的早期原型）
 - 信息来源：项目 README、仓库提交记录、第三方目录站与对比文章；标注「待核」的条目表示仅单一来源
 
 ---

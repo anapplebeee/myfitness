@@ -2,7 +2,7 @@
 
 日期：2026-10-25；对应阶段审核 P0 发现「Android 链路完全断开」。
 
-**当前状态：已真正编译出 APK（16/16 校验通过），未做真机安装验证。**
+**当前：CI 可生成调试 APK，正式发布与两厂商最新版本真机验收均未完成。** [verify #63](https://github.com/anapplebeee/myfitness/actions/runs/49746246469) 对开发预览代码 `8b0fe4d` 通过了静态/单测、Chromium 和 Android 出包，产出调试 APK；不是实机或商店验收。§0–2 与 §8 是 2026-10 历史构建/模拟器记录，不代表现在的包名、版本或验证状态。
 
 ## 0. 修复前的事实
 
@@ -62,7 +62,7 @@ BUILD SUCCESSFUL in 1m 42s
 
 产物：`android/app/build/outputs/apk/debug/app-debug.apk`，**3.99 MB**。
 
-## 2. APK 校验结果（18/18）
+## 2. 历史 APK 校验结果（18/18）
 
 `node scripts/build-android.mjs`：
 
@@ -93,23 +93,30 @@ BUILD SUCCESSFUL in 1m 42s
 
 | 脚本 | 需要 JDK/SDK | 作用 |
 |---|---|---|
-| `npm run android:check` | 否 | 16 项静态配置检查，能在没有 SDK 的机器上发现"webDir 指向不存在目录"这类问题 |
+| `npm run android:check` | 否 | 检查 Gradle、配置与已同步资产；未构建/未同步的工作区会缺少产物，不能当成出包结果 |
 | `npm run android:build` | 是 | 真编译 + APK 内容校验 |
 
 静态检查防的是配置错误；只有真编译能证明"能出包"。两者都要有。
 
-## 4. 环境前置（本机已就位）
+## 4. 环境前置
 
 | 组件 | 版本 | 来源 |
 |---|---|---|
-| JDK | Temurin 21.0.12 | `winget install EclipseAdoptium.Temurin.21.JDK` |
-| Android cmdline-tools | 146.5 MB | dl.google.com |
+| JDK | Java 21（CI 用 Temurin） | 指向可用的 JDK；不要求历史补丁版本 |
+| Android cmdline-tools 与 Platform Tools | SDK Manager 安装 | [Android SDK 工具](https://developer.android.com/tools/adb) |
 | platform | android-35 | sdkmanager |
 | build-tools | 35.0.0 | sdkmanager |
 | Gradle | 8.11.1（wrapper） | 自动下载 |
 | AGP | 8.7.2 | 工程配置 |
 
-Capacitor 8 要求 Java 21。
+本项目的 Capacitor 8 构建使用 Java 21。Android SDK 应能通过 `ANDROID_SDK_ROOT` 或 `ANDROID_HOME` 找到。
+
+```bash
+npm ci --ignore-scripts
+npm run android:build
+```
+
+当前应用 ID 为 `app.lianji.fit`，最低 API 23，target/compile API 35。以 `android/variables.gradle`、`android/app/build.gradle` 和 `capacitor.config.ts` 为准。调试 APK 位于 `android/app/build/outputs/apk/debug/`；未配置本地固定签名时使用默认调试证书，不保证覆盖已有安装。
 
 ## 5. CI
 
@@ -118,24 +125,19 @@ Capacitor 8 要求 Java 21。
 ```
 needs: unit
 → setup-java 21（temurin）
-→ android-actions/setup-android
-→ 写 local.properties
+→ 查找 Runner 预装的 Android SDK，写 local.properties
 → node scripts/build-android.mjs
-→ 上传 app-debug.apk 产物
+→ 上传 app-debug-apk（调试 APK，不发布、不安装真机）
 ```
 
-## 6. 仍未做（必须明确）
+## 6. 当前边界
 
-| 项 | 状态 |
+| 项 | 现状 |
 |---|---|
-| **真机安装与冒烟** | **未做**——没有连接任何设备。一键脚本与操作手册见 [20 真机验证](20-android-device-testing.md) |
-| 模拟器验证 | **已尝试并放弃**：本机账户不在管理员组，无法安装虚拟化驱动。AVD 组件已卸载（见 22 号） |
-| release 签名 | **已配置固定密钥** `android/tieguan-release.keystore`（CN=TieGuan），debug/release 共用；密钥与口令在 `android/keystore.properties`（均被 gitignore）。构建脚本会校验签名 DN |
-| 图标与启动图 | 沿用旧资源，未按新设计系统重做 |
-| Android 返回键行为 | **已实现（两层）**：有浮层时先关浮层，见下文「返回键与浮层」；无浮层时 WebView 可后退则后退，否则退出 |
-| 安全区适配 | 未在真机验证刘海/手势区 |
-| `android:allowBackup` | **未显式关闭**（AC-C09 要求排除 IDB 与密钥备份） |
-| 真机性能 | 未测 24.7 MiB 快照解析与 IndexedDB 写入 |
+| 实体设备 | [2026-10 单机历史记录](qa/2026-10-29-android-real-device.md)不覆盖当前版本。尚无当前提交的两厂商完整安装、升级、数据恢复和真机帧耗验收。 |
+| 调试与发布签名 | 默认系统调试证书或本地稳定调试签名；正式发布签名独立配置。私钥与口令不能进仓库。不同签名不可覆盖同包名安装，先核实并导出数据。 |
+| 系统备份 | Manifest 设置 `allowBackup=false` 及备份排除规则；静态配置不能替代目标设备恢复验证。 |
+| 运行与提醒 | 返回键先关浮层、再退路由、最后最小化。安全区、键盘、权限下的后台提醒及实际恢复需真机验证。 |
 
 ## 7. 返回键与浮层
 
@@ -166,22 +168,8 @@ AVD `tieguan`（Pixel 7，1080×2400 / 420dpi），WHPX 硬件加速，48 秒冷
 原生 CDP（Playwright 的 `connectOverCDP` 不支持 WebView 的上下文管理），
 返回键用 `adb shell input keyevent 4`。
 
-结论：五处改动在真机运行时全部生效；同时暴露并修掉了"返回键退出应用"这个只在原生才出现的问题。
+这次是模拟器，不是实体设备。历史验证确认相关改动在模拟 WebView 中生效，并发现了原生返回键行为问题。
 
 ## 9. 结论
 
-Android 链路从「完全断开、无人发现」修复为「**能真正编译出可安装的 APK**」，并有 16 项自动校验。
-
-但**不能称"Android 已完成"**：
-
-- 没有在任何设备上安装运行过
-- 返回键、安全区、备份排除都未处理
-- 按 12 号 AC，G3「两厂商真机冒烟」**仍未完成**
-
-正确表述是：**打包链路打通，真机验证未开始。**
-
-
-
-
-
-
+可构建调试 APK。自动出包、浏览器 E2E、历史模拟器和单台旧构建真机记录各自有证据边界；不能据此判定当前版本的两厂商 G3 门禁已通过或能安全升级任何旧安装。见[当前验收](12-v1-acceptance.md)和[实机步骤](20-android-device-testing.md)。

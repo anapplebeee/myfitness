@@ -1,5 +1,7 @@
 # Android App 打包与发布
 
+> 历史归档：下文的 `npm run www`、`sync` 和 `open:android` 是旧设计中的命令，不适用于当前仓库。当前操作以 [Android 打包链路](../../19-android.md) 为准。
+
 - 日期：2026-10-22
 - 状态：工程已生成，**尚未出包**（本机无 JDK / Android SDK）
 - 相关：`docs/02-architecture.md`（分层）、`docs/03-plugin-architecture.md`（扩展点）

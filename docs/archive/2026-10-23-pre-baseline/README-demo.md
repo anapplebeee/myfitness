@@ -78,15 +78,15 @@ docs/                 调研文档与架构设计文档
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/01-research-opengym.md`](docs/01-research-opengym.md) | openGym 架构与形态调研：事实清单、取舍分析、与铁馆逐项对照、可抄/不可抄/抄不了 |
-| [`docs/02-architecture.md`](docs/02-architecture.md) | 架构设计：分层与依赖方向、数据模型与迁移、仓储契约、HTTP API、同步策略、PWA、安全、路线与验收 |
-| [`docs/03-plugin-architecture.md`](docs/03-plugin-architecture.md) | 插件与扩展点：L1–L4 分层、能力接口契约、作用域设计、钩子、家庭共享/社交接入位、验收断言 |
-| [`docs/04-android-app.md`](docs/04-android-app.md) | Android 打包：Capacitor 选型、三条命令、出包与签名、上架材料清单 |
-| [`docs/05-ui-design.md`](docs/05-ui-design.md) | **UI 设计稿 v2**：旧版诊断、设计语言（铁片）、信息架构 4 tab、页面规格、组件与动效 |
-| [`docs/06-gap-analysis.md`](docs/06-gap-analysis.md) | 产品缺口分析（训练者视角）：按训练流程列出缺口、三个 P0、优化项与明确不做的事 |
-| [`docs/07-nutrition-and-adaptation.md`](docs/07-nutrition-and-adaptation.md) | 中餐营养数据源、食物解析三层链路、热量与训练的动态调整规则、身体状况预登记 |
-| [`docs/08-market-review.md`](docs/08-market-review.md) | **市场调研与规划复核**：商业/开源竞品全景、12 条设计决策的保留改砍、商业化底线清单 |
-| [`docs/09-checkin-model.md`](docs/09-checkin-model.md) | **打卡模型**：天→周口径、四态（完成/顺延/豁免/未完成）、补记 7 天、豁免额度、结算算法 |
+| [`docs/01-research-opengym.md`](../../01-research-opengym.md) | openGym 架构与形态调研：事实清单、取舍分析、与铁馆逐项对照、可抄/不可抄/抄不了 |
+| [`docs/02-architecture.md`](./02-architecture.md) | 架构设计：分层与依赖方向、数据模型与迁移、仓储契约、HTTP API、同步策略、PWA、安全、路线与验收 |
+| [`docs/03-plugin-architecture.md`](./03-plugin-architecture.md) | 插件与扩展点：L1–L4 分层、能力接口契约、作用域设计、钩子、家庭共享/社交接入位、验收断言 |
+| [`docs/04-android-app.md`](./04-android-app.md) | Android 打包：Capacitor 选型、三条命令、出包与签名、上架材料清单 |
+| [`docs/05-ui-design.md`](./05-ui-design.md) | **UI 设计稿 v2**：旧版诊断、设计语言（铁片）、信息架构 4 tab、页面规格、组件与动效 |
+| [`docs/06-gap-analysis.md`](../../06-gap-analysis.md) | 产品缺口分析（训练者视角）：按训练流程列出缺口、三个 P0、优化项与明确不做的事 |
+| [`docs/07-nutrition-and-adaptation.md`](./07-nutrition-and-adaptation.md) | 中餐营养数据源、食物解析三层链路、热量与训练的动态调整规则、身体状况预登记 |
+| [`docs/08-market-review.md`](../../08-market-review.md) | **市场调研与规划复核**：商业/开源竞品全景、12 条设计决策的保留改砍、商业化底线清单 |
+| [`docs/09-checkin-model.md`](./09-checkin-model.md) | **打卡模型**：天→周口径、四态（完成/顺延/豁免/未完成）、补记 7 天、豁免额度、结算算法 |
 
 ## 算法口径
 

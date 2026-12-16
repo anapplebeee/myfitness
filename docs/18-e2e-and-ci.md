@@ -1,6 +1,6 @@
 # 端到端测试与 CI 门禁
 
-日期：2026-10-25；对应审核发现 P0-1（无 CI）与 P0-2（无 E2E）。
+始于 2026-10-25 的 CI/E2E 修复；第 2、3、6、8 节说明当前运行方式，历史用例数量仅保留在第 7 节。
 
 ## 0. 解决的问题
 
@@ -8,8 +8,8 @@
 
 | 问题 | 现状 |
 |---|---|
-| 273 项测试靠人工执行，提交无门禁 | 已建 GitHub Actions，push/PR 自动跑 |
-| 14 个 Vue 组件零测试，界面回归靠一次性脚本 | 已建 13 项 Playwright E2E，覆盖三条关键路径 |
+| 273 项测试靠人工执行，提交无门禁 | 已建 GitHub Actions，按分支与路径规则运行 |
+| 14 个 Vue 组件零测试，界面回归靠一次性脚本 | 最初建立 13 项 Playwright E2E，现已扩展到多类关键路径 |
 
 ## 1. 为什么之前不测界面
 
@@ -25,24 +25,26 @@
 
 | 决策 | 选择 | 理由 |
 |---|---|---|
-| 框架 | Playwright | 自带 trace/screenshot、webServer 编排、并行；本项目已有浏览器使用经验 |
+| 框架 | Playwright | trace/screenshot 与 WebServer 编排；项目默认单 worker，CI 允许一次重试 |
 | 浏览器 | 本地用系统 Edge（`channel: 'msedge'`），CI 用 Chromium | 避免下载数百 MB；`E2E_CHANNEL` 环境变量切换 |
 | 被测产物 | **构建后的 `dist`**，不是 dev server | 测真实产物才能发现构建期问题 |
 | 服务器复用 | **不复用**（`reuseExistingServer: false`） | 见 §5 的踩坑 |
 
-## 3. 覆盖范围
+## 3. 当前覆盖范围
 
-| 文件 | 用例 | 覆盖 |
-|---|---|---|
-| `e2e/training.spec.ts` | 5 | 首屏可用、从今日页开始训练并记录一组、空白训练加计时动作、动作面板搜索、刷新后数据仍在 |
-| `e2e/transfer.spec.ts` | 5 | 导出信封可解析、datasetId 一致、非法文件被拒且不写入、导入前预览不写入、清空需二次确认 |
-| `e2e/sync.spec.ts` | 3 | 测试连接、上传后服务端确有数据且二次同步显示已是最新、错误口令不误报成功 |
+| 入口 | 代表用例 |
+| --- | --- |
+| 训练与计划 | [开训与落盘](../e2e/training.spec.ts)、[训练链路完整性](../e2e/training-integrity.spec.ts)、[负荷建议](../e2e/load-guidance.spec.ts) |
+| 饮食、体重与目标 | [饮食记录](../e2e/food.spec.ts)、[营养估算](../e2e/nutrition-estimate.spec.ts)、[采纳与撤销](../e2e/adopt-tdee.spec.ts) |
+| 教练 | [本机规则与模拟端侧模型](../e2e/coach-harness.spec.ts)、[自定义配置不外发](../e2e/coach-provider.spec.ts)、[旧问答假服务](../e2e/ai-coach.spec.ts) |
+| 数据、同步与离线 | [导入导出](../e2e/transfer.spec.ts)、[自托管 v1 同步](../e2e/sync.spec.ts)、[离线](../e2e/pwa-offline.spec.ts)、[升级](../e2e/pwa-update.spec.ts) |
+| 布局与交互 | [窄屏核对及录组](../e2e/visual-review.spec.ts)、[动画](../e2e/motion.spec.ts)、[多视口审计](22-visual-audit.md) |
 
-同步 E2E **启动真实服务端**（`spawn` 子进程 + 随机端口 + 临时数据目录），不 mock。原因是同步的价值在端到端契约（条件头、幂等、datasetId 绑定），mock 掉服务端就只能验证客户端自说自话。
+自托管 E2E 使用本机真实同步服务、隔离端口和临时数据，覆盖已实现的 v1 行为；不代表 v2 或商业云跨设备已验收。教练测试明确区分规则、模拟端侧会话与本机假 HTTP 服务，不需要真实用户数据、密钥或云账号。
 
 ## 4. 测试辅助的关键约定
 
-`e2e/helpers.ts` 的 `resetApp()` 每个用例都清 IndexedDB + localStorage 再重载。理由：种子数据会写入 `datasetId`，用例之间若共享存储，datasetId 漂移会让同步相关断言失去意义。
+Playwright 为各测试提供隔离上下文；使用 `e2e/helpers.ts` 的 `resetApp()` 可按需清理测试上下文的 IndexedDB 和 localStorage 并重载。只在测试站点使用，勿清理真实用户浏览器记录。
 
 ## 5. 踩过的坑（值得记住）
 
@@ -50,25 +52,33 @@
 |---|---|---|
 | 复用了残留服务器 | 改了源码但测试仍失败/通过，`dist` 构建时间早于源码 | 本地残留进程占 4173 时，`reuseExistingServer: true` 会测到**过期产物**。已改为 `false` |
 | 同名按钮 | 今日页与训练页都有"空白训练" | `getByRole('button', { name })` 会跨页命中，必须限定作用域（`.train .btn--block`） |
-| DataView 不是分段 | `.data__id` 找不到 | 数据管理是独立路由，需先切"数据"分段再点"导出、导入与备份" |
+| DataView 不是分段 | `.data__id` 找不到 | 数据管理是独立路由，需先打开「我的 → 数据」，再点「导出、导入与备份」 |
 | 模板结构被破坏 | 切到训练页后 `main` 为空、`seg count: 3` | 手工改 `<template v-else>` 会破坏条件链，导致整块不渲染且**无报错** |
 
 最后一条最危险：Vue 不会为"条件链断裂"报错，页面只是空白。这是为什么需要 E2E——单元测试和 typecheck 都发现不了。
 
 ## 6. 门禁
 
-`.github/workflows/verify.yml`：
+[verify.yml](../.github/workflows/verify.yml) 对 `main` 推送和符合规则的 PR 运行，也可手动触发。变更全落在 `docs/**`、Markdown 或 `LICENSE` 时，自动触发按路径过滤跳过。CI 不部署应用、不上传发布签名。
 
+1. Node.js 22：安装锁定依赖，运行两项类型检查、前端单测、后端契约及构建。
+2. Playwright Chromium：跑生产产物 E2E 与多视口视觉审计，保存审计截图；失败时另外保留迹证。
+3. Android：Java 21 与预装 SDK 编译并校验调试 APK。出包不等于安装或真机验收。
+
+本地默认使用系统 Edge。Linux 或没有 Edge 时：
+
+```bash
+npm ci --ignore-scripts
+npm run verify
+npx playwright install chromium
+E2E_CHANNEL=chromium npm run test:e2e -- --workers=1 --retries=0
 ```
-unit job:  checkout → setup-node 22 → npm ci --ignore-scripts
-           → typecheck（应用）→ typecheck（E2E）→ test → build
-e2e  job:  依赖 unit → 装 Chromium → playwright test（E2E_CHANNEL=chromium）
-           → 失败时上传 playwright-report / test-results
-```
 
-本地等价命令：`npm run verify`（四项静态与单测）+ `npm run test:e2e`。
+需要系统依赖时，按 [Playwright 浏览器说明](https://playwright.dev/docs/browsers)处理；无权限不要忽略缺项。PowerShell 先执行 `$env:E2E_CHANNEL = 'chromium'`，再执行最后一行的 `npm run test:e2e ...` 部分。CI 的自动重试不等同首次通过；发布验证应保留首轮结果与实际退出码。
 
-## 7. 验证记录
+[verify #63](https://github.com/anapplebeee/myfitness/actions/runs/49746246469) 的实际通过记录对应 `8b0fe4d`，包括三个任务和调试 APK、视觉审计两份产物；不代表每个后续文档提交都重跑了 CI。
+
+## 7. 验证记录（2026-10 历史样本）
 
 | 项 | 结果 |
 |---|---|
@@ -91,12 +101,11 @@ e2e  job:  依赖 unit → 装 Chromium → playwright test（E2E_CHANNEL=chromi
 
 ## 8. 局限
 
-| 项 | 现状 |
-|---|---|
-| 覆盖广度 | 39 项覆盖训练、导入导出、同步、过敏原、引导、空状态、模板编辑、周目标；**饮食记录、教练趋势交互、设置变更、同步冲突仍无 E2E** |
-| 视觉回归 | 无截图对比，样式错乱不会被发现 |
-| 无障碍 | 无 axe 等自动检查 |
-| 真机 | 仅桌面 Chromium/Edge，未在移动端设备或真机跑 |
-| 性能 | 无加载时间/内存断言 |
-| 冲突路径 | 同步只测顺利路径，多设备冲突未在 E2E 覆盖 |
-
+| 项 | 不能据此得出的结论 |
+| --- | --- |
+| 视觉回归 | 自动布局检查与截图不是全像素金图对比，不保证所有状态或组合都美观 |
+| 无障碍 | 局部角色、键盘和字号回归，不等于完整无障碍审计 |
+| 真机 | 浏览器多视口不是实体 Android/iOS；见[设备验收](20-android-device-testing.md) |
+| 并发同步 | 现有 v1 契约和若干冲突路径不证明 v2、防复活或无跨标签页写冲突 |
+| 端侧模型 | 模拟适配器只验证应用流程，不证明真实中文推理、模型质量或识别所有约束 |
+| 性能 | 独立性能记录与布局审计不能替代实体设备帧耗和长时会话验收 |
