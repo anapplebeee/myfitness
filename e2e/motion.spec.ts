@@ -166,3 +166,36 @@ test('入场尚未结束时，动作选择器已覆盖整个视口并能接住�
   await page.touchscreen.tap(5, 5);
   await expect(picker).toHaveCount(0);
 });
+
+test('第二个触点打断横滑会回到原位，下一次手势仍然可用', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await fromBlank(page);
+  await swipePart(page, 'drag', -120);
+  await expect(page.locator('.stage--drag')).toBeAttached();
+  await page.evaluate(() => {
+    const target = document.querySelector('.stage__pane')!;
+    const touches = [0, 1].map(identifier => new Touch({ identifier, target, clientX: 80 + 80 * identifier, clientY: 440 }));
+    target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches, changedTouches: [touches[1]!] }));
+    target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: touches }));
+  });
+  await expect(page.locator('.stage--drag, .stage--anim, .pane-ghost')).toHaveCount(0);
+  await expect(tab(page, '今日')).toHaveAttribute('aria-current', 'page');
+  await swipePart(page, 'drag', -120);
+  await swipePart(page, 'end', -120);
+  await expect(tab(page, '训练')).toHaveAttribute('aria-current', 'page');
+});
+
+test('减少动态效果：点「设目标」立即定位，之前的饮食跳转不能把输入框再拉走', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await fromBlank(page);
+  await page.setViewportSize({ width: 390, height: 540 });
+  await tab(page, '饮食').tap();
+  await tab(page, '去设置目标').tap();
+  await tab(page, '设目标').tap();
+  const target = page.getByLabel('目标体重 kg');
+  await expect(target).toBeFocused();
+  const y = await target.evaluate(el => el.getBoundingClientRect().top);
+  await page.waitForTimeout(550); // 越过旧实现中两次延迟定位
+  expect(await target.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(y, 0);
+  await expect(target).toBeInViewport();
+});

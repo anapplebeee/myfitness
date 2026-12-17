@@ -152,7 +152,7 @@ export const foodSlice = {
   },
 
   setWaterGoal(ml: number | null): void {
-    state.waterGoalMl = ml && ml > 0 ? Math.round(ml) : undefined;
+    state.waterGoalMl = ml && ml > 0 ? Math.round(ml) : null;
     schedulePersist();
   },
 };

@@ -10,7 +10,7 @@
  * 代价是每次写入克隆整份状态（含快照），大快照下有明显开销；
  * 生产应换 PostgreSQL 事务（store/schema.sql），见 docs/29。
  */
-import { createKeyedLock } from './lock.mjs';
+import { wholeStateTransactions } from './transaction.mjs';
 import { createState } from './state.mjs';
 
 /**
@@ -20,32 +20,10 @@ import { createState } from './state.mjs';
  * @property {string} kind
  */
 
-function clone(value) {
-  return structuredClone(value);
-}
-
 /** 内存存储：测试用，进程退出即消失。 */
 export function createMemoryStore() {
-  let state = createState();
-  const lock = createKeyedLock();
-
   return {
     kind: 'memory',
-    async read(fn) {
-      return fn(state);
-    },
-    async transaction(keys, fn) {
-      return lock.run(keys, async () => {
-        const draft = clone(state);
-        const { result, persist = true } = await fn(draft);
-        if (persist) state = draft;
-        return result;
-      });
-    },
-    async close() {},
-    /** 测试辅助：直接读整份状态。 */
-    debugState() {
-      return state;
-    },
+    ...wholeStateTransactions(createState()),
   };
 }

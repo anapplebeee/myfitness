@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import { lookupExercise, MUSCLES, exerciseName } from '../content/exercises';
 import { DEMO_ATTRIBUTION, demoFrames, demoImage } from '../content/demo';
 import { EPLEY_FORMULA_TEXT } from '../domain/personal-record';
 import { volumeEligible } from '../domain/tracking';
-import { useBackLayer } from '../composables/useBackLayer';
+import ExerciseSheet from './ExerciseSheet.vue';
 import { useLoadUnit } from '../composables/useLoadUnit';
 import { formCuesOf, hasStructuredCues } from '../domain/exercise-cues';
 import { movement } from './movement/poses';
@@ -14,7 +14,6 @@ import MotionPlayer from './movement/MotionPlayer.vue';
 
 const props = defineProps<{ exerciseId: string; restText?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
-useBackLayer(() => emit('close'));
 
 const def = computed(() => lookupExercise(props.exerciseId));
 const name = computed(() => exerciseName(props.exerciseId));
@@ -42,38 +41,18 @@ const showsEpley = computed(() => def.value?.mode === 'load_reps' && volumeEligi
 const showMotion = computed(() => !!motion.value && !photo.value);
 watch(() => props.exerciseId, () => { photo.value = false; photoIndex.value = 0; });
 watch(image, () => { failed.value = false; });
-
-// 仅关闭最上层，不丢训练输入和组间计时。键盘焦点不穿透到底下的完成/放弃按钮。
-const panel = ref<HTMLElement>();
-const close = ref<HTMLButtonElement>();
-let origin: HTMLElement | null;
-onMounted(() => {
-  origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  close.value?.focus({ preventScroll: true });
-});
-onBeforeUnmount(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); });
-function retainFocus(event: KeyboardEvent): void {
-  const stops = panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)');
-  if (!stops?.length) return;
-  const first = stops[0]!, last = stops[stops.length - 1]!;
-  if (document.activeElement === (event.shiftKey ? first : last)) {
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  }
-}
 </script>
 
 <template>
-  <div class="sheet demo-layer" role="dialog" aria-modal="true" :aria-label="name"
-    @click.self="emit('close')" @keydown.esc.stop.prevent="emit('close')" @keydown.tab="retainFocus">
-    <div ref="panel" class="sheet__panel demo">
+  <ExerciseSheet class="demo-layer" :label="name" @close="emit('close')">
+    <div class="sheet__panel demo">
       <div class="sheet__head">
         <div class="demo__title">
           <p class="label">{{ [muscle, def?.equipment].filter(Boolean).join(' · ') || '动作要领' }}</p>
           <h2 class="h2">{{ name }}</h2>
         </div>
         <span v-if="restText" class="demo__rest" role="timer">{{ restText }}</span>
-        <button ref="close" class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+        <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M4 4L16 16M4 16L16 4"/>
           </svg>
@@ -117,7 +96,7 @@ function retainFocus(event: KeyboardEvent): void {
       <p v-if="image && !showMotion && !failed" class="tiny demo__credit">{{ DEMO_ATTRIBUTION }}</p>
       <button class="btn btn--primary btn--block" type="button" @click="emit('close')">知道了</button>
     </div>
-  </div>
+  </ExerciseSheet>
 </template>
 
 <style scoped>

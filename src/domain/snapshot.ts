@@ -28,7 +28,7 @@ export interface Snapshot {
     foods: AppState['foods'];
     /** 旧快照可能缺字段。完整快照使用 [] 明确表示已清空。 */
     water?: AppState['water'];
-    waterGoalMl?: number;
+    waterGoalMl?: AppState['waterGoalMl'];
     /** 提醒设置。换机恢复时跟随快照；设备侧会按它重新排程。 */
     reminders?: AppState['reminders'];
     occurrences: AppState['occurrences'];
@@ -88,7 +88,7 @@ export function buildSnapshot(
       weights: byId(state.weights),
       foods: byId(state.foods),
       water: byId(state.water ?? []),
-      ...(state.waterGoalMl ? { waterGoalMl: state.waterGoalMl } : {}),
+      ...(state.waterGoalMl !== undefined ? { waterGoalMl: state.waterGoalMl } : {}),
       ...(state.reminders ? { reminders: state.reminders } : {}),
       occurrences: byId(state.occurrences),
       weekGoals: byId(state.weekGoals),

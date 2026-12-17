@@ -40,6 +40,62 @@ async function bootstrap(email = 'life@example.com') {
 }
 
 describe('清空云端', () => {
+  it('切换代次后，响应丢失的旧请求不能再被误报为本次已完成（CB-A11/A21）', async () => {
+    server = await createTestServer();
+    const email = 'restore-order@example.com';
+    const { auth, datasetId, epoch, etag } = await bootstrap(email);
+    const path = '/api/cloud/v1/dataset';
+    const headers = { Authorization: 'Bearer ' + auth.accessToken };
+    const initialize = () => putDataset(server.url, auth.accessToken, {
+      snapshot: makeSnapshot(datasetId), etag: '*', idempotencyKey: 'key-init-0001', epoch,
+    });
+    const assertCurrent = async (operation, status) => {
+      const first = await operation();
+      assert.equal(first.status, status);
+      const retry = await operation();
+      assert.equal(retry.status, status);
+      assert.equal(retry.headers['idempotent-replay'], 'true');
+      assert.deepEqual(retry.body, first.body);
+      return first.body;
+    };
+    const assertObsolete = async (operation) => {
+      const retry = await operation();
+      assert.equal(retry.status, 409);
+      assert.equal(retry.body.error.code, 'EPOCH_MISMATCH');
+      assert.equal(retry.headers['idempotent-replay'], undefined);
+    };
+    const replace = () => request(server.url, path + '/replace', {
+      headers: { ...headers, 'If-Match': etag, 'Idempotency-Key': 'replace-for-retry' },
+      body: { epoch, snapshot: makeSnapshot('new-local') },
+    });
+    const replaced = await assertCurrent(replace, 200);
+    await assertObsolete(initialize);
+    server.clock.advance(61_000);
+    const recent = await recentAuthToken(server.url, server.mailer, email, 'delete_dataset');
+    const clear = () => request(server.url, path, {
+      method: 'DELETE', headers: {
+        ...headers, 'If-Match': replaced.etag, 'Idempotency-Key': 'clear-for-retry', 'X-Recent-Auth': recent,
+      },
+    });
+    const deleted = await assertCurrent(clear, 202);
+    await assertObsolete(replace);
+    const restore = () => request(server.url, path + '/reinitialize', {
+      headers: { ...headers, 'If-Match': deleted.etag, 'Idempotency-Key': 'restore-for-retry' },
+      body: { snapshot: makeSnapshot('new-local') },
+    });
+    const restored = await assertCurrent(restore, 201);
+    await assertObsolete(clear);
+    const next = await request(server.url, path + '/replace', {
+      headers: { ...headers, 'If-Match': restored.etag, 'Idempotency-Key': 'second-replace' },
+      body: { epoch: restored.epoch, snapshot: makeSnapshot('another-local') },
+    });
+    assert.equal(next.status, 200);
+    await assertObsolete(restore);
+    const current = await getDataset(server.url, auth.accessToken);
+    assert.equal(current.body.epoch, epoch + 4);
+    assert.equal(current.body.datasetId, next.body.datasetId);
+  });
+
   it('缺少近期验证 → 403；成功后旧条件写无法复活数据', async () => {
     server = await createTestServer();
     const { auth, etag } = await bootstrap('wipe@example.com');

@@ -7,6 +7,7 @@ const DB_VERSION = 1;
 const STORE = 'state';
 const KEY = 'app';
 const LS_KEY = KEYS.state;
+const READ_FAILED = '无法读取本地数据的最新版本，原始数据未改动，请重试或恢复备份';
 type StoredState = AppState & { __persistedAt?: number };
 let lastStamp = 0;
 let writeQueue: Promise<void> = Promise.resolve();
@@ -153,10 +154,29 @@ function readLocalStorage(): StoredState | null {
   return raw === null ? null : (JSON.parse(raw) as StoredState);
 }
 
+function persistedStamp(state: StoredState): number {
+  return typeof state.__persistedAt === 'number' && Number.isSafeInteger(state.__persistedAt) ? state.__persistedAt : 0;
+}
+
+function readIdbStamp(): number {
+  const raw = localStorage.getItem(KEYS.stateIdbStamp);
+  if (raw === null) return 0;
+  const stamp = Number(raw);
+  if (!Number.isSafeInteger(stamp) || stamp <= 0) throw new Error(READ_FAILED);
+  return stamp;
+}
+
+function recordIdbOnlyCommit(stamp: number): void {
+  try {
+    if (stamp > readIdbStamp()) localStorage.setItem(KEYS.stateIdbStamp, String(stamp));
+  } catch {
+    // 配额可能连小标记也无法写入。旧镜像不删；IDB 读取异常仍拒绝载入它。
+  }
+}
+
 function newestOf(candidates: StoredState[]): AppState {
-  const stamp = (s: StoredState) => (typeof s?.__persistedAt === 'number' ? s.__persistedAt : 0);
-  const newest = candidates.sort((a, b) => stamp(b) - stamp(a))[0]!;
-  lastStamp = Math.max(lastStamp, stamp(newest));
+  const newest = candidates.sort((a, b) => persistedStamp(b) - persistedStamp(a))[0]!;
+  lastStamp = Math.max(lastStamp, persistedStamp(newest));
   // 设备副本版本不进入业务状态、导出或同步。
   const { __persistedAt: ignored, ...state } = newest;
   void ignored;
@@ -164,18 +184,27 @@ function newestOf(candidates: StoredState[]): AppState {
 }
 
 export async function loadState(): Promise<AppState | null> {
-  const [idbResult, lsResult] = await Promise.allSettled([
-    idbGet(),
+  const idbUnavailable = typeof indexedDB === 'undefined';
+  const [idbResult, lsResult, floorResult] = await Promise.allSettled([
+    idbUnavailable ? Promise.resolve(null) : idbGet(),
     Promise.resolve().then(readLocalStorage),
+    Promise.resolve().then(readIdbStamp),
   ]);
 
-  const fresh: StoredState[] = [];
-  if (idbResult.status === 'fulfilled' && idbResult.value) fresh.push(idbResult.value);
-  if (lsResult.status === 'fulfilled' && lsResult.value) fresh.push(lsResult.value);
+  // 确认 API 不存在是受支持的 LS-only 环境。打开、事务、读请求失败则不是「空」，
+  // 也无法证明镜像足够新，不载入旧日记供编辑，更不能借此触发旧库迁移。
+  const dbReadFailed = idbResult.status === 'rejected';
+  const canMigrateLegacy = !idbUnavailable && shouldMigrateLegacy(
+    idbResult.status === 'fulfilled' && idbResult.value !== null, dbReadFailed,
+  );
+  if (dbReadFailed) throw new Error(READ_FAILED);
 
-  const readFailed = idbResult.status === 'rejected' || lsResult.status === 'rejected';
-  // 只有明确读到空库才能播种，读取错误不等于首次启动。
-  const idbUnavailable = typeof indexedDB === 'undefined' && lsResult.status === 'fulfilled';
+  const fresh: StoredState[] = [];
+  if (idbResult.value) fresh.push(idbResult.value);
+  if (lsResult.status === 'fulfilled' && lsResult.value) fresh.push(lsResult.value);
+  const floor = floorResult.status === 'fulfilled' ? floorResult.value : 0;
+  if (floor > 0 && !fresh.some(s => persistedStamp(s) >= floor)) throw new Error(READ_FAILED);
+  if (floorResult.status === 'rejected' && !idbResult.value) throw new Error(READ_FAILED);
 
   if (fresh.length) {
     /*
@@ -188,19 +217,15 @@ export async function loadState(): Promise<AppState | null> {
      *
      * 所以新 IDB 为空时，把旧 IDB 也作为一个候选，按 __persistedAt 取最新。
      */
-    const newIdbEmpty = !(idbResult.status === 'fulfilled' && idbResult.value);
-    if (newIdbEmpty) {
+    if (canMigrateLegacy && !floor) {
       const legacy = await idbGetLegacy().catch(() => null);
       if (legacy) fresh.push(legacy);
     }
     return newestOf(fresh);
   }
 
-  if (readFailed && !idbUnavailable) {
-    throw new Error('无法读取本地数据，原始数据未改动，请重试或恢复备份');
-  }
-
-  if (!shouldMigrateLegacy(false, readFailed)) return null;
+  if (lsResult.status === 'rejected') throw new Error(READ_FAILED);
+  if (!canMigrateLegacy) return null;
 
   const legacy = await idbGetLegacy();
   if (!legacy) return null;
@@ -233,10 +258,13 @@ export function saveState(state: AppState): Promise<void> {
     const lsTask = serialized.length <= LS_MIRROR_MAX_CHARS
       ? Promise.resolve().then(() => localStorage.setItem(LS_KEY, serialized))
       : Promise.reject(new Error('SKIP_LS_OVER_CAP'));
-    const results = await Promise.allSettled([idbTask, lsTask]);
-    if (results.every((r) => r.status === 'rejected')) {
-      throw new Error('本地保存失败（存储不可用或空间已满），请重试或导出数据');
+    const [idb, mirror] = await Promise.allSettled([idbTask, lsTask]);
+    if (mirror.status === 'fulfilled') return;
+    if (idb.status === 'fulfilled') {
+      recordIdbOnlyCommit(persistedStamp(snapshot));
+      return;
     }
+    throw new Error('本地保存失败（存储不可用或空间已满），请重试或导出数据');
   };
   const result = writeQueue.then(commit);
   writeQueue = result.catch(() => undefined);
@@ -244,7 +272,10 @@ export function saveState(state: AppState): Promise<void> {
 }
 
 export function clearState(): void {
-  try { localStorage.removeItem(LS_KEY); } catch { /* 兼容旧调用方 */ }
+  try {
+    localStorage.removeItem(LS_KEY);
+    localStorage.removeItem(KEYS.stateIdbStamp);
+  } catch { /* 兼容旧调用方 */ }
   void openDb().then((db) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).delete(KEY);

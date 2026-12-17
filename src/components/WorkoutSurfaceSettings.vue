@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { Capacitor } from '@capacitor/core';
+import { ref } from 'vue';
 import { useWorkoutSurface } from '../composables/useWorkoutSurface';
 
-const { capabilities, device, error, storageWarning, setPreference } = useWorkoutSurface();
+const { capabilities, device, error, storageWarning, setPreference, openLiveUpdateSettings } = useWorkoutSurface();
 const android = Capacitor.getPlatform() === 'android';
+const settingsUnavailable = ref(false);
+
+async function manageLiveUpdates() {
+  settingsUnavailable.value = !(await openLiveUpdateSettings());
+}
 </script>
 
 <template>
@@ -20,6 +26,18 @@ const android = Capacitor.getPlatform() === 'android';
         </span>
       </span>
     </label>
+    <div v-if="android && device.status && capabilities?.statusAllowed" class="live-update-info">
+      <p class="tiny">
+        {{ capabilities.liveUpdateAllowed
+          ? '系统允许实时更新。训练中可在状态栏胶囊查看休息倒计时，是否显示取决于手机系统。'
+          : '训练时使用普通通知。部分 Android 16 及以上手机允许实时更新后，可在状态栏显示训练胶囊。' }}
+      </p>
+      <button v-if="capabilities.liveUpdateSupported" type="button" class="btn btn--ghost btn--sm"
+        @click="manageLiveUpdates">实时更新系统设置</button>
+      <p v-if="settingsUnavailable" class="tiny warn" role="status">
+        找不到专用设置页。可在手机的应用通知设置中查找 MyFit 的实时更新选项。
+      </p>
+    </div>
     <label v-if="capabilities?.widgetSupported" class="surface-option">
       <input type="checkbox" :checked="device.widget"
         @change="setPreference('widget', ($event.target as HTMLInputElement).checked)" />
@@ -39,5 +57,7 @@ const android = Capacitor.getPlatform() === 'android';
 .surface-option input { flex: none; margin: 3px 0 0; accent-color: var(--success-ink); }
 .surface-option > span { display: grid; gap: 4px; }
 .surface-option .tiny { line-height: 1.55; }
+.live-update-info { display: grid; justify-items: start; gap: 6px; }
+.live-update-info p { margin: 0; line-height: 1.55; }
 .warn { color: var(--clay); }
 </style>

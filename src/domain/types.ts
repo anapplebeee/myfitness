@@ -26,6 +26,8 @@ export interface Exercise {
   /** 呼吸提示。 */
   breathing?: string;
   alternatives?: Id[];
+  /** 仅供解释历史训练的匿名定义，不再进入可选动作库。 */
+  historyOnly?: true;
 }
 
 export type MuscleGroup =
@@ -253,8 +255,8 @@ export interface AppState {
    * 所以这里保持可选，避免破坏已有的导入文件与测试夹具。
    */
   water?: WaterEntry[];
-  /** 每日饮水目标（ml）。可改；未设置时界面用参考值并明确标注。 */
-  waterGoalMl?: number;
+  /** 饮水目标（ml）；null 表示主动清除，缺省只用于兼容旧档。 */
+  waterGoalMl?: number | null;
   /** 本地提醒设置（训练 / 喝水）。旧数据没有，读取时回落到默认值。 */
   reminders?: ReminderSettings;
   /**

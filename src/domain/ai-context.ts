@@ -20,6 +20,7 @@ import { EXERCISE_BY_ID, TEMPLATE_BY_ID } from '../content/exercises';
 import { mondayOf } from './plan';
 import { computeWeek } from './week';
 import { isLegacyReference } from './legacy-reference';
+import { splitFoodDay } from './food-evidence';
 
 function safeExerciseLabel(id: string): string {
   return EXERCISE_BY_ID.get(id)?.name ?? '自定义或未知动作（不外发名称）';
@@ -97,8 +98,9 @@ export function buildAiContext(state: AppState, today: string): AiContext {
   if (!weights.length) missing.push('没有体重记录，无法评估体重趋势');
 
   const selectedFoods = state.demoMode ? [] : state.foods.filter((f) => f.date === today);
-  const todayFoods = selectedFoods.filter((f) => f.source !== 'plan');
-  if (selectedFoods.length > todayFoods.length) missing.push('已排除「按计划完成」的餐次估算。');
+  const { recorded: todayFoods, plans, uncertain } = splitFoodDay(selectedFoods);
+  if (plans) missing.push('已排除「按计划完成」的餐次估算。');
+  if (uncertain) missing.push('已排除来源或数值待核对的饮食条目。');
   const nutrition: ContextField<{ kcal: number; proteinG: number; entries: number }> = todayFoods.length
     ? {
         known: true,

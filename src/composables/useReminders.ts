@@ -9,7 +9,7 @@
  *   这里改为前台按分钟轮询 + Notification API，页面开着才生效。
  */
 
-import { computed, ref, watch } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import type { LocalNotificationSchema } from '@capacitor/local-notifications';
 import { store } from '../store/appStore';
 import { dueReminders, normalizeReminders, waterTimes } from '../domain/reminders';
@@ -21,6 +21,8 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 let started = false;
 let pollTimer: number | null = null;
+let permissionProbe = 0;
+let requesting = false;
 
 /** 已触发记录：key = 日期-类型-时刻，避免同一分钟重复弹。 */
 const FIRED_KEY = 'lianji.reminder.fired';
@@ -52,21 +54,27 @@ function webPermission(): NotificationPermission {
   return Notification.permission === 'default' ? 'prompt' : Notification.permission;
 }
 
-async function refreshPermission(): Promise<void> {
+async function refreshPermission(): Promise<boolean> {
+  if (requesting) return false;
+  const probe = ++permissionProbe;
   if (!isNative()) {
     permission.value = webPermission();
-    return;
+    return true;
   }
   try {
     const { LocalNotifications } = await loadPlugin();
     const res = await LocalNotifications.checkPermissions();
-    permission.value = (res.display as NotificationPermission) ?? 'prompt';
+    if (probe === permissionProbe) permission.value = (res.display as NotificationPermission) ?? 'prompt';
   } catch {
-    permission.value = webPermission();
+    if (probe === permissionProbe) permission.value = 'unsupported';
   }
+  return probe === permissionProbe;
 }
 
 async function requestPermission(): Promise<void> {
+  if (requesting) return;
+  const probe = ++permissionProbe;
+  requesting = true;
   busy.value = true;
   error.value = null;
   try {
@@ -76,16 +84,19 @@ async function requestPermission(): Promise<void> {
         return;
       }
       await Notification.requestPermission();
-      permission.value = webPermission();
+      if (probe === permissionProbe) permission.value = webPermission();
       return;
     }
     const { LocalNotifications } = await loadPlugin();
     const res = await LocalNotifications.requestPermissions();
-    permission.value = (res.display as NotificationPermission) ?? 'prompt';
+    if (probe === permissionProbe) permission.value = (res.display as NotificationPermission) ?? 'prompt';
   } catch {
-    permission.value = webPermission();
+    if (probe === permissionProbe) permission.value = isNative() ? 'unsupported' : webPermission();
   } finally {
-    busy.value = false;
+    if (probe === permissionProbe) {
+      busy.value = false;
+      requesting = false;
+    }
   }
 }
 
@@ -93,7 +104,8 @@ async function requestPermission(): Promise<void> {
 
 function firedMap(): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(FIRED_KEY) ?? '{}') as Record<string, number>;
+    const map = JSON.parse(localStorage.getItem(FIRED_KEY) ?? '{}');
+    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
   } catch {
     return {};
   }
@@ -138,9 +150,11 @@ function startWebLoop(): void {
   if (pollTimer !== null) return;
   pollWeb();
   pollTimer = window.setInterval(pollWeb, 20_000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) pollWeb();
-  });
+  document.addEventListener('visibilitychange', pollOnReturn);
+}
+
+function pollOnReturn(): void {
+  if (!document.hidden) pollWeb();
 }
 
 /* ---------- 原生：系统级排程 ---------- */
@@ -150,16 +164,28 @@ function startWebLoop(): void {
 const DAILY_START = 1000;
 const DAILY_END = DAILY_START + 48;
 let lastSettings: string | null = null;
+let queuedSettings: string | null = null;
 let scheduled = Promise.resolve();
+let revision = 0;
+
+function settingsKey(): string {
+  return JSON.stringify(normalizeReminders(store.state.reminders));
+}
 
 function applySchedule(): Promise<void> {
-  // 连续修改时串行读取最新值，不能让旧操作在新设置之后完成。
-  scheduled = scheduled.then(scheduleLatest, scheduleLatest);
+  // 跳过排队中的旧请求；已进入桥接的请求串行收尾，再应用最新设置。
+  const version = ++revision;
+  queuedSettings = settingsKey();
+  const run = async () => {
+    try { await scheduleLatest(version); }
+    finally { if (version === revision) queuedSettings = null; }
+  };
+  scheduled = scheduled.then(run, run);
   return scheduled;
 }
 
-async function scheduleLatest(): Promise<void> {
-  if (!store.ready.value) return;
+async function scheduleLatest(version: number): Promise<void> {
+  if (!store.ready.value || version !== revision) return;
   const settings = normalizeReminders(store.state.reminders);
   busy.value = true;
   error.value = null;
@@ -172,15 +198,19 @@ async function scheduleLatest(): Promise<void> {
     }
     if (!isNative()) {
       startWebLoop();
+      lastSettings = JSON.stringify(settings);
       return;
     }
 
+    lastSettings = null;
     const { LocalNotifications } = await loadPlugin();
     const pending = await LocalNotifications.getPending();
+    if (version !== revision || permission.value !== 'granted') return;
     const daily = pending.notifications
       .filter(({ id }) => id >= DAILY_START && id <= DAILY_END)
       .map(({ id }) => ({ id }));
     if (daily.length) await LocalNotifications.cancel({ notifications: daily });
+    if (version !== revision || permission.value !== 'granted') return;
 
     const notifications: LocalNotificationSchema[] = [];
     let id = DAILY_START;
@@ -211,35 +241,65 @@ async function scheduleLatest(): Promise<void> {
     if (notifications.length) {
       await LocalNotifications.schedule({ notifications });
     }
-    lastSettings = JSON.stringify(settings);
+    if (version === revision) lastSettings = JSON.stringify(settings);
   } catch {
+    if (version !== revision) return;
     error.value = isNative()
       ? '系统通知不可用，请在系统设置里允许通知后重试。'
       : '网页版需要允许通知，且页面保持打开才能提醒。';
   } finally {
-    busy.value = false;
+    if (version === revision && !requesting) busy.value = false;
   }
+}
+
+/** 从系统设置回来时只查权限，不主动申请；权限恢复或前次未完成才重排。 */
+async function resumeReminders(): Promise<void> {
+  if (!started || !store.ready.value || requesting) return;
+  const wasAllowed = permission.value === 'granted';
+  if (!await refreshPermission()) return;
+  if (!started || !store.ready.value || requesting || permission.value !== 'granted') return;
+  if (!wasAllowed || (queuedSettings ?? lastSettings) !== settingsKey()) await applySchedule();
 }
 
 /** App 启动时调用一次：读权限，已授权就按设置排好。 */
 async function setupReminders(): Promise<void> {
   if (started) return;
   started = true;
+  let disposed = false;
+  let finishWaiting: (() => void) | undefined;
+  if (getCurrentScope()) onScopeDispose(() => {
+    disposed = true;
+    started = false;
+    finishWaiting?.();
+    ++revision;
+    ++permissionProbe;
+    busy.value = false;
+    requesting = false;
+    permission.value = 'prompt';
+    lastSettings = null;
+    queuedSettings = null;
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+      document.removeEventListener('visibilitychange', pollOnReturn);
+    }
+  });
   // 导入/恢复无需重新打开应用；仅在设置已落盘、且本机已授权时重排。
   watch(store.savedAt, () => {
-    if (!store.ready.value || permission.value !== 'granted' || lastSettings === null) return;
-    if (JSON.stringify(normalizeReminders(store.state.reminders)) !== lastSettings) void applySchedule();
+    if (!store.ready.value || permission.value !== 'granted') return;
+    if (settingsKey() !== (queuedSettings ?? lastSettings)) void applySchedule();
   });
   // App 先启动提醒，再异步读取本地库。读取失败时继续等重试，不拿默认值覆盖系统排程。
   if (!store.ready.value) {
     await new Promise<void>((resolve) => {
+      finishWaiting = resolve;
       const stop = watch(store.ready, (ready) => {
         if (ready) { stop(); resolve(); }
       });
     });
+    finishWaiting = undefined;
   }
-  await refreshPermission();
-  if (permission.value === 'granted') await applySchedule();
+  if (!disposed) await resumeReminders();
 }
 
 const ANDROID_PACKAGE = 'app.lianji.fit';
@@ -282,5 +342,6 @@ export function useReminders() {
     requestPermission,
     applySchedule,
     setupReminders,
+    resumeReminders,
   };
 }

@@ -77,7 +77,9 @@ export function useTabSwipe(options: TabSwipeOptions): void {
   }
 
   function onStart(event: TouchEvent): void {
-    reset();
+    // 第二根手指会再次触发 touchstart。必须同时取消外层跟手动画，
+    // 否则 phase 停在 dragging，之后所有横滑都会被 enabled 拒绝。
+    if (tracking) cancelDrag();
     if (!options.enabled() || event.touches.length !== 1) return;
     const touch = event.touches[0]!;
     // 边缘让给返回手势
@@ -111,7 +113,8 @@ export function useTabSwipe(options: TabSwipeOptions): void {
   }
 
   function onMove(event: TouchEvent): void {
-    if (!tracking || event.touches.length !== 1) return;
+    if (!tracking) return;
+    if (event.touches.length !== 1) return cancelDrag();
     const touch = event.touches[0]!;
     dx = touch.clientX - startX;
     dy = touch.clientY - startY;
@@ -148,8 +151,9 @@ export function useTabSwipe(options: TabSwipeOptions): void {
     }
   }
 
-  function onEnd(): void {
+  function onEnd(event: TouchEvent): void {
     if (!tracking) return;
+    if (event.touches.length) return cancelDrag();
     const locked = dirLocked;
     const lastDx = dx;
     const lastDy = dy;

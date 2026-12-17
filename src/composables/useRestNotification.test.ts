@@ -108,6 +108,24 @@ describe('原生休息提醒隔离与竞态', () => {
     expect(plugin.removeDeliveredNotificationsById).toHaveBeenCalledExactlyOnceWith({ ids: [9101] });
   });
 
+  it('本地偏好写入失败，依然在当前会话尊重关闭选择且不会悄悄重启排程', async () => {
+    const m = await import('./useRestNotification');
+    vi.stubGlobal('localStorage', {
+      ...storage, setItem: () => { throw new Error('storage unavailable'); },
+    });
+    m.setRestNotifyEnabled(false);
+    await m.armRestNotification(Date.now() + 30_000);
+    expect(m.restNotifyEnabled()).toBe(false);
+    expect(plugin.schedule).not.toHaveBeenCalled();
+    expect(m.restPreferenceError.value).toContain('未保存');
+    m.setRestNotifyEnabled(true);
+    expect(m.restNotifyEnabled()).toBe(false);
+    vi.stubGlobal('localStorage', storage);
+    m.setRestNotifyEnabled(true);
+    expect(m.restPreferenceError.value).toBeNull();
+    expect(m.restNotifyEnabled()).toBe(true);
+  });
+
   it('加减时间与跳过发生在系统慢响应期间，最终取消而非重建旧闹钟', async () => {
     const m = await import('./useRestNotification');
     const sequence: string[] = [];

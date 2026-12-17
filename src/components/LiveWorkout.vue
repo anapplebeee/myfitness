@@ -22,6 +22,7 @@ import { armRestNotification, disarmRestNotification, ensureRestNotifyPermission
 import { useLoadUnit } from '../composables/useLoadUnit';
 import { useToast } from '../composables/useToast';
 import ExerciseDemo from './ExerciseDemo.vue';
+import ExerciseSheet from './ExerciseSheet.vue';
 import { movement } from './movement/poses';
 import MotionPlayer from './movement/MotionPlayer.vue';
 import { setSummary, validateSetForExercise } from '../domain/tracking';
@@ -136,7 +137,6 @@ const saving = ref(false);
 useSheetBack(finishing, () => { finishing.value = false; });
 useSheetBack(confirmDiscard, () => { confirmDiscard.value = false; });
 useSheetBack(moreOpen, () => { moreOpen.value = false; });
-useSheetBack(showPicker, () => { showPicker.value = false; });
 /*
  * 训练计时：每秒刷新已用时长。
  *
@@ -594,17 +594,8 @@ function finish(): void {
     return;
   }
   finishNote.value = s.note ?? '';
-  // 优先匹配同日的计划项目；无计划训练允许手动匹配本周未满足项目（09:48）
-  const weekStart = mondayOf(s.businessDate);
-  const weekState = computeWeek({
-    weekStart,
-    goal: store.goalForWeek(weekStart),
-    occurrences: [...store.state.occurrences],
-    sessions: [...store.state.sessions],
-    now: new Date(),
-  });
-  // 排除已被其他场次满足的项目，避免一场顶掉已有记录
-  const open = store.openOccurrences(weekStart, weekState.satisfiedOccurrenceIds);
+  // 匹配默认项与面板列表共用同一份周目标计算，不再重复遍历全部会话。
+  const open = creditOptions.value;
   /*
    * 默认匹配项：
    * 1. 开始训练时就绑定的那一项（从"今日计划"进来的情况）
@@ -1071,7 +1062,7 @@ function pickExercise(exerciseId: string): void {
 
     <!-- exercise picker -->
     <Transition name="sheet">
-      <div v-if="showPicker" class="sheet" role="dialog" aria-modal="true" :aria-label="pickerMode === 'swap' ? '换等价动作' : '选择动作'" @click.self="showPicker = false">
+      <ExerciseSheet v-if="showPicker" :label="pickerMode === 'swap' ? '换等价动作' : '选择动作'" @close="showPicker = false">
         <div class="sheet__panel">
           <div class="sheet__head">
             <div>
@@ -1118,7 +1109,7 @@ function pickExercise(exerciseId: string): void {
             </button>
           </div>
         </div>
-      </div>
+      </ExerciseSheet>
     </Transition>
 
     <Transition name="sheet">

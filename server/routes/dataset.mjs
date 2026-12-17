@@ -2,7 +2,7 @@
  * 云数据集路由：条件写、幂等、版本、替换、重新启用、清空。
  *
  * 写入顺序严格按 §4.2，不能调整：
- *   认证 → 限大小 → 算请求哈希 → 事务内查幂等 → 查代次 → 查条件 → 校验快照 → 提交
+ *   认证 → 限大小 → 算请求哈希 → 事务内核对代次及幂等 → 查条件 → 校验快照 → 提交
  *
  * 为什么幂等必须排在条件之前：
  * 一次成功的 PUT 会把 revision 推进 1，客户端收到响应前断网重试时，
@@ -22,6 +22,7 @@ import {
   lookupReceipt,
   pruneVersions,
   purgeExpired,
+  recoverableVersions,
   requireIdempotencyKey,
   requestFingerprint,
   saveReceipt,
@@ -90,12 +91,18 @@ function publicDataset(dataset, { includeSnapshot = true } = {}) {
   };
 }
 
-function replayResponse(receipt) {
-  return {
-    status: receipt.status,
-    body: receipt.body,
-    headers: { ...receipt.headers, 'Idempotent-Replay': 'true' },
-  };
+/** 以操作完成后的代次为准：可找回同代丢失的回执，但切换后的旧回执不能再报成功。 */
+function beginDatasetWrite(state, now, request) {
+  purgeExpired(state, now);
+  const dataset = ensureDataset(state, request.accountId);
+  const receipt = lookupReceipt(state, request);
+  if (!receipt) return { dataset };
+  const { body, status, headers } = receipt;
+  if (body?.epoch !== dataset.epoch || body.status !== dataset.status
+    || (dataset.status === 'deleted' ? body.deletionId !== dataset.deletionId : body.datasetId !== dataset.datasetId)) {
+    throw fail.conflict('EPOCH_MISMATCH', '云端数据集已更换，请重新读取后再选择');
+  }
+  return { replay: { status, body, headers: { ...headers, 'Idempotent-Replay': 'true' } } };
 }
 
 /**
@@ -151,18 +158,14 @@ export function registerDatasetRoutes(router) {
     return ctx.store.transaction(
       [`account:${identity.accountId}`, `dataset:${identity.accountId}`],
       (state) => {
-        purgeExpired(state, ctx.now);
-
-        const replay = lookupReceipt(state, {
+        const { dataset, replay } = beginDatasetWrite(state, ctx.now, {
           accountId: identity.accountId,
           method: 'PUT',
           path: DATASET_PATH,
           key,
           requestHash,
         });
-        if (replay) return { result: replayResponse(replay) };
-
-        const dataset = ensureDataset(state, identity.accountId);
+        if (replay) return { result: replay };
 
         if (epochInput !== null && epochInput !== dataset.epoch) {
           throw fail.conflict('EPOCH_MISMATCH', `数据集代次已变化，当前代次为 ${dataset.epoch}`);
@@ -257,9 +260,11 @@ export function registerDatasetRoutes(router) {
 
   router.get('/api/cloud/v1/dataset/versions/{versionId}', async (ctx) => {
     const identity = await ctx.authenticate();
-    const version = await ctx.store.read((state) => state.versions[ctx.params.versionId] ?? null);
-    // 他人版本一律 404：不透露"这个版本存在但不属于你"
-    if (!version || version.accountId !== identity.accountId) throw fail.notFound();
+    const version = await ctx.store.read((state) =>
+      recoverableVersions(state, identity.accountId, ctx.now, ctx.config)
+        .find((v) => v.versionId === ctx.params.versionId),
+    );
+    if (!version) throw fail.notFound();
     return { status: 200, body: { ...version } };
   });
 
@@ -284,17 +289,14 @@ export function registerDatasetRoutes(router) {
     return ctx.store.transaction(
       [`account:${identity.accountId}`, `dataset:${identity.accountId}`],
       (state) => {
-        purgeExpired(state, ctx.now);
-        const replay = lookupReceipt(state, {
+        const { dataset, replay } = beginDatasetWrite(state, ctx.now, {
           accountId: identity.accountId,
           method: 'POST',
           path: REPLACE_PATH,
           key,
           requestHash,
         });
-        if (replay) return { result: replayResponse(replay) };
-
-        const dataset = ensureDataset(state, identity.accountId);
+        if (replay) return { result: replay };
         if (dataset.status !== 'active') {
           throw fail.precondition('DATASET_NOT_ACTIVE', '只有在云端已有数据时才需要替换');
         }
@@ -386,17 +388,14 @@ export function registerDatasetRoutes(router) {
     return ctx.store.transaction(
       [`account:${identity.accountId}`, `dataset:${identity.accountId}`],
       (state) => {
-        purgeExpired(state, ctx.now);
-        const replay = lookupReceipt(state, {
+        const { dataset, replay } = beginDatasetWrite(state, ctx.now, {
           accountId: identity.accountId,
           method: 'POST',
           path: REINIT_PATH,
           key,
           requestHash,
         });
-        if (replay) return { result: replayResponse(replay) };
-
-        const dataset = ensureDataset(state, identity.accountId);
+        if (replay) return { result: replay };
         if (dataset.status !== 'deleted') {
           throw fail.conflict('DATASET_NOT_DELETED', '只有已清空的云端数据才能重新启用');
         }
@@ -484,17 +483,14 @@ export function registerDatasetRoutes(router) {
     return ctx.store.transaction(
       [`account:${identity.accountId}`, `dataset:${identity.accountId}`],
       (state) => {
-        purgeExpired(state, ctx.now);
-        const replay = lookupReceipt(state, {
+        const { dataset, replay } = beginDatasetWrite(state, ctx.now, {
           accountId: identity.accountId,
           method: 'DELETE',
           path: DATASET_PATH,
           key,
           requestHash,
         });
-        if (replay) return { result: replayResponse(replay) };
-
-        const dataset = ensureDataset(state, identity.accountId);
+        if (replay) return { result: replay };
         if (dataset.status === 'deleted') {
           throw fail.conflict('DATASET_DELETED', '云端数据已经清空');
         }

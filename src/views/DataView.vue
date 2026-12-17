@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
 import { store } from '../store/appStore';
-import { exportFileName, MAX_IMPORT_BYTES, type ImportMode, type ImportPreview } from '../domain/transfer';
+import { downloadBackup } from '../lib/downloadBackup';
+import { MAX_IMPORT_BYTES, type ImportMode, type ImportPreview } from '../domain/transfer';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
 import SyncPanel from './SyncPanel.vue';
@@ -36,17 +37,8 @@ const warnings = computed(() => issues.value.filter((i) => !i.fatal));
 const backup = computed(() => store.latestBackup());
 
 function download(): void {
-  const json = store.buildExportJson();
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = exportFileName(store.datasetId());
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  push('已生成导出文件', 'success');
+  if (downloadBackup()) push('已生成导出文件', 'success');
+  else push('无法生成备份，请稍后重试', 'error');
 }
 
 function copyExport(): void {

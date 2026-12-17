@@ -55,7 +55,7 @@ npm run test:server
 | `GET /devices` · `DELETE /devices/{sessionId}` | 设备列表与撤销；他人设备一律 404。 |
 | `GET /dataset` | `never_initialized` / `active` / `deleted`；`active` 带快照与强 ETag。 |
 | `PUT /dataset` | 初始化 `If-None-Match: *`；更新 `If-Match: <etag>`。必须带 `Idempotency-Key`。 |
-| `GET /dataset/versions` · `GET /dataset/versions/{versionId}` | 30 天内最多 10 个可恢复版本；他人版本 404。 |
+| `GET /dataset/versions` · `GET /dataset/versions/{versionId}` | 最近 30 天内最多 10 份不同于当前快照的历史内容，满 30 天不可用。目录和详情使用同一规则。 |
 | `POST /dataset/replace` | 用本机替换云端：换 `datasetId`、推进 `epoch`，旧数据进历史。 |
 | `POST /dataset/reinitialize` | 仅 `deleted` 可用，`If-Match` 用删除代次令牌。 |
 | `DELETE /dataset` | 清空云端：需 `X-Recent-Auth`（`delete_dataset`）+ `If-Match` + 幂等键。 |
@@ -83,9 +83,9 @@ npm run test:server
 
 ## 存储
 
-- `store/memory.mjs`：测试用。
+- `store/memory.mjs`：测试用。内存和文件两种实现都由 `store/transaction.mjs` 串行提交整份状态。
 - `store/file.mjs`：单机部署用。整份状态原子提交（临时文件 → fsync → rename → fsync 目录），
-  临时文件提交后才发布新状态；文件损坏或台账断链时**故障关闭**，不以空库启动。部分文件系统不支持目录 fsync，不能把原子 rename 当成掉电或灾备保证。
+  临时文件提交后才发布新状态；解析失败、版本不兼容、核心集合缺失、台账断链或末序号不符均**拒绝启动**，不以空库启动。部分文件系统不支持目录 fsync，不能把原子 rename 当成掉电或灾备保证。
 - `store/schema.sql`：PostgreSQL 生产结构（**尚未执行**）。换 PG 时只需替换 store 端口实现，
   路由层不动；但必须补 `pg_advisory_xact_lock` 串行化与跨故障域台账复制。
 

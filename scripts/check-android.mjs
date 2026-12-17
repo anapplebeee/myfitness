@@ -125,6 +125,11 @@ check('桌面训练组件已注册且不向其他应用导出',
   widgetReceiver.includes('android:exported="false"') &&
   widgetReceiver.includes('android.appwidget.action.APPWIDGET_UPDATE') &&
   widgetReceiver.includes('@xml/workout_widget_info'));
+const dismissedReceiver = manifest.match(/<receiver\b[^>]*android:name="\.WorkoutNotificationDismissedReceiver"[^>]*\/>/)?.[0] ?? '';
+check('实时更新声明普通提升权限，不申请悬浮窗',
+  manifest.includes('android.permission.POST_PROMOTED_NOTIFICATIONS') &&
+  !manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'));
+check('实时更新关闭回调未导出', dismissedReceiver.includes('android:exported="false"'));
 for (const path of ['java/app/lianji/fit/WorkoutSurfacePlugin.java', 'java/app/lianji/fit/WorkoutWidget.java',
   'res/xml/workout_widget_info.xml', 'res/layout/workout_widget.xml']) {
   check('系统训练进度文件存在', await exists(join(main, path)), path);

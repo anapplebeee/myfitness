@@ -212,7 +212,7 @@ export function lookupExercise(id: string, custom: readonly Exercise[] = customE
 
 /** 自定义动作排在前面，与内置 ID 冲突的条目不会进入列表。 */
 export function mergeExercises(custom: readonly Exercise[] = customExercises): Exercise[] {
-  const extras = custom.filter((e) => !EXERCISE_BY_ID.has(e.id));
+  const extras = custom.filter((e) => !e.historyOnly && !EXERCISE_BY_ID.has(e.id));
   return [...extras, ...EXERCISES];
 }
 

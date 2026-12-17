@@ -7,7 +7,7 @@
  * 拒绝顺序很重要：版本 → 体积 → 结构 → 哈希。
  * 先看版本可以把"未来客户端"与"坏数据"分开，客户端据此保留本地数据不降级。
  */
-import { canonicalBytes, canonicalJson, sha256Hex, snapshotHash } from './canonical.mjs';
+import { canonicalJson, sha256Hex } from './canonical.mjs';
 import { fail } from './errors.mjs';
 
 /** 结构与规则版本白名单；新增版本必须先加测试向量再放开。 */
@@ -38,9 +38,13 @@ const ARRAY_FIELDS = [
   'sessions',
   'weights',
   'foods',
+  'water',
   'occurrences',
   'weekGoals',
   'customTemplates',
+  'customExercises',
+  'customFoods',
+  'goals',
 ];
 
 function isPlainObject(value) {
@@ -55,6 +59,7 @@ function isPlainObject(value) {
  * @param {number} options.maxBytes 未压缩上限（字节，按规范化 UTF-8 计）
  * @param {string} [options.assignDatasetId] 服务端指派的数据集 id（初始化/replace/reinitialize）
  * @param {string} [options.expectDatasetId] 必须匹配的数据集 id
+ * @param {{hash: string, bytes: number}} [options.precomputed] 对原始请求快照的预计算
  * @param {Set<number>} [options.schemaVersions]
  * @param {Set<number>} [options.ruleVersions]
  * @returns {{ snapshot: Record<string, any>, hash: string, bytes: number, clientHashMismatch: boolean }}
@@ -120,12 +125,10 @@ export function validateSnapshot(options) {
     throw fail.invalid('DATASET_ID_MISMATCH', '快照的 datasetId 与服务端不一致');
   }
 
-  const bytes = options.precomputed?.bytes ?? canonicalBytes(snapshot);
-  if (bytes > maxBytes) {
-    throw fail.tooLarge(`快照 ${bytes} 字节，超过上限 ${maxBytes} 字节`);
-  }
-
-  const hash = assignDatasetId ? snapshotHash(snapshot) : (options.precomputed?.hash ?? snapshotHash(snapshot));
+  // 原始请求的哈希用于幂等；容量、审计和回执必须基于最终入库的同一份字节。
+  const { bytes, hash } = options.precomputed && snapshot.datasetId === raw.datasetId
+    ? options.precomputed
+    : measureSnapshot(snapshot, maxBytes);
 
   /*
    * 客户端哈希只作交叉校验：它可能算在"指派 datasetId 之前"，

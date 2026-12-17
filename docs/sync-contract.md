@@ -12,6 +12,7 @@
 ## 当前 v1 实现边界
 
 - 单人自托管 v1 使用 [`scripts/sync-server.mjs`](../scripts/sync-server.mjs) 的文件存储；默认监听本机。离线或未配置时核心记录照常可用。它与 [`/api/cloud/v1` 商业云内测](29-cloud-backend-implementation.md)是两套协议。不要对公网暴露无口令或无 HTTPS 的试用服务。
+- v1 **只支持一个进程写同一目录**。条件写和清空串行，`dataset.json` 同时存当前快照、修订号与幂等回执，文件替换成功后才更新内存。解析或摘要错误、只剩 `backup.json` 时拒绝启动，请先另存目录再核对；不能把备份当成最新版本。旧版单独保留上一份内容的行为未变，包含清空前的内容，**清空不等于彻底删除备份**。这两份文件不是跨文件原子事务，也不提供 v2 的防复活或灾备保证。
 - [完整 JSON 备份](../src/domain/transfer.ts)的导出信封是 `myfit-export` v1，用 FNV-1a 作文件完整性检查；同步的 schema v1 [快照](../src/domain/snapshot.ts)用于比对与条件写，使用 SHA-256 并保留训练墓碑。旧备份兼容读取不表示输出仍使用旧品牌名。校验和不是加密，也不提供作者身份认证。
 - 当前完整备份和同步快照对 `water`、`customFoods`、`customExercises` 写明空列表 `[]`，对未采纳的自适应 TDEE 写明 `tdeeAdoption: null`。完整替换或恢复快照按明确空值清除对应本机字段；该字段在旧数据中缺失时保留本机值。合并导入不把空列表或未采纳当成删除本机记录的命令。
 - 老快照的摘要只在比较兼容时识别，线上原始摘要、回执和幂等键不被重写。手工替换导入先预览、再由用户确认并保存；普通合并与整库替换的含义不同。相关回归见 [transfer-presence.test.ts](../src/store/transfer-presence.test.ts)。

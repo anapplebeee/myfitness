@@ -16,6 +16,8 @@ const LEGACY_PREFIX = 'tieguan';
 export const KEYS = {
   /** AppState 的 localStorage 回退副本 */
   state: `${STORAGE_PREFIX}.v2.state`,
+  /** 独立于较大镜像：最近一次仅 IndexedDB 成功提交的本机版本下界。 */
+  stateIdbStamp: `${STORAGE_PREFIX}.v2.state.idb-stamp`,
   /** IndexedDB 库名 */
   db: STORAGE_PREFIX,
   aiSettings: `${STORAGE_PREFIX}.ai.settings`,

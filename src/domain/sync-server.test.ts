@@ -5,7 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -147,6 +147,43 @@ describe('AC-S03 · 条件写：一方成功一方 412', () => {
     });
   }
 
+  it('两个设备同时提交同一修订号，只发布一次，重启后与获胜回执一致', async () => {
+    await putFirst();
+    const writes = await Promise.all(['first', 'second'].map((label) =>
+      call('PUT', '/api/dataset', {
+        body: snapshot({ label }),
+        headers: { ...AUTH, 'if-match': '"1"', 'idempotency-key': randomUUID() },
+      }),
+    ));
+    expect(writes.map((w) => w.status).sort()).toEqual([200, 412]);
+    const winner = writes.find((w) => w.status === 200)!;
+    const reopened = createSyncServer({ dataDir });
+    await reopened.load();
+    expect(reopened.state.revision).toBe(2);
+    expect(reopened.state.snapshotHash).toBe(winner.json.snapshotHash);
+    expect(reopened.state).toEqual(srv.state);
+    const backup = JSON.parse(await readFile(join(dataDir, 'backup.json'), 'utf8'));
+    expect(backup.revision).toBe(1);
+    expect(backup.snapshot).toEqual(snapshot());
+  });
+
+  it('只接受单一的有效初始化条件或当前版本，不把其他条件视作无条件写', async () => {
+    await putFirst();
+    const conditions: Record<string, string>[] = [
+      { 'if-none-match': '"1"' },
+      { 'if-none-match': '*', 'if-match': '"1"' },
+      { 'if-match': 'W/"1"' },
+    ];
+    for (const extra of conditions) {
+      const result = await call('PUT', '/api/dataset', {
+        body: snapshot({ label: 'conditional' }),
+        headers: { ...AUTH, 'idempotency-key': randomUUID(), ...extra },
+      });
+      expect([412, 428]).toContain(result.status);
+    }
+    expect(srv.state.revision).toBe(1);
+  });
+
   it('已有数据时 If-None-Match:* 返回 412', async () => {
     await putFirst();
     const r = await call('PUT', '/api/dataset', {
@@ -179,6 +216,28 @@ describe('AC-S03 · 条件写：一方成功一方 412', () => {
 });
 
 describe('AC-S06 · 幂等：同键同请求、异内容 409', () => {
+  it('同键更换条件不是原请求，清空后旧回执不能误报保存成功', async () => {
+    const headers = { ...AUTH, 'if-none-match': '*', 'idempotency-key': randomUUID() };
+    const original = () => call('PUT', '/api/dataset', { headers, body: snapshot() });
+    expect((await original()).status).toBe(200);
+    const changed = await call('PUT', '/api/dataset', {
+      body: snapshot(),
+      headers: { ...AUTH, 'if-match': '"1"', 'idempotency-key': headers['idempotency-key'] },
+    });
+    expect(changed.status).toBe(409);
+    const clear = () => call('DELETE', '/api/dataset', {
+      headers: { ...AUTH, 'if-match': '"1"', 'idempotency-key': 'clear-for-retry' },
+    });
+    expect((await clear()).status).toBe(204);
+    expect((await original()).status).toBe(409);
+    expect((await call('GET', '/api/dataset', { headers: AUTH })).status).toBe(404);
+    expect((await call('PUT', '/api/dataset', {
+      headers: { ...headers, 'idempotency-key': randomUUID() }, body: snapshot(),
+    })).status).toBe(200);
+    expect((await clear()).status).toBe(409);
+    expect(srv.state.revision).toBe(1);
+  });
+
   it('同键同请求重试返回原结果，不重复写', async () => {
     const key = randomUUID();
     const body = snapshot();
@@ -413,6 +472,55 @@ describe('AC-S08 · 删除远端：条件写、清空、可重传', () => {
 });
 
 describe('持久化', () => {
+  it('只有旧备份不能自动建空库，配置的容量上限必须有效', async () => {
+    await writeFile(join(dataDir, 'backup.json'), JSON.stringify({ revision: 1, snapshot: snapshot() }));
+    await expect(createSyncServer({ dataDir }).load()).rejects.toThrow(/旧备份/);
+    expect(() => createSyncServer({ dataDir, maxSnapshotBytes: NaN })).toThrow(/上限/);
+  });
+
+  it('快照文件损坏或摘要不符时禁止降级为首次空库', async () => {
+    const path = join(dataDir, 'dataset.json');
+    for (const contents of [
+      '{"store":', '{}', JSON.stringify({ store: { ...srv.state, revision: 1, datasetId: 'ds_test',
+        snapshot: snapshot(), snapshotHash: 'not-the-saved-hash' }, idempotency: [] }),
+    ]) {
+      await writeFile(path, contents);
+      await expect(createSyncServer({ dataDir }).load()).rejects.toThrow();
+      expect(await readFile(path, 'utf8')).toBe(contents);
+    }
+  });
+
+  it('保存失败时旧状态仍可读，重试不复用失败回执或跳号', async () => {
+    const path = join(dataDir, 'dataset.json');
+    const first = await call('PUT', '/api/dataset', {
+      body: snapshot(), headers: { ...AUTH, 'if-none-match': '*', 'idempotency-key': randomUUID() },
+    });
+    expect(first.status).toBe(200);
+    const old = structuredClone(srv.state);
+    const retry = () => call('PUT', '/api/dataset', {
+      body: snapshot({ label: 'edit' }),
+      headers: { ...AUTH, 'if-match': '"1"', 'idempotency-key': 'retry-after-storage-error' },
+    });
+    // 合成的临时目录：模拟最终 rename 失败（即使以 root 运行也可靠）。
+    await rename(path, path + '.hold');
+    await mkdir(path);
+    try {
+      expect((await retry()).status).toBe(500);
+      expect(srv.state).toEqual(old);
+      expect((await call('GET', '/api/dataset', { headers: AUTH })).json).toEqual(old.snapshot);
+    } finally {
+      await rm(path, { recursive: true, force: true });
+      await rename(path + '.hold', path);
+    }
+    const saved = await retry();
+    expect(saved.status).toBe(200);
+    expect(saved.json.idempotent).not.toBe(true);
+    const reopened = createSyncServer({ dataDir });
+    await reopened.load();
+    expect(reopened.state.revision).toBe(2);
+    expect(reopened.state.snapshotHash).toBe(saved.json.snapshotHash);
+  });
+
   it('重启后数据仍在', async () => {
     await call('PUT', '/api/dataset', {
       body: snapshot({ datasetId: 'ds_persist' }),

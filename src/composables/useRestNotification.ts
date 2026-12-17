@@ -21,23 +21,32 @@ const NOTIFY_ID = 9101;
 /** 最近一次排程/权限问题，设置页与真机验收可读；null 表示正常。 */
 export const lastRestNotifyError = ref<string | null>(null);
 const PREF_KEY = 'lianji.restNotify';
-
+export const restPreferenceError = ref<string | null>(null);
+let disabledForSession = false;
 
 /** 用户是否开启组间提醒。默认开：这是"该开始下一组了"的提示，不是营销推送。 */
 export function restNotifyEnabled(): boolean {
+  if (disabledForSession) return false;
   try {
     return localStorage.getItem(PREF_KEY) !== 'off';
-    } catch (err) {
-    return true;
+  } catch {
+    return false;
   }
 }
 
 export function setRestNotifyEnabled(on: boolean): void {
+  lastRestNotifyError.value = null;
   if (!on && typeof window !== 'undefined') void disarmRestNotification();
   try {
     localStorage.setItem(PREF_KEY, on ? 'on' : 'off');
-    } catch (err) {
-    /* 存不进去就按默认值走，不影响训练 */
+    disabledForSession = false;
+    restPreferenceError.value = null;
+  } catch {
+    // A failed opt-out must not silently arm the next alarm in this session.
+    if (!on) disabledForSession = true;
+    restPreferenceError.value = on
+      ? '休息提醒偏好未保存，请检查本机存储后重试'
+      : '休息提醒已临时关闭，偏好未保存，请在重启后重新检查';
   }
 }
 

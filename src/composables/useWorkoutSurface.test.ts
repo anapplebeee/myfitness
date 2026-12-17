@@ -6,8 +6,10 @@ import type { WorkoutSurfaceState } from './useWorkoutSurface';
 const bridge = {
   getStatus: vi.fn(),
   sync: vi.fn<(state: WorkoutSurfaceState) => Promise<void>>(),
+  openLiveUpdateSettings: vi.fn<() => Promise<void>>(),
 };
 const native = vi.fn();
+const platform = vi.fn();
 const available = vi.fn();
 const register = vi.fn();
 const live = ref<string | null>(null);
@@ -37,10 +39,12 @@ beforeEach(() => {
   });
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   native.mockReset().mockReturnValue(true);
+  platform.mockReset().mockReturnValue('android');
   available.mockReset().mockReturnValue(true);
   register.mockReset().mockReturnValue(bridge);
   bridge.sync.mockReset().mockResolvedValue(undefined);
   bridge.getStatus.mockReset().mockResolvedValue(allowed);
+  bridge.openLiveUpdateSettings.mockReset().mockResolvedValue(undefined);
   live.value = 'private-session-id';
   ready.value = true;
   permission.value = 'prompt';
@@ -56,7 +60,7 @@ beforeEach(() => {
     ] }],
   } as Session);
   vi.doMock('@capacitor/core', () => ({
-    Capacitor: { isNativePlatform: native, isPluginAvailable: available }, registerPlugin: register,
+    Capacitor: { isNativePlatform: native, getPlatform: platform, isPluginAvailable: available }, registerPlugin: register,
   }));
   vi.doMock('./useOverlay', () => ({ liveSessionId: live }));
   vi.doMock('./useReminders', () => ({ useReminders: () => ({ permission }) }));
@@ -81,6 +85,28 @@ async function setup() {
 }
 
 describe('训练系统显示（模拟 Capacitor 桥，不代替系统验收）', () => {
+  it('旧安装和 iOS 不打开安卓设置。受支持安卓仅在用户点击时打开，返回后重读资格', async () => {
+    const { openLiveUpdateSettings, installed, capabilities } = await setup();
+    expect(await openLiveUpdateSettings()).toBe(false);
+    expect(bridge.openLiveUpdateSettings).not.toHaveBeenCalled();
+    bridge.getStatus.mockResolvedValue({ ...allowed, liveUpdateSupported: true, liveUpdateAllowed: false });
+    await installed?.resume();
+    await flush();
+    expect(capabilities.value?.liveUpdateAllowed).toBe(false);
+    expect(bridge.openLiveUpdateSettings).not.toHaveBeenCalled();
+    bridge.openLiveUpdateSettings.mockRejectedValueOnce(new Error('No OEM activity'));
+    expect(await openLiveUpdateSettings()).toBe(false);
+    expect(await openLiveUpdateSettings()).toBe(true);
+    expect(bridge.openLiveUpdateSettings).toHaveBeenCalledTimes(2);
+    platform.mockReturnValue('ios');
+    expect(await openLiveUpdateSettings()).toBe(false);
+    expect(bridge.openLiveUpdateSettings).toHaveBeenCalledTimes(2);
+    platform.mockReturnValue('android');
+    bridge.getStatus.mockResolvedValue({ ...allowed, liveUpdateSupported: true, liveUpdateAllowed: true });
+    await installed?.resume();
+    await flush();
+    expect(capabilities.value?.liveUpdateAllowed).toBe(true);
+  });
   it('Web 和没有真实插件的旧安装包不注册、不展示系统功能', async () => {
     native.mockReturnValue(false);
     const mod = await import('./useWorkoutSurface');

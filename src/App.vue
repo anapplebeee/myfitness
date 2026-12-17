@@ -6,16 +6,16 @@ import OnboardingView from './views/OnboardingView.vue';
 import TabBar from './components/TabBar.vue';
 import ToastHost from './components/ToastHost.vue';
 import { store } from './store/appStore';
+import { downloadBackup } from './lib/downloadBackup';
 import { installPersistLifecycle } from './store/persistLifecycle';
 import { businessDate, shortDate, weekdayLabel } from './domain/units';
 import { ROUTES, type NavigatePayload, type Route } from './types/nav';
 import { immersive } from './composables/useImmersive';
-import { editingTemplateId, editingTemplateDraft, closeTemplateEditor, openSessionId, liveSessionId } from './composables/useOverlay';
+import { editingTemplateId, editingTemplateDraft, closeTemplateEditor, closeLive, closeSession, openSessionId, liveSessionId } from './composables/useOverlay';
 import { forgetArrival, originOf, setIntent } from './composables/useNavigation';
 import { useReminders } from './composables/useReminders';
 import { installWorkoutSurface } from './composables/useWorkoutSurface';
-import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
-import { App as NativeApp } from '@capacitor/app';
+import { installNativeAppLifecycle } from './composables/nativeAppLifecycle';
 import { requestBack, resetBackLayers, setBackFallback } from './composables/useBackLayer';
 import { useEdgeSwipeBack } from './composables/useEdgeSwipeBack';
 import { useTabSwipe } from './composables/useTabSwipe';
@@ -65,19 +65,15 @@ function runWhenIdle(fn: () => void, timeoutMs: number): void {
 }
 
 function prefetchSecondaryViews(): void {
-  // 分两批在浏览器空闲窗口预取，避免冷启动瞬间 9 个动态块同时抢占主线程与带宽
+  // 预取失败（网络中断或旧版本块已下线）不应打断当前页；真正进入时仍由错误边界处理。
   runWhenIdle(() => {
-    void loadTrainView();
-    void loadFoodView();
-    void loadLiveWorkout();
+    void Promise.allSettled([loadTrainView(), loadFoodView(), loadLiveWorkout()]);
   }, 1200);
   runWhenIdle(() => {
-    void loadPlanView();
-    void loadCoachView();
-    void loadProfileView();
-    void loadDataView();
-    void loadTemplateEditorView();
-    void loadSessionDetailView();
+    void Promise.allSettled([
+      loadPlanView(), loadCoachView(), loadProfileView(), loadDataView(),
+      loadTemplateEditorView(), loadSessionDetailView(),
+    ]);
   }, 3000);
 }
 
@@ -103,8 +99,7 @@ function onHashChange(): void {
 }
 
 let dayTimer = 0;
-let removeBackButton: PluginListenerHandle | undefined;
-let removeAppState: PluginListenerHandle | undefined;
+let uninstallNative: (() => void) | undefined;
 let uninstallPersist: (() => void) | undefined;
 let surface: ReturnType<typeof installWorkoutSurface>;
 
@@ -115,7 +110,7 @@ onMounted(async () => {
    * 本地提醒：读一次通知权限，已授权就按设置排好。
    * 失败不影响主流程（网页版可能被拒绝，原生可能未装插件）。
    */
-  const { setupReminders } = useReminders();
+  const { setupReminders, resumeReminders } = useReminders();
   void setupReminders();
   surface = installWorkoutSurface();
   window.addEventListener('hashchange', onHashChange);
@@ -138,16 +133,16 @@ onMounted(async () => {
    * 必须注册 backButton 监听，把决定权拿回 JS：
    * 先关浮层 → 再退路由 → 都没有才最小化。
    */
-  if (Capacitor.isNativePlatform()) {
-    removeBackButton = await NativeApp.addListener('backButton', () => {
-      if (requestBack()) return;
-      void NativeApp.minimizeApp();
-    });
-    removeAppState = await NativeApp.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) void surface?.resume();
-      if (!isActive && store.ready.value && !store.initError.value) void store.flushPending();
-    });
-  }
+  uninstallNative = installNativeAppLifecycle({
+    back: requestBack,
+    resume() {
+      void surface?.resume();
+      void resumeReminders();
+    },
+    pause() {
+      if (store.ready.value && !store.initError.value) void store.flushPending();
+    },
+  });
 
   /*
    * 跨天检查：回到前台时立刻对一次，前台停留时每分钟对一次。
@@ -167,8 +162,7 @@ onUnmounted(() => {
   motionPreference?.removeEventListener?.('change', syncMotionPreference);
   document.removeEventListener('visibilitychange', syncDayStamp);
   if (dayTimer) window.clearInterval(dayTimer);
-  void removeBackButton?.remove();
-  void removeAppState?.remove();
+  uninstallNative?.();
 });
 
 /*
@@ -389,9 +383,19 @@ onErrorCaptured((err) => {
   return false;
 });
 
-function recoverFromCrash(): void {
+const backupFeedback = ref('');
+function exportAfterCrash(): void {
+  backupFeedback.value = downloadBackup() ? '已生成导出文件，请检查下载。' : '无法生成备份，请稍后重试。';
+}
+
+function recoverFromCrash(target: 'today' | 'data'): void {
+  // 全屏视图优先于路由。只清显示状态，保留进行中的训练，不重新挂载出错的浮层。
+  closeTemplateEditor();
+  closeLive();
+  closeSession();
+  backupFeedback.value = '';
   crashMessage.value = null;
-  go('today');
+  go(target);
 }
 useEdgeSwipeBack(() => {
   requestBack();
@@ -498,16 +502,20 @@ useTabSwipe({
       <p class="label">出了点问题</p>
       <h1 class="h1">这一页没能显示出来</h1>
       <p class="small crash__msg">
-        你的训练记录还在本机，没有丢。可以先导出备份，再回到今日继续。
+        可以先备份已载入的记录，再回到今日。未保存的输入可能不在备份里。
       </p>
       <div class="card crash__detail">
         <p class="label">错误信息</p>
         <p class="tiny">{{ crashMessage }}</p>
       </div>
-      <button class="btn btn--action btn--block btn--lg" @click="recoverFromCrash">回到今日</button>
-      <button class="btn btn--ghost btn--block" style="margin-top: 10px" @click="go('data')">
-        打开数据与备份
-      </button>
+      <button class="btn btn--action btn--block btn--lg" @click="recoverFromCrash('today')">回到今日</button>
+      <template v-if="booted && store.ready.value && !store.initError.value && store.state.onboarded">
+        <button v-if="route !== 'data'" class="btn btn--ghost btn--block" style="margin-top: 10px" @click="recoverFromCrash('data')">
+          打开数据与备份
+        </button>
+        <button class="btn btn--ghost btn--block" style="margin-top: 10px" @click="exportAfterCrash">直接下载备份</button>
+        <p v-if="backupFeedback" class="small" role="status">{{ backupFeedback }}</p>
+      </template>
     </div>
   </div>
   <div v-else class="shell" :class="{ 'shell--immersive': immersive }">

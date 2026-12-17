@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { snapshotHash } from '../domain/canonical.mjs';
+import { canonicalBytes, snapshotHash } from '../domain/canonical.mjs';
 import {
   createTestServer,
   getDataset,
@@ -191,6 +191,46 @@ describe('初始化与条件写', () => {
     assert.equal(put.status, 413);
     assert.equal(put.body.error.code, 'SNAPSHOT_TOO_LARGE');
   });
+
+  it('以最终指派的 datasetId 核对 UTF-8 上限与审计字节数，超限不初始化', async () => {
+    const limit = 2048;
+    server = await createTestServer({ env: { CLOUD_MAX_SNAPSHOT_BYTES: String(limit) } });
+    const auth = await login(server.url, server.mailer, 'size-boundary@example.com');
+    const before = await getDataset(server.url, auth.accessToken);
+    const snapshot = makeSnapshot('a', { customTemplates: [{ id: 't', note: '休息' }] });
+    const item = snapshot.records.customTemplates[0];
+    item.note += 'x'.repeat(limit - canonicalBytes(snapshot));
+    const put = () => putDataset(server.url, auth.accessToken, {
+      snapshot, etag: '*', idempotencyKey: 'key-size-boundary',
+    });
+    assert.equal(canonicalBytes(snapshot), limit);
+    assert.equal((await put()).status, 413);
+    assert.equal((await getDataset(server.url, auth.accessToken)).body.status, 'never_initialized');
+    item.note = item.note.slice(0, 1 - before.body.datasetId.length);
+    assert.equal((await put()).status, 200);
+    const saved = (await getDataset(server.url, auth.accessToken)).body;
+    assert.equal(canonicalBytes(saved.snapshot), limit);
+    assert.equal(saved.snapshotHash, snapshotHash(saved.snapshot));
+    assert.equal(server.store.debugState().audit.at(-1).meta.bytes, limit);
+  });
+
+  it('可选列表允许缺省和空数组，不接受会丢失记录的错误类型', async () => {
+    server = await createTestServer();
+    const { auth, datasetId, etag } = await bootstrap('lists@example.com');
+    const fields = ['water', 'customExercises', 'customFoods', 'goals'];
+    for (const field of fields) {
+      const put = await putDataset(server.url, auth.accessToken, {
+        snapshot: makeSnapshot(datasetId, { [field]: {} }), etag, idempotencyKey: 'list-' + field,
+      });
+      assert.equal(put.status, 422, field);
+      assert.equal(put.body.error.code, 'SNAPSHOT_INVALID');
+    }
+    const ok = await putDataset(server.url, auth.accessToken, {
+      snapshot: makeSnapshot(datasetId, Object.fromEntries(fields.map((field) => [field, []]))),
+      etag, idempotencyKey: 'list-valid',
+    });
+    assert.equal(ok.body.revision, 2);
+  });
 });
 
 describe('幂等', () => {
@@ -285,6 +325,45 @@ describe('并发', () => {
 });
 
 describe('历史版本', () => {
+  it('同内容不占名额；恢复后再次编辑应保留最近一次被替换的版本', async () => {
+    server = await createTestServer();
+    const { auth, datasetId, etag } = await bootstrap('history-restore@example.com');
+    let current = etag;
+    const path = '/api/cloud/v1/dataset/versions';
+    const headers = { Authorization: 'Bearer ' + auth.accessToken };
+    const revisions = async () => (await request(server.url, path, { headers }))
+      .body.versions.map((v) => v.revision);
+    for (const [i, goal] of [4, 5, 4, 6].entries()) {
+      const put = await putDataset(server.url, auth.accessToken, {
+        snapshot: makeSnapshot(datasetId, { weeklyGoal: goal }),
+        etag: current, idempotencyKey: 'history-restore-' + i,
+      });
+      assert.equal(put.status, 200);
+      current = put.headers.etag;
+      assert.deepEqual(await revisions(), [[], [2], [3], [4, 3]][i]);
+    }
+  });
+
+  it('30 天整：目录和内容同时过期，即使没有后续写入触发清理', async () => {
+    server = await createTestServer();
+    const email = 'history-cutoff@example.com';
+    const { auth, datasetId, etag } = await bootstrap(email);
+    const update = await putDataset(server.url, auth.accessToken, {
+      snapshot: makeSnapshot(datasetId, { weeklyGoal: 7 }), etag, idempotencyKey: 'history-cutoff',
+    });
+    assert.equal(update.status, 200);
+    server.clock.advance(30 * 86_400_000 - 1);
+    const later = await login(server.url, server.mailer, email);
+    const headers = { Authorization: 'Bearer ' + later.accessToken };
+    const path = '/api/cloud/v1/dataset/versions';
+    const list = (await request(server.url, path, { headers })).body.versions;
+    assert.equal(list.length, 1);
+    const detail = path + '/' + list[0].versionId;
+    assert.equal((await request(server.url, detail, { headers })).status, 200);
+    server.clock.advance(1);
+    assert.deepEqual((await request(server.url, path, { headers })).body.versions, []);
+    assert.equal((await request(server.url, detail, { headers })).status, 404);
+  });
   it('更新前的快照进入历史，可读且归属校验严格', async () => {
     server = await createTestServer();
     const { auth, datasetId, etag } = await bootstrap('history@example.com');
@@ -353,6 +432,7 @@ describe('历史版本', () => {
       headers: { Authorization: `Bearer ${auth.accessToken}` },
     });
     assert.equal(list.body.versions.length, 10, '当前版本不占配额，最多 10 个此前版本');
+    assert.deepEqual(list.body.versions.map((v) => v.revision), [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
 
     server.clock.advanceDays(31);
     const relogin = await login(server.url, server.mailer, 'retain@example.com');

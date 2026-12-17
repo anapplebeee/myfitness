@@ -308,6 +308,8 @@ function actFromDay(o: PlannedOccurrence): void {
 
 // 返回键/边缘返回：先关面板，而不是离开周目标页
 useSheetBack(computed(() => acting.value !== null), closeActions);
+// 跨周确认叠在项目操作上，返回应保留底下那一层。
+useSheetBack(() => shiftAsk.value !== null, () => { shiftAsk.value = null; });
 useSheetBack(showTargetEditor, () => { showTargetEditor.value = false; });
 useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value = null; });
 

@@ -96,7 +96,7 @@ export function purgeExpired(state, now) {
 
 /**
  * 把当前快照存为一个可恢复历史版本。
- * 相同哈希不重复留档——"最多 10 个**不同**的此前版本"（§5.1）。
+ * 在交换快照前记录旧版本；交换后按最终当前快照排除同内容并去重（§5.1）。
  * @param {object} state
  * @param {any} dataset
  * @param {Date} now
@@ -104,10 +104,6 @@ export function purgeExpired(state, now) {
  */
 export function archiveCurrentVersion(state, dataset, now) {
   if (!dataset.snapshot || dataset.revision < 1) return null;
-  const sameHash = Object.values(state.versions).some(
-    (version) => version.accountId === dataset.accountId && version.snapshotHash === dataset.snapshotHash,
-  );
-  if (sameHash) return null;
   const versionId = newId('ver');
   state.versions[versionId] = {
     versionId,
@@ -124,19 +120,31 @@ export function archiveCurrentVersion(state, dataset, now) {
   return versionId;
 }
 
-/** 轮转：只留最近 30 天、最多 10 个。 */
-export function pruneVersions(state, accountId, now, config) {
+/** 列表、详情和轮转共用同一保留窗口。时钟精度不足时用代次和修订号破同分。 */
+export function recoverableVersions(state, accountId, now, config) {
   const cutoff = now.getTime() - config.versionRetentionDays * 86_400_000;
+  const current = state.datasets[accountId];
+  if (current?.status !== 'active') return [];
+  const seen = new Set([current.snapshotHash]);
   const candidates = Object.values(state.versions)
-    .filter((version) => version.accountId === accountId)
-    .filter((version) => new Date(version.createdAt).getTime() > cutoff)
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    .filter((v) => v.accountId === accountId && Date.parse(v.createdAt) > cutoff)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+      || b.epoch - a.epoch || b.revision - a.revision);
+  const kept = [];
+  for (const version of candidates) {
+    if (seen.has(version.snapshotHash)) continue;
+    seen.add(version.snapshotHash);
+    kept.push(version);
+    if (kept.length === config.versionRetentionCount) break;
+  }
+  return kept;
+}
 
-  const keep = new Set(candidates.slice(0, config.versionRetentionCount).map((v) => v.versionId));
+/** 轮转：只留最近 30 天、最多 10 个不同的此前版本，当前快照不占名额。 */
+export function pruneVersions(state, accountId, now, config) {
+  const keep = new Set(recoverableVersions(state, accountId, now, config).map((v) => v.versionId));
   for (const [id, version] of Object.entries(state.versions)) {
-    if (version.accountId !== accountId) continue;
-    const expired = new Date(version.createdAt).getTime() <= cutoff;
-    if (expired || !keep.has(id)) delete state.versions[id];
+    if (version.accountId === accountId && !keep.has(id)) delete state.versions[id];
   }
 }
 
@@ -148,12 +156,7 @@ export function pruneVersions(state, accountId, now, config) {
  * @param {any} config
  */
 export function listVersions(state, accountId, now, config) {
-  const cutoff = now.getTime() - config.versionRetentionDays * 86_400_000;
-  return Object.values(state.versions)
-    .filter((version) => version.accountId === accountId)
-    .filter((version) => new Date(version.createdAt).getTime() > cutoff)
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-    .slice(0, config.versionRetentionCount)
+  return recoverableVersions(state, accountId, now, config)
     .map((version) => ({
       versionId: version.versionId,
       datasetId: version.datasetId,

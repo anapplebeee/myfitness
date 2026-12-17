@@ -147,6 +147,12 @@ needs: unit
 
 [原生插件](../android/app/src/main/java/app/lianji/fit/WorkoutSurfacePlugin.java)发一条可替换的静音状态通知（`9102`），休息时用系统倒计时；到点超时，App 活跃时再同步进度。休息结束提醒（`9101`）和每日提醒独立调度。应用进程不活跃时，刷新与清理由系统调度，不保证准点；状态过期窗口最长 90 分钟，小组件刷新不唤醒设备、不是精确闹钟，不保证进程被杀后仍显示实时进度。没有额外的服务器或常驻后台服务。网页不显示原生控件。
 
+### Android 16 实时更新（状态栏胶囊）
+
+- 在原有「状态栏训练进度」开关下启用。录制时 Android API 36+ 若允许 [Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update)，App 请求将同一条通知提升为系统实时更新。支持的系统可以在胶囊里显示休息倒计时；未休息时可显示简短组数或图标。胶囊位置、显示与否、排版由系统和手机厂商决定，不模拟 iPhone 灵动岛，不申请悬浮窗、无障碍或额外运行时权限。
+- 应用先检查原有通知权限、类别重要性和系统是否允许提升。声明的 `POST_PROMOTED_NOTIFICATIONS` 是非运行时权限，不代替 Android 13+ 的 `POST_NOTIFICATIONS`。旧版本、系统不允许提升、渠道级别过低或厂商不展示胶囊时，保留同一条普通训练通知；如果连通知都被关闭，则不显示。可从设置页打开系统的实时更新选项（如手机提供）。
+- 休息加减或跳过时更新现有状态。退出录制、结束、放弃、关闭开关时取消。用户手动移除实时更新后，本次录制不重发；系统在休息到点移除通知，不视为用户移除。进度通知继续设为锁屏隐藏，不增加个人数据。
+
 该实现的开发核验包括 Web 侧 [状态投影与并发清理](../src/composables/useWorkoutSurface.test.ts)、[休息结束提醒](../src/composables/useRestNotification.test.ts)、AAPT2 API 35 资源编译和链接、Java 21 编译原生源码，以及[快照范围 JVM 测试](../android/app/src/test/java/app/lianji/fit/WorkoutSnapshotTest.java)。这些专项验证不是当前版本的 Gradle 打包、签名、系统通知或桌面真机通过。验收按[设备清单](20-android-device-testing.md#训练进度通知和小组件验收)单独记录。
 
 ## 7. 返回键与浮层

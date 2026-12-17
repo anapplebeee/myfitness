@@ -12,7 +12,7 @@
  */
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { createKeyedLock } from './lock.mjs';
+import { wholeStateTransactions } from './transaction.mjs';
 import { verifyLedger } from './ledger.mjs';
 import { createState } from './state.mjs';
 
@@ -40,9 +40,26 @@ async function fsyncDir(dir) {
   }
 }
 
-/**
- * @param {{ dir: string }} options
- */
+function openState(raw, path) {
+  const parsed = JSON.parse(raw);
+  const defaults = createState();
+  const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  // 在补默认值前验证，避免把仍可解析的残缺文件静默打开成新库。
+  if (!record(parsed) || parsed.schema !== defaults.schema || !Number.isSafeInteger(parsed.seq)
+    || !Array.isArray(parsed.ledger) || !record(parsed.accounts) || !record(parsed.emailIndex)
+    || !record(parsed.datasets)) {
+    throw new IntegrityError('云端状态缺失核心集合或版本不兼容，服务拒绝启动', { path });
+  }
+  const state = { ...defaults, ...parsed };
+  for (const [key, value] of Object.entries(defaults)) {
+    if ((Array.isArray(value) && !Array.isArray(state[key])) || (record(value) && !record(state[key]))) {
+      throw new IntegrityError('云端状态集合类型错误，服务拒绝启动', { path, key });
+    }
+  }
+  return state;
+}
+
+/** @param {{ dir: string }} options */
 export async function createFileStore({ dir }) {
   const dbPath = join(dir, 'db.json');
   await mkdir(dir, { recursive: true });
@@ -50,9 +67,7 @@ export async function createFileStore({ dir }) {
   let state;
   try {
     const raw = await readFile(dbPath, 'utf8');
-    state = JSON.parse(raw);
-    // 旧版本文件可能缺少新集合：补齐但不覆盖已有数据
-    state = { ...createState(), ...state };
+    state = openState(raw, dbPath);
   } catch (error) {
     if (error.code === 'ENOENT') {
       state = createState();
@@ -68,20 +83,17 @@ export async function createFileStore({ dir }) {
     throw new IntegrityError('删除台账连续性校验失败，服务拒绝启动', { path: dbPath, ...integrity });
   }
 
-  const lock = createKeyedLock();
-  let closed = false;
-
   async function commit(next) {
     const temp = `${dbPath}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
     const payload = JSON.stringify(next);
     const handle = await open(temp, 'wx', 0o600);
     try {
-      await handle.writeFile(payload, 'utf8');
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
+      try {
+        await handle.writeFile(payload, 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await rename(temp, dbPath);
     } catch (error) {
       await unlink(temp).catch(() => {});
@@ -93,29 +105,6 @@ export async function createFileStore({ dir }) {
   return {
     kind: 'file',
     path: dbPath,
-    async read(fn) {
-      return fn(state);
-    },
-    async transaction(keys, fn) {
-      if (closed) throw new Error('存储已关闭');
-      // 单文件存储每次 commit 都会整份覆盖 db.json，必须把所有写事务纳入同一全局写锁，
-      // 避免不共享业务 key 的并发事务各自 clone 旧 state 后产生跨账号丢写或 ledger 序号覆盖。
-      return lock.run(['__file_store_global__', ...keys], async () => {
-        const draft = structuredClone(state);
-        const { result, persist = true } = await fn(draft);
-        if (persist) {
-          await commit(draft);
-          state = draft;
-        }
-        return result;
-      });
-    },
-    async close() {
-      closed = true;
-      await lock.run(['__file_store_global__'], async () => {});
-    },
-    debugState() {
-      return state;
-    },
+    ...wholeStateTransactions(state, commit),
   };
 }

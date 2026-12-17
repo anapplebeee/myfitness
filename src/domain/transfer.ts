@@ -12,6 +12,7 @@
 import type { AppState } from './types';
 import type { Goal } from './goals';
 import { EXERCISE_BY_ID } from '../content/exercises';
+import { isCustomExerciseId } from './custom-exercises';
 
 export const EXPORT_FORMAT = 'myfit-export';
 
@@ -125,7 +126,7 @@ export interface ExportEnvelope {
     goals?: AppState['goals'];
     /** 饮水记录。可缺省以兼容旧导出文件（旧文件没有饮水）。 */
     water?: AppState['water'];
-    waterGoalMl?: number;
+    waterGoalMl?: AppState['waterGoalMl'];
     /** 提醒设置。属于用户偏好，换机恢复时应一起带走。 */
     reminders?: AppState['reminders'];
     activeTemplateId: string | null;
@@ -368,37 +369,24 @@ export function previewImport(
   }
 
   // 6. 引用与单位
-  /*
-   * 引用校验：动作 ID 必须存在于内容库。
-   *
-   * 原实现把导入文件里出现的动作 ID 收集进 knownExerciseIds，
-   * 然后从未与内容库比对——集合只来自待校验文件自身，
-   * 是个死变量，bad_reference 永远不可能触发。
-   *
-   * 后果：导入引用不存在动作的会话会通过校验，写入后
-   * metrics 里 EXERCISE_BY_ID.get() 返回 undefined，
-   * 该动作的容量被静默跳过，用户在统计页莫名少数据。
-   */
-  const knownCustomIds = new Set<string>([
-    ...(records.customExercises ?? []).map((e) => e.id),
-    ...(options.currentState.customExercises ?? []).map((e) => e.id),
-  ]);
-  const checkedExercises = new Set<string>();
+  // 旧版删除自建动作时硬删了定义。只能恢复已结束训练的原始组次，
+  // 不推测丢失的动作名、肌群或计量模式；在练或未知的非自建编号仍需阻断。
+  // 只有旧文件省略动作库时，替换才会保留本机定义；显式 [] 不能借用即将被覆盖的动作。
+  const custom = records.customExercises ?? options.currentState.customExercises ?? [];
+  const knownCustomIds = new Set(custom.map(e => e.id));
+  const missing = new Map<string, ImportIssue>();
   for (const session of records.sessions ?? []) {
-    for (const ex of session.exercises ?? []) {
-      if (checkedExercises.has(ex.exerciseId)) continue;
-      checkedExercises.add(ex.exerciseId);
-      if (!EXERCISE_BY_ID.has(ex.exerciseId) && !knownCustomIds.has(ex.exerciseId)) {
-        issues.push(
-          issue(
-            'bad_reference',
-            `会话 ${session.id} 引用了不存在的动作「${ex.exerciseId}」`,
-            true,
-          ),
-        );
-      }
+    for (const { exerciseId } of session.exercises) {
+      if (EXERCISE_BY_ID.has(exerciseId) || knownCustomIds.has(exerciseId) || missing.get(exerciseId)?.fatal) continue;
+      const historyOnly = typeof exerciseId === 'string' && isCustomExerciseId(exerciseId) &&
+        (session.status === 'completed' || session.status === 'discarded');
+      if (historyOnly && missing.has(exerciseId)) continue;
+      missing.set(exerciseId, issue('bad_reference', historyOnly
+        ? '缺少自定义动作定义，仅恢复历史组次。原名称和计量方式无法确认'
+        : `会话 ${session.id} 引用了不存在的动作「${exerciseId}」`, !historyOnly));
     }
   }
+  issues.push(...missing.values());
   for (const session of records.sessions ?? []) {
     for (const ex of session.exercises ?? []) {
       for (const set of ex.sets ?? []) {
@@ -521,7 +509,7 @@ export function applyImport(
         goals: goalList,
         /* 旧导出文件没有饮水/提醒字段时保留本地，不能因为一次导入就清空 */
         water: Array.isArray(rec.water) ? rec.water : current.water,
-        waterGoalMl: typeof rec.waterGoalMl === 'number' ? rec.waterGoalMl : current.waterGoalMl,
+        waterGoalMl: rec.waterGoalMl === null || typeof rec.waterGoalMl === 'number' ? rec.waterGoalMl : current.waterGoalMl,
         reminders: rec.reminders ?? current.reminders,
         activeTemplateId: rec.activeTemplateId ?? null,
         activeTemplateSince: rec.activeTemplateSince ?? null,
@@ -691,7 +679,7 @@ export function applyImport(
       bodyGoalGrams: current.bodyGoalGrams ?? nextUserGoals.find(g => g.kind === 'bodyweight')?.targetGrams ?? null,
       water: nextWater,
       /* 合并只追加记录，不覆盖用户已经设好的提醒和饮水目标。 */
-      waterGoalMl: current.waterGoalMl ?? rec.waterGoalMl,
+      waterGoalMl: current.waterGoalMl === undefined ? rec.waterGoalMl : current.waterGoalMl,
       reminders: current.reminders ?? rec.reminders,
     },
     // 统计口径必须覆盖全部实体类型，否则导入 10 条安排会显示"新增 0"

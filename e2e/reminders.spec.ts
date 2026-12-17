@@ -40,3 +40,23 @@ test('网页重启时先恢复提醒开关；未授权不弹框，已授权也�
   await page.reload();
   await expect.poll(notices).toEqual(['该喝水了', '该训练了']);
 });
+
+test('存储故障时休息提醒保持关闭，设置页明确提示没有保存', async ({ page }) => {
+  await resetApp(page);
+  await goTab(page, '我的');
+  await goSeg(page, '设置');
+  const rest = page.locator('.reminder__row', { hasText: '组间休息提醒' }).locator('input[type=checkbox]');
+  await expect(rest).toBeChecked();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'lianji.restNotify') throw new DOMException('Storage unavailable', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  });
+  await rest.uncheck();
+  await expect(page.getByText('休息提醒已临时关闭', { exact: false })).toBeVisible();
+  await rest.click();
+  await expect(rest).not.toBeChecked();
+  await expect(page.getByText('休息提醒偏好未保存', { exact: false })).toBeVisible();
+});

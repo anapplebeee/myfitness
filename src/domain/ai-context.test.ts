@@ -224,3 +224,23 @@ describe('教练上下文的来源与数据边界', () => {
     expect(ctx.actual.todayNutrition.known).toBe(false);
   });
 });
+
+describe('基础问答与饮食日记使用相同的实录口径', () => {
+  const recorded: FoodEntry = {
+    id: 'legacy', date: TODAY, slot: 'lunch', label: '历史实录', kcal: 300, protein: 20, createdAt: '',
+  };
+  const uncertain: FoodEntry[] = [
+    { ...recorded, id: 'unknown', source: 'estimated' as FoodEntry['source'], kcal: 999 },
+    { ...recorded, id: 'invalid', protein: -5 },
+  ];
+  it('兼容没有 source 的历史实录，排除来源未知或数值异常的条目', () => {
+    const ctx = buildAiContext(baseState({ foods: [recorded, ...uncertain] }), TODAY);
+    expect(ctx.actual.todayNutrition).toEqual({ known: true, value: { kcal: 300, proteinG: 20, entries: 1 } });
+    expect(renderContext(ctx)).toContain('待核对');
+  });
+  it('只有待核对记录时拒绝提供摄入量', () => {
+    const ctx = buildAiContext(baseState({ foods: uncertain }), TODAY);
+    expect(ctx.actual.todayNutrition.known).toBe(false);
+    expect(renderContext(ctx)).not.toContain('999');
+  });
+});

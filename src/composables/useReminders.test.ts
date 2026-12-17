@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { effectScope, ref } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 import { DEFAULT_REMINDERS } from '../domain/reminders';
 
 const plugin = {
@@ -41,6 +41,64 @@ afterEach(() => {
 });
 
 describe('每日提醒（模拟 Capacitor，不代表真机送达）', () => {
+  it('从系统设置恢复时只刷新权限；权限重新允许后按最新偏好排一次', async () => {
+    store.ready.value = true;
+    plugin.checkPermissions.mockResolvedValueOnce({ display: 'denied' });
+    const reminders = (await import('./useReminders')).useReminders();
+    await scope.run(reminders.setupReminders);
+    store.state.reminders = { ...DEFAULT_REMINDERS, workoutEnabled: false, waterEnabled: false };
+    await reminders.resumeReminders();
+    expect(reminders.permission.value).toBe('granted');
+    expect(plugin.cancel).toHaveBeenCalledExactlyOnceWith({ notifications: [{ id: 1001 }] });
+    expect(plugin.schedule).not.toHaveBeenCalled();
+    await reminders.resumeReminders();
+    expect(plugin.getPending).toHaveBeenCalledOnce();
+    plugin.checkPermissions.mockResolvedValueOnce({ display: 'denied' });
+    await reminders.resumeReminders();
+    expect(reminders.permission.value).toBe('denied');
+    expect(plugin.requestPermissions).not.toHaveBeenCalled();
+    expect(plugin.getPending).toHaveBeenCalledOnce();
+  });
+
+  it('首次读取系统队列仍在等待时，已落盘的新设置不被旧设置覆盖', async () => {
+    store.ready.value = true;
+    let release!: () => void;
+    plugin.getPending.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ notifications: [{ id: 1001 }] });
+    }));
+    const reminders = (await import('./useReminders')).useReminders();
+    const start = scope.run(reminders.setupReminders);
+    await vi.waitFor(() => expect(plugin.getPending).toHaveBeenCalledOnce());
+    store.state.reminders = { ...DEFAULT_REMINDERS, workoutEnabled: false, waterEnabled: false };
+    store.savedAt.value = '2026-12-17T01:02:00Z';
+    await nextTick();
+    release();
+    await start;
+    await vi.waitFor(() => expect(plugin.cancel).toHaveBeenCalledOnce());
+    expect(plugin.schedule).not.toHaveBeenCalled();
+  });
+
+  it('卸载停止旧订阅；重装时能重新读取本机权限，旧异步结果不能倒灌', async () => {
+    store.ready.value = true;
+    let release!: () => void;
+    plugin.checkPermissions.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ display: 'denied' });
+    }));
+    const reminders = (await import('./useReminders')).useReminders();
+    const start = scope.run(reminders.setupReminders);
+    await vi.waitFor(() => expect(plugin.checkPermissions).toHaveBeenCalledOnce());
+    scope.stop();
+    scope = effectScope();
+    await scope.run(reminders.setupReminders);
+    release();
+    await start;
+    expect(reminders.permission.value).toBe('granted');
+    expect(plugin.schedule).toHaveBeenCalledOnce();
+    store.state.reminders = { ...DEFAULT_REMINDERS, waterEnabled: false };
+    store.savedAt.value = '2026-12-17T01:08:00Z';
+    await vi.waitFor(() => expect(plugin.schedule).toHaveBeenCalledTimes(2));
+  });
+
   it('存储就绪前不发送种子设置，恢复后采用本机关闭的偏好且不取消休息计时', async () => {
     const { setupReminders } = (await import('./useReminders')).useReminders();
     const started = scope.run(setupReminders);

@@ -12,7 +12,7 @@ import {
   type CustomExerciseDraft,
 } from '../domain/custom-exercises';
 import type { MuscleGroup, TrackingMode } from '../domain/types';
-import { useSheetBack } from '../composables/useBackLayer';
+import ExerciseSheet from './ExerciseSheet.vue';
 import { useToast } from '../composables/useToast';
 import type { Exercise } from '../content/types';
 
@@ -27,7 +27,6 @@ const emit = defineEmits<{
 }>();
 
 const { push } = useToast();
-useSheetBack(computed(() => true), () => emit('close'));
 
 const existing = computed(() => (props.exerciseId ? lookupExercise(props.exerciseId) ?? null : null));
 const isEdit = computed(() => Boolean(existing.value));
@@ -70,8 +69,12 @@ function save(): void {
 
 function remove(): void {
   if (!props.exerciseId) return;
-  store.removeCustomExercise(props.exerciseId);
-  push('已删除这个动作。历史记录里还会留下组数，但名称会显示成「自定义动作」。');
+  const error = store.removeCustomExercise(props.exerciseId);
+  if (error) {
+    push(error, 'error');
+    return;
+  }
+  push('已从动作库移除，历史记录保留为「自定义动作」。');
   emit('close');
 }
 
@@ -93,7 +96,7 @@ function setCueList(field: 'cues' | 'mistakes', raw: string): void {
 </script>
 
 <template>
-  <div class="sheet" @click.self="emit('close')">
+  <ExerciseSheet :label="isEdit ? '编辑动作' : '新建动作'" @close="emit('close')">
     <div class="sheet__panel">
       <div class="sheet__head">
         <div>
@@ -180,7 +183,7 @@ function setCueList(field: 'cues' | 'mistakes', raw: string): void {
         </button>
       </div>
     </div>
-  </div>
+  </ExerciseSheet>
 </template>
 
 <style scoped>

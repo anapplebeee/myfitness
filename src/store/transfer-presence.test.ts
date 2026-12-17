@@ -179,3 +179,40 @@ it('兼容未携带模式的旧个人快照，不能把示例快照误判为个�
     localHash: await snapshotHash(local), baseHash: oldestHash, remoteHash: oldestHash, localDirty: true,
   })).kind).toBe('none');
 });
+
+describe('饮水目标的清除和旧档缺省不是同一件事', () => {
+  it('手动清除后重启、导出和同步均明确为 null；合并不能恢复旧值', async () => {
+    const local = { ...fixture(true), waterGoalMl: 2500 };
+    const { store } = await open(local);
+    store.setWaterGoal(null);
+    expect(await store.flush()).toBe(true);
+    await store.init();
+    expect(store.state.waterGoalMl).toBeNull();
+    expect(JSON.parse(store.buildExportJson()).records.waterGoalMl).toBeNull();
+    expect(snapshotFor(store.state).records.waterGoalMl).toBeNull();
+    const preview = store.previewImportJson(JSON.stringify(buildExport(local, local.datasetId)));
+    expect((await store.commitTransfer(() => store.applyImportPreview(preview, 'merge'))).ok).toBe(true);
+    expect(store.state.waterGoalMl).toBeNull();
+  });
+
+  it.each(['file', 'snapshot'] as const)('%s 完整替换区分明确清除和旧档省略，恢复可回到原值', async route => {
+    const local = { ...fixture(false), waterGoalMl: 2600 };
+    const { store, loadState } = await open(local);
+    const source = fixture(false);
+    const replace = async () => {
+      const preview = store.previewImportJson(JSON.stringify(buildExport(source, source.datasetId)));
+      const incoming = snapshotFor(source);
+      expect(preview.issues).toEqual([]);
+      expect((await store.commitTransfer(() => route === 'file'
+        ? store.applyImportPreview(preview, 'replace') : store.applyExternalSnapshot(incoming))).ok).toBe(true);
+    };
+    delete source.waterGoalMl;
+    await replace();
+    expect((await loadState())?.waterGoalMl).toBe(2600);
+    source.waterGoalMl = null;
+    await replace();
+    expect((await loadState())?.waterGoalMl).toBeNull();
+    expect((await store.commitTransfer(() => store.restoreBackup())).ok).toBe(true);
+    expect((await loadState())?.waterGoalMl).toBe(2600);
+  });
+});

@@ -54,7 +54,7 @@ See the [Coach workspace](docs/34-coach-workspace.md). Deterministic tests, simu
 
 ## Android workout progress
 
-Open **Me → Reminders and water → System display during workouts**. Allow notifications to use the silent progress notification on Android 8.0 or later. On a supported home screen, add the **MyFit 训练** widget manually and enable its workout progress display. These controls are independent and off by default. The notification is marked hidden on the lock screen. The widget shows progress and the rest end time, not exercise names or loads. Rest-end alerts are separate. See the [Android guide](docs/19-android.md#训练进度通知和桌面小组件) (Chinese).
+Open **Me → Reminders and water → System display during workouts**. Allow notifications to use the silent progress notification on Android 8.0 or later. On Android 16+ devices that support Live Updates, the system may show workout progress and the rest timer in a status-bar chip; otherwise, the app uses the same ordinary notification. You can also add the **MyFit 训练** home-screen widget manually. Both controls are independent and off by default. The notification is marked hidden on the lock screen. See the [Android guide](docs/19-android.md#训练进度通知和桌面小组件) (Chinese).
 
 ## Native iOS development preview
 

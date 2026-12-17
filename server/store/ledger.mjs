@@ -42,9 +42,15 @@ export function appendLedger(state, input) {
  * @returns {{ ok: boolean, brokenAt?: number, reason?: string }}
  */
 export function verifyLedger(state) {
+  if (!Array.isArray(state.ledger) || state.seq !== state.ledger.length) {
+    return { ok: false, reason: '台账末序号与记录数不匹配' };
+  }
   let prevHash = null;
   for (let i = 0; i < state.ledger.length; i += 1) {
     const entry = state.ledger[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return { ok: false, brokenAt: i + 1, reason: '台账记录格式错误' };
+    }
     if (entry.seq !== i + 1) {
       return { ok: false, brokenAt: i + 1, reason: `序号不连续：期望 ${i + 1}，实际 ${entry.seq}` };
     }

@@ -21,7 +21,7 @@ import {
   markAutostartGuideShown,
   shouldShowAutostartGuide,
 } from '../domain/autostart-guide';
-import { lastRestNotifyError, restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
+import { lastRestNotifyError, restNotifyEnabled, restPreferenceError, setRestNotifyEnabled } from '../composables/useRestNotification';
 import { parseNutritionGoal } from '../domain/nutrition-input';
 import AdaptiveTdeePanel from '../components/AdaptiveTdeePanel.vue';
 import type { NavigatePayload } from '../types/nav';
@@ -89,10 +89,11 @@ function setReminderTime(key: 'workoutTime' | 'waterStart' | 'waterEnd', value: 
 const restNotify = ref(restNotifyEnabled());
 
 /* 组间提醒是设备偏好，不进 AppState：它不随快照同步，也不该导出给别的设备。 */
-function toggleRestNotify(on: boolean): void {
-  setRestNotifyEnabled(on);
-  restNotify.value = on;
-  if (on) maybeShowAutostartGuide();
+function toggleRestNotify(input: HTMLInputElement): void {
+  setRestNotifyEnabled(input.checked);
+  restNotify.value = restNotifyEnabled();
+  input.checked = restNotify.value;
+  if (restNotify.value) maybeShowAutostartGuide();
 }
 
 useSheetBack(showAutostartGuide, dismissAutostartGuide);
@@ -207,30 +208,26 @@ const goalInput = ref<HTMLInputElement | null>(null);
 async function focusGoal(): Promise<void> {
   tab.value = 'body';
   await nextTick();
-  goalInput.value?.focus();
-  goalInput.value?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  goalInput.value?.focus({ preventScroll: true });
+  goalInput.value?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
 }
 
 /**
  * 「去设置目标」从饮食页跳过来时，要落到营养目标分区，
  * 而不是停在身体页顶部的体重卡。KeepAlive 二次进入只走 onActivated。
  */
-function scrollNutritionGoalsIntoView(): void {
-  document.getElementById('nutrition-goals')?.scrollIntoView({ block: 'start', behavior: 'auto' });
-}
-
+const nutritionGoals = ref<HTMLElement | null>(null);
 async function consumeIntent(): Promise<void> {
   const it = takeIntent();
   if (it?.focus?.kind !== 'nutrition') return;
   tab.value = 'body';
+  // go() 同步回顶；切换到身体分区并渲染后定位一次。不可延迟重试，否则会把用户
+  // 刚选中的目标体重输入框拉到顶栏背后，也可能误滚动下一次进入的页面。
   await nextTick();
-  /*
-   * App.go 切页会先 window.scrollTo(0)，随后还有 0.24s 横向过渡。
-   * 在过渡里立刻 smooth scroll 会被那次回顶盖掉，结果停在体重卡。
-   * 等过渡结束后用瞬间滚动，并再补一次，确保营养目标留在视口里。
-   */
-  window.setTimeout(scrollNutritionGoalsIntoView, 280);
-  window.setTimeout(scrollNutritionGoalsIntoView, 450);
+  if (nutritionGoals.value?.isConnected) {
+    nutritionGoals.value.scrollIntoView({ block: 'start', behavior: 'auto' });
+  }
 }
 onMounted(consumeIntent);
 onActivated(consumeIntent);
@@ -549,7 +546,7 @@ function clearNutrition(): void {
       </section>
 
       <!-- 营养目标：由用户设定。留空即"未设置"，不写死 2350/165 -->
-      <section id="nutrition-goals" class="card bodydata">
+      <section id="nutrition-goals" ref="nutritionGoals" class="card bodydata">
         <div class="section__head">
           <div>
             <p class="label">营养目标</p>
@@ -738,7 +735,7 @@ function clearNutrition(): void {
             <input
               type="checkbox"
               :checked="restNotify"
-              @change="toggleRestNotify(($event.target as HTMLInputElement).checked)"
+              @change="toggleRestNotify($event.target as HTMLInputElement)"
             />
             <span class="reminder__text">
               <span class="h3">组间休息提醒</span>
@@ -809,7 +806,8 @@ function clearNutrition(): void {
           </button>
         </div>
         <p v-if="notifyError" class="tiny reminder__error">{{ notifyError }}</p>
-        <p v-if="restNotify && lastRestNotifyError" class="tiny reminder__error" role="status">{{ lastRestNotifyError }}</p>
+        <p v-if="restPreferenceError" class="tiny reminder__error" role="status">{{ restPreferenceError }}</p>
+        <p v-if="lastRestNotifyError" class="tiny reminder__error" role="status">{{ lastRestNotifyError }}</p>
       </div>
 
       <WorkoutSurfaceSettings />

@@ -1,26 +1,7 @@
 /** 内容库类型：模板与动作的结构定义。 */
 
-import type { MuscleGroup, TrackingMode, LoadConvention } from '../domain/types';
-
-export interface Exercise {
-  id: string;
-  name: string;
-  alias?: string[];
-  group: MuscleGroup;
-  /** 协同/次级肌群（按 0.5 有效组权重计入肌群容量与恢复计算）。 */
-  secondaryGroups?: MuscleGroup[];
-  equipment: string;
-  mode: TrackingMode;
-  load: LoadConvention;
-  implementCount?: number;
-  /** 姿势要点。旧数据只有这一栏扁平要领，继续作为姿势要点展示。 */
-  cues?: string[];
-  /** 常见错误。 */
-  mistakes?: string[];
-  /** 呼吸提示。 */
-  breathing?: string;
-  alternatives?: string[];
-}
+// 动作库、训练记录和备份必须共用一个动作定义，避免各自增加字段后失去往返语义。
+export type { Exercise } from '../domain/types';
 
 export interface PlanExercise {
   exerciseId: string;

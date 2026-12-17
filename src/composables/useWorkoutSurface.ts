@@ -20,11 +20,15 @@ interface Capabilities {
   statusSupported: boolean;
   statusAllowed: boolean;
   widgetSupported: boolean;
+  /** Android only. Eligibility does not tell us whether the system rendered a chip. */
+  liveUpdateSupported?: boolean;
+  liveUpdateAllowed?: boolean;
 }
 
 export interface WorkoutSurfacePlugin {
   getStatus(): Promise<Capabilities>;
   sync(state: WorkoutSurfaceState): Promise<void>;
+  openLiveUpdateSettings?(): Promise<void>;
 }
 
 const capabilities = ref<Capabilities | null>(null);
@@ -33,6 +37,7 @@ const KEY = 'myfit.workoutSurface.v1';
 const error = ref('');
 const storageWarning = ref('');
 const MAX_IDLE = 90 * 60_000;
+let nativeSurface: WorkoutSurfacePlugin | null = null;
 
 export function projectSurface(
   session: Session | undefined,
@@ -81,7 +86,18 @@ function setPreference(key: 'status' | 'widget', enabled: boolean): void {
 }
 
 export function useWorkoutSurface() {
-  return { capabilities, device, error, storageWarning, setPreference };
+  return { capabilities, device, error, storageWarning, setPreference, openLiveUpdateSettings };
+}
+
+async function openLiveUpdateSettings(): Promise<boolean> {
+  if (Capacitor.getPlatform() !== 'android' || !capabilities.value?.liveUpdateSupported
+      || !nativeSurface?.openLiveUpdateSettings) return false;
+  try {
+    await nativeSurface.openLiveUpdateSettings();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function desired(): WorkoutSurfaceState {
@@ -97,6 +113,7 @@ function desired(): WorkoutSurfaceState {
 export function installWorkoutSurface() {
   if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('WorkoutSurface')) return;
   const plugin = registerPlugin<WorkoutSurfacePlugin>('WorkoutSurface');
+  nativeSurface = plugin;
   const { permission } = useReminders();
   readDevicePreferences();
   let queue = Promise.resolve();
@@ -147,6 +164,7 @@ export function installWorkoutSurface() {
     resume,
     stop() {
       stopped = true;
+      if (nativeSurface === plugin) nativeSurface = null;
       unwatch();
       unwatchPermission();
       publish();

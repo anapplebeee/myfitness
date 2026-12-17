@@ -12,6 +12,8 @@ import { after, before, describe, it } from 'node:test';
 import { appendLedger, verifyLedger } from '../store/ledger.mjs';
 import { IntegrityError, createFileStore } from '../store/file.mjs';
 import { createMemoryStore } from '../store/memory.mjs';
+import { createState } from '../store/state.mjs';
+import { createTestServer, getDataset, login, makeSnapshot, putDataset, request } from './helpers.mjs';
 
 /** @type {string} */
 let dir;
@@ -25,6 +27,39 @@ after(async () => {
 });
 
 describe('文件存储', () => {
+  it('HTTP 提交后重启：当前快照、上一版和幂等回执一致', async () => {
+    const path = join(dir, 'http-restart');
+    const open = async () => createTestServer({ store: await createFileStore({ dir: path }) });
+    let running = await open();
+    const close = async () => { await running.close(); await running.store.close(); };
+    const email = 'restart@example.com';
+    try {
+      const auth = await login(running.url, running.mailer, email);
+      const init = await putDataset(running.url, auth.accessToken, {
+        snapshot: makeSnapshot('local'), etag: '*', idempotencyKey: 'restart-init',
+      });
+      const input = {
+        snapshot: makeSnapshot(init.body.datasetId, { weeklyGoal: 6 }),
+        etag: init.body.etag, idempotencyKey: 'restart-update',
+      };
+      const update = await putDataset(running.url, auth.accessToken, input);
+      assert.equal(update.status, 200);
+      await close();
+      running = await open();
+      const retry = await putDataset(running.url, auth.accessToken, input);
+      assert.equal(retry.headers['idempotent-replay'], 'true');
+      assert.equal(retry.body.etag, update.body.etag);
+      const saved = await getDataset(running.url, auth.accessToken);
+      assert.equal(saved.body.snapshot.records.weeklyGoal, 6);
+      const list = await request(running.url, '/api/cloud/v1/dataset/versions', {
+        headers: { Authorization: 'Bearer ' + auth.accessToken },
+      });
+      assert.deepEqual(list.body.versions.map((v) => v.revision), [1]);
+    } finally {
+      await close();
+    }
+  });
+
   it('提交后重新打开数据仍在', async () => {
     const path = join(dir, 'persist');
     const first = await createFileStore({ dir: path });
@@ -107,6 +142,34 @@ describe('文件存储', () => {
 });
 
 describe('台账完整性', () => {
+  it('状态 JSON 可解析但台账尾丢失时，拒绝以有效前缀启动', async () => {
+    const path = join(dir, 'short-ledger');
+    const store = await createFileStore({ dir: path });
+    await store.close();
+    const state = createState();
+    appendLedger(state, { at: '2026-10-29T02:00:00.000Z', kind: 'dataset_update' });
+    appendLedger(state, { at: '2026-10-29T02:01:00.000Z', kind: 'dataset_delete' });
+    state.ledger.pop();
+    await writeFile(join(path, 'db.json'), JSON.stringify(state));
+    await assert.rejects(createFileStore({ dir: path }), IntegrityError);
+  });
+
+  it('不能把错误的状态容器、未知 schema 或缺失核心集合当作合法空库', async () => {
+    const path = join(dir, 'shape');
+    const store = await createFileStore({ dir: path });
+    await store.close();
+    const state = createState();
+    for (const invalid of [
+      null, [], {}, { ...state, schema: 2 }, { ...state, datasets: undefined },
+      { ...state, accounts: [] }, { ...state, ledger: undefined }, { ...state, ledger: [null], seq: 1 },
+    ]) {
+      const raw = JSON.stringify(invalid);
+      await writeFile(join(path, 'db.json'), raw);
+      await assert.rejects(createFileStore({ dir: path }), IntegrityError);
+      assert.equal(await readFile(join(path, 'db.json'), 'utf8'), raw);
+    }
+  });
+
   it('哈希链连续时校验通过', async () => {
     const store = createMemoryStore();
     await store.transaction(['k'], (state) => {
@@ -150,6 +213,24 @@ describe('台账完整性', () => {
       return true;
     });
   });
+});
+
+it('内存存储：不同账号并发写不会互相覆盖，关闭等待在途提交完成', async () => {
+  const store = createMemoryStore();
+  const updates = ['a', 'b', 'c'].map((id) =>
+    store.transaction(['account:' + id], async (state) => {
+      await Promise.resolve();
+      state.accounts[id] = { accountId: id };
+      appendLedger(state, { at: '2026-10-29T02:00:00.000Z', kind: 'dataset_update', ref: id });
+      return { result: id };
+    }),
+  );
+  await store.close();
+  assert.deepEqual(Object.keys(store.debugState().accounts).sort(), ['a', 'b', 'c']);
+  assert.equal(store.debugState().seq, 3);
+  assert.equal(verifyLedger(store.debugState()).ok, true);
+  assert.deepEqual(await Promise.all(updates), ['a', 'b', 'c']);
+  await assert.rejects(store.transaction([], () => ({ result: null })), /关闭/);
 });
 
 it('文件存储：不共享 key 的并发写事务不发生跨账号丢失更新', async () => {
