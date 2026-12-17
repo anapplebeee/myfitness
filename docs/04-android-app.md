@@ -6,7 +6,7 @@
 
 ## 1. 交付形态
 
-Android优先，采用Capacitor复用Web业务；PWA通过HTTPS交付。iOS上架、小程序、手表、BLE与健康平台不在v1。具体Capacitor/SDK/JDK版本、最低系统版本和依赖锁定在实现启动ADR，不能依据旧文档的环境检查判断当前机器。
+Android优先，采用Capacitor复用Web业务；PWA通过HTTPS交付。iOS 上架、小程序、手表、BLE 与健康平台不在原 v1 设计范围。后续已有 [iOS 原生工程](../ios/README.md)，通过无签名模拟器构建，签名、授权和真机验收仍独立。具体Capacitor/SDK/JDK版本、最低系统版本和依赖锁定在实现启动ADR，不能依据旧文档的环境检查判断当前机器。
 
 源码模块、原生工程与构建配置纳入版本管理。`dist/` 是前端产物，Capacitor 从该目录同步；产物不手工修改。Android 包名、签名、权限和生命周期须在源配置中维护。
 

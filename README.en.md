@@ -13,6 +13,7 @@ MyFit is a local-first workout and nutrition log with a Chinese-language interfa
 | Log food, water and body weight | Find or create foods and reuse portions. Food plans stay separate from what you actually ate. |
 | Work offline, export and restore | An installed PWA can start offline; export and restore a local JSON backup. First use and uncached assets may require a connection. |
 | Draft plans and review progress | Turn explicit constraints into workout drafts, estimate nutrition targets or run a recap. Use local rules, an eligible on-device model or a compatible provider you choose and approve for each request. |
+| Native iOS workout progress (development preview) | The unsigned simulator build passed. Native code includes a home-screen widget and Live Activities; Dynamic Island layouts are for devices that have one. No signed app, store release or device verification. |
 | See Android workout progress | On supported devices, opt in separately to a status notification or a home-screen widget showing completed sets and rest information. Off by default. |
 
 ## Screenshots
@@ -55,6 +56,10 @@ See the [Coach workspace](docs/34-coach-workspace.md). Deterministic tests, simu
 
 Open **Me → Reminders and water → System display during workouts**. Allow notifications to use the silent progress notification on Android 8.0 or later. On a supported home screen, add the **MyFit 训练** widget manually and enable its workout progress display. These controls are independent and off by default. The notification is marked hidden on the lock screen. The widget shows progress and the rest end time, not exercise names or loads. Rest-end alerts are separate. See the [Android guide](docs/19-android.md#训练进度通知和桌面小组件) (Chinese).
 
+## Native iOS development preview
+
+The [native iOS project](ios/README.md) targets iOS 16.2 or later. In an entitled native build, find **System display during workouts** below **Me → Reminders and water**. Live Activities and Home Screen workout progress each start off. Add the widget from the system widget gallery; the host and extension must share an entitled App Group. When the system permits it, the Live Activity can appear on the lock screen. Dynamic Island layouts require an iPhone with a Dynamic Island, and Live Activities on iPad require iPadOS 17 or later. The web app does not simulate these surfaces. [Unsigned simulator compilation passed](https://github.com/anapplebeee/myfitness/actions/runs/50003784356); signing, App Group runtime behavior and physical devices have not been verified.
+
 ## Architecture
 
 **Application layers**
@@ -62,9 +67,9 @@ Open **Me → Reminders and water → System display during workouts**. Allow no
 ```mermaid
 flowchart TB
   accTitle: MyFit local-first application architecture
-  accDescr: The PWA and Android wrapper share a Vue interface. State slices use domain rules and local storage. Self-hosted sync is opt-in.
+  accDescr: The PWA, Android and iOS wrappers share a Vue interface. State slices use domain rules and local storage. Self-hosted sync is opt-in.
   Web["HTTPS PWA<br/>Service Worker cache"] --> UI
-  App["Android · Capacitor"] --> UI
+  App["Android / iOS · Capacitor"] --> UI
   UI["Vue 3 interface<br/>Logs / plans / imports"] --> Store["Vue reactive state · app store slices"]
   Store --> Domain["Domain rules<br/>Training / nutrition / validation"]
   Store --> Repo["Local repository<br/>IndexedDB / localStorage"]
@@ -87,7 +92,7 @@ flowchart TB
   Review --> Write["The app writes to local state"]
 ```
 
-- **Local logging:** The PWA and Android wrapper use the same Vue interface. Use cases go through state slices and domain rules before saving to IndexedDB and a size-limited localStorage mirror. The PWA cache holds app assets, not an off-device backup of personal data.
+- **Local logging:** The PWA, Android and iOS wrappers use the same Vue interface. Use cases go through state slices and domain rules before saving to IndexedDB and a size-limited localStorage mirror. The PWA cache holds app assets, not an off-device backup of personal data.
 - **Coach boundary:** The app exposes only the local summary needed for the task. Responses from rules or models go through the same proposal validation. A recap cannot edit records. MyFit can save a new inactive template or update reviewed nutrition targets only after you confirm. The model cannot write directly to storage.
 - **Network boundary:** Self-hosted sync is a separate opt-in. Coach setup makes no request. External inference is never a background call, automatic retry or cloud fallback. Legacy read-only AI Q&A is separate.
 
@@ -137,7 +142,7 @@ e2e/             Playwright tests through the running application
 
 - **Training:** Built-in and custom templates, per-set logging, resumable timers, exercise swaps, history corrections, progress feedback and weekly goals. Goals support rescheduling, excused days and backfilled workouts.
 - **Nutrition and hydration:** Manual or searchable food entries, custom foods, repeated portions and meals, body weight and initial nutrition targets. Water tracking and local reminders are available; browser reminders need the page open and Android background delivery depends on device settings.
-- **Platform and sync:** Android and HTTPS PWA, local persistence, JSON transfer and optional personal self-hosted sync. This preview ships no installable native iOS build. Android status notifications and widgets do not provide Apple Dynamic Island or iOS widget support. See [Android setup](docs/19-android.md) for tooling and remaining device checks.
+- **Platform and sync:** HTTPS PWA, [Android debug APK](docs/19-android.md) and a [native iOS project](ios/README.md), with local persistence, JSON transfer and optional personal self-hosted sync. iOS has source and a verified unsigned build path, not an installable release or App Store build.
 - **Product boundaries:** The current app does not sell health data, use it for ad targeting, offer public leaderboards, track medication, sleep, mood or cycles, or collect third-party health-service credentials. Training cards can be shared. An account is optional for local use; subscriptions and other paid models remain undecided.
 
 Real-device and release acceptance come first. See the [open questions](docs/24-open-questions.md) for provider compatibility and remaining work.

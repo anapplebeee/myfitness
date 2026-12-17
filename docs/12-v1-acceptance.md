@@ -198,5 +198,6 @@ QA 验收总体结论见 [docs/qa/2026-10-24-acceptance.md](qa/2026-10-24-accept
 | 功能 | 可复验 | 不能推断 |
 | --- | --- | --- |
 | 工作区自定义教练 | [请求回归](../e2e/coach-external.spec.ts)检查逐次授权、预览与发送一致、过期阻止、草案二次确认和离线回退由用户主动选择；旧问答密钥变更见[独立回归](../e2e/ai-coach.spec.ts)。 | 未验证具体服务商跨域、真实模型回答、费用或设备性能。 |
-| Android 训练系统显示 | [模拟桥接](../src/composables/useWorkoutSurface.test.ts)与[快照逻辑](../android/app/src/test/java/app/lianji/fit/WorkoutSnapshotTest.java)只证明各自条件下投影、更新和清理。 | 当前安装包、运行时权限、锁屏、系统调度及桌面表现，仍需 APK 和[设备实测](20-android-device-testing.md#训练进度通知和小组件验收)。 |
+| Android 训练系统显示 | [模拟桥接](../src/composables/useWorkoutSurface.test.ts)与[快照逻辑](../android/app/src/test/java/app/lianji/fit/WorkoutSnapshotTest.java)只证明各自条件下投影、更新和清理。 | [Android 调试 APK](https://github.com/anapplebeee/myfitness/actions/runs/50003619542)已由 `2318992` 的出包任务生成；运行时权限、锁屏、系统调度及桌面表现仍需[设备实测](20-android-device-testing.md#训练进度通知和小组件验收)。 |
+| iOS 原生系统显示 | [macOS CI](https://github.com/anapplebeee/myfitness/actions/runs/50003784356)通过两个无签名模拟器 scheme；见[构建记录](../ios/README.md#现有编译证据)。 | 不代表获得签名、实际 App Group 权限、设备安装、灵动岛、小组件刷新或 App Store 验收。 |
 | 高频页面与动画 | [看板布局回归](../e2e/dashboard-visual.spec.ts)覆盖四个浏览器视口、浅深主题、减少动态效果、饮水连续点击和过渡中的弹层。 | 不是所有页面像素比对、所有状态或 Android 帧耗。 |

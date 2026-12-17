@@ -15,15 +15,15 @@
 | 导出、恢复、清空与升级 | [隐私与数据说明](privacy-policy.md) · [迁移决策](adr/ADR-0003-indexeddb-schema-and-migration.md) | [离线、提醒和恢复](qa/2026-12-16-reliability.md) · [数据安全回归](../e2e/data-safety.spec.ts) |
 | 区分联网服务 | [教练自定义模型](34-coach-workspace.md#自定义模型配置不联网逐次预览后发送) · [单人自托管 v1 源码](../src/domain/sync.ts) · [商业云内测实现](29-cloud-backend-implementation.md) | [v1 同步回归](../e2e/sync.spec.ts) · [内测后端运行说明](../server/README.md) |
 | 设置 Android 训练进度 | [状态通知和桌面小组件](19-android.md#训练进度通知和桌面小组件) | [设备专项验收](20-android-device-testing.md#训练进度通知和小组件验收) |
-| 构建与发版 | [PWA 和原生交付](04-android-app.md) · [Android 工具链](19-android.md) · [开发流程](process/development-workflow.md) | [E2E 与 CI](18-e2e-and-ci.md) · [真机测试](20-android-device-testing.md) · [发布门禁](12-v1-acceptance.md) |
+| 构建与发版 | [PWA 和原生交付](04-android-app.md) · [Android 工具链](19-android.md) · [iOS 工程与验证](../ios/README.md) · [开发流程](process/development-workflow.md) | [E2E 与 CI](18-e2e-and-ci.md) · [真机测试](20-android-device-testing.md) · [发布门禁](12-v1-acceptance.md) |
 
 ## 平台与验证边界
 
 | 平台 | 当前工程 | 不应从中推断 |
 | --- | --- | --- |
-| Web / PWA | HTTPS 安装并完整缓存后可离线记录。模板动作图解随应用加载；其他照片按需缓存。网页本地提醒依赖页面运行，不提供 Android 原生状态栏或桌面小组件。 | 普通 HTTP 可离线启动、关页后仍能提醒或所有照片都可离线查看 |
+| Web / PWA | HTTPS 安装并完整缓存后可离线记录。模板动作图解随应用加载；其他照片按需缓存。网页本地提醒依赖页面运行，不提供原生状态通知、iOS 实时活动或系统小组件。 | 普通 HTTP 可离线启动、关页后仍能提醒或所有照片都可离线查看 |
 | Android | [Capacitor](../capacitor.config.ts) 复用网页界面，[CI](../.github/workflows/verify.yml) 构建调试 APK。可选择显示状态通知（API 26+）或在支持的桌面固定小组件（API 23+），各自默认关闭。提醒依赖系统授权和后台策略。 | APK 出包即意味着真机安装、升级、后台送达、小组件刷新、帧耗或正式签名通过 |
-| iOS | 浏览器端沿用 Web 路径；当前版本没有可验收的 iOS 原生交付。 | 已交付 WidgetKit 小组件、实时活动或灵动岛，或已完成 Safari 真机验收 |
+| iOS | [原生工程](../ios/README.md)面向 iOS 16.2+，含主屏小组件与实时活动。灵动岛仅适用于有该设备功能的 iPhone。两个 Xcode scheme 的无签名模拟器编译通过。 | 已签名、在真实 App Group 与系统权限下可运行、实机或 App Store 已验收 |
 
 运行时以 [package.json](../package.json) 和[工作流](../.github/workflows/verify.yml)为准。`npm run verify` 不执行浏览器场景或构建 APK；`npm run test:e2e` 会重新构建生产产物。比较结果请固定同一提交、锁文件、工具链及环境，并记录首轮失败、重试和未测项。
 

@@ -1,11 +1,11 @@
 # MyFit · iOS 原生工程
 
-这是 Capacitor 8.5.3 的 Swift Package Manager 工程，不是网页模拟的灵动岛。目标为 iOS 16.2+；需要 Node 22+、Mac 和 Xcode 26+。**此目录有原生源码和检查流程，不代表已通过 Xcode 编译、签名或真机验收。**
+这是 Capacitor 8.5.3 的原生工程，[CapApp-SPM](App/CapApp-SPM/README.md)由工具维护依赖，不是网页模拟的灵动岛。目标为 iOS 16.2+；需要 Node 22+、Mac 和 Xcode 26+。**无签名模拟器编译已过；签名、安装、App Group 运行、真机与上架尚未验证。**
 
 ## 用户体验与边界
 
-1. 原生包内进入个人设置，分别开启「训练实时活动」「桌面小组件显示训练进度」。默认关闭；通知权限不代替实时活动授权。把 MyFit 从系统小组件库添加到主屏幕。
-2. 只有处于未结束的训练录制页时才投影工作组和休息信息。实时活动在锁屏显示；有灵动岛的机型还显示紧凑、最小和展开布局。桌面小组件支持小号和中号，展示工作组数及休息结束时刻。轻点从系统入口回到 App，不使用鉴权参数或自定义 URL。
+1. 在具备所需权限的原生构建内，打开「我的」，找到「提醒与饮水」下方的「训练时的系统显示」，分别开启「训练实时活动」「桌面小组件显示训练进度」。默认关闭；通知权限不代替实时活动授权。把 MyFit 从系统小组件库添加到主屏幕。
+2. 只有处于未结束的训练录制页时才投影工作组和休息信息。系统允许时，实时活动可在锁屏显示；带灵动岛的 iPhone 才会展示紧凑、最小和展开布局。桌面小组件支持小号和中号，展示工作组数及休息结束时刻。轻点从系统入口回到 App，不使用鉴权参数或自定义 URL。
 3. 离开录制页、完成或放弃训练、关闭对应开关时请求清除显示；不要求先重新授权。未开启时，小组件仅保留打开 App 的入口。iOS 控制刷新和展示时机，不保证小组件即时重绘。应用挂起后，实时活动倒计时停在零，不会倒着增加；它不承担到时提醒，提醒另由应用设置。
 4. 没有可用的共享容器时禁用小组件设置，实时活动独立运行。未授权实时活动时，可单独启用小组件。iPad 仅在 iPadOS 17+ 声明实时活动；无灵动岛设备不会模拟假岛。
 
@@ -47,6 +47,10 @@ swiftc -parse -application-extension ios/App/Shared/*.swift ios/App/WorkoutWidge
 swiftc -swift-version 5 -warnings-as-errors ios/App/Shared/WorkoutSurface.swift ios/Tests/main.swift -o /tmp/MyFitWorkoutTests
 /tmp/MyFitWorkoutTests
 ```
+
+### 现有编译证据
+
+[Actions 候选验证](https://github.com/anapplebeee/myfitness/actions/runs/50003784356)对提交 `816a301e47e7f81017bd11c84d71afe8efd4e20a`（代码树 `daf04503b0563891dff8fb9973edaa21afc7a7d9`）在 `macos-26` 上运行 `npm run ios:check`：`WorkoutWidget` 与 `App` 两个 scheme 的无签名模拟器编译和同步再生成检查都通过。对应[工作流](../.github/workflows/ios-unsigned.yml)只在候选分支自动运行，主分支可手动触发。编译没有启动模拟器安装应用，没有签名、登录、部署或上传；App Group 权限、系统授权、锁屏、灵动岛、小组件刷新等须按下列清单实测。
 
 ## 原生验收清单
 
