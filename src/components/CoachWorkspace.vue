@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onActivated, onMounted, ref } from 'vue';
+import { computed, onActivated, onMounted, ref } from 'vue';
 import { store } from '../store/appStore';
 import type { NavigatePayload } from '../types/nav';
 import { useDeviceCoach } from '../composables/useDeviceCoach';
@@ -13,7 +13,14 @@ const tabs = [['training','训练计划'],['nutrition','饮食目标'],['recap',
 const section = ref<typeof tabs[number][0]>('training');
 const pending = ref(0);
 const device = createBrowserCoach();
-const { capability, available, working, run, cancel, check } = useDeviceCoach(device);
+const { capability, available, working: localWorking, run, cancel: stopLocal, check } = useDeviceCoach(device);
+const settings = ref<InstanceType<typeof CoachProviderSettings>>();
+const working = computed(() => localWorking.value || !!settings.value?.working);
+const external = computed(() => settings.value?.configured ? settings.value.run : undefined);
+function cancel() {
+  stopLocal();
+  settings.value?.cancel();
+}
 onMounted(check);
 onActivated(() => { if (available.value !== null) void check(); });
 </script>
@@ -38,7 +45,7 @@ onActivated(() => { if (available.value !== null) void check(); });
             <path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 16-1l1 2M20 15a8.5 8.5 0 0 1-16 1l-1-2"/>
           </svg>
         </button>
-        <CoachProviderSettings />
+        <CoachProviderSettings ref="settings" :disabled="localWorking" />
       </div>
       <div v-if="store.state.demoMode" class="notice">
         <b>正在浏览示例数据</b>
@@ -46,10 +53,10 @@ onActivated(() => { if (available.value !== null) void check(); });
         <button type="button" class="btn btn--ghost" @click="emit('navigate',{ to: 'me', from: 'coach' })">前往我的</button>
       </div>
       <template v-else>
-        <CoachRecaps v-show="section === 'recap'" :ready="available === true" :working="working" :run="run"
+        <CoachRecaps v-show="section === 'recap'" :ready="available === true" :working="working" :run="run" :external="external"
           @cancel="cancel" @pending="pending = $event" />
         <CoachChat v-for="area in (['training','nutrition'] as const)" v-show="section === area" :key="area"
-          :area="area" :ready="available" :working="working" :run="run"
+          :area="area" :ready="available" :working="working" :run="run" :external="external"
           @navigate="emit('navigate', $event)" @cancel="cancel" />
       </template>
     </div>

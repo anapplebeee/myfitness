@@ -49,6 +49,34 @@
   padding-bottom: 2px;
 }
 
+/* 手机主视图已有 12px 行距，不再把页头留白和父级 gap 叠加。 */
+.me > .page-head,
+.plan > .page-head {
+  margin-bottom: 0;
+  align-items: center;
+}
+.me > .page-head > :first-child,
+.plan > .page-head > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.me > .page-head .page-head__actions,
+.plan > .page-head .page-head__actions {
+  flex: none;
+  padding-bottom: 0;
+}
+.me > .page-head .btn,
+.plan > .page-head .btn,
+.me > .seg .seg__item {
+  min-height: 44px;
+}
+@media (max-width: 359px) {
+  .me > .page-head .btn,
+  .plan > .page-head .btn {
+    padding-inline: 9px;
+  }
+}
+
 .stack-12 > * + * {
   margin-top: var(--sp-3);
 }

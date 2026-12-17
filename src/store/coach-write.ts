@@ -24,14 +24,20 @@ export function current(basis: Basis): boolean {
     && basis.generation === store.generation.value;
 }
 
+/** A second tab may change the durable dataset without bumping this tab's generation. */
+export async function matchesStoredBasis(basis: Basis): Promise<boolean> {
+  if (!current(basis)) return false;
+  const disk = await loadState();
+  return current(basis) && !!disk && !disk.demoMode &&
+    canonicalJson(snapshotFor(disk)) === canonicalJson(snapshotFor(store.state));
+}
+
 /** Only UI confirmation calls this path. Existing store owns the actual write and rollback. */
 async function confirmed(basis: Basis, change: () => string | null | void, message: string): Promise<Result> {
   if (!current(basis)) return failure(staleMessage);
   try {
     if (!await store.flushPending()) return failure('本机尚有未保存的记录，请先检查存储空间。');
-    const disk = await loadState();
-    if (!current(basis) || !disk || disk.demoMode ||
-        canonicalJson(snapshotFor(disk)) !== canonicalJson(snapshotFor(store.state))) {
+    if (!await matchesStoredBasis(basis)) {
       return failure('本机数据已变化，请刷新后重新生成。');
     }
     const result = await store.commitTransfer(() => current(basis) ? change() : staleMessage);

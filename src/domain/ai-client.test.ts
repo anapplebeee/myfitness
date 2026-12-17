@@ -36,6 +36,18 @@ describe('AC-AI02 · 成功路径', () => {
     expect(JSON.parse(captured!.body).model).toBe('test-model');
   });
 
+  it('只向已确认的原地址发送一次，禁止跟随重定向、Cookie 和来源页', async () => {
+    const send = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('redirect'));
+    vi.stubGlobal('fetch', send);
+    try {
+      expect(await callModel(base)).toMatchObject({ ok: false, failure: 'network' });
+      expect(send).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledWith(base.endpoint, expect.objectContaining({
+        method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      }));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('不开启流式（便于统一处理超时与取消）', async () => {
     let body = '';
     const t: AiTransport = async (args) => {

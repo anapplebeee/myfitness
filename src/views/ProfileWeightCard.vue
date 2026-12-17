@@ -19,7 +19,7 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
 </script>
 
 <template>
-  <section class="card card--ink weight">
+  <section class="card card--ink stat-panel weight">
     <div class="weight__top">
       <div>
         <p class="label">当前体重</p>
@@ -36,18 +36,24 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
         <button v-else type="button" class="weight__unset" @click="emit('set-goal')">未设置目标</button>
       </div>
     </div>
-    <Sparkline :points="points" :height="64" tone="progress" />
-    <div v-if="startDate && endDate" class="weight__dates">
-      <span>{{ startDate }}</span>
-      <span>{{ endDate }}</span>
-    </div>
+    <template v-if="points.length > 1">
+      <Sparkline :points="points" :height="64" tone="progress" />
+      <div v-if="startDate && endDate" class="weight__dates">
+        <span>{{ startDate }}</span>
+        <span>{{ endDate }}</span>
+      </div>
+    </template>
+    <p v-else class="weight__hint">
+      {{ points.length ? '再记录一天，就能看到体重趋势。' : '点「记体重」，记录两天就能看到趋势。' }}
+    </p>
   </section>
 </template>
 
 <style scoped>
-.weight {
-  padding: 20px;
-  background: radial-gradient(120% 100% at 100% 0%, var(--ink-glow) 0%, var(--surface-ink) 58%);
+.weight__hint {
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  color: var(--on-panel-muted);
 }
 
 .weight__top {
@@ -68,7 +74,7 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
 
 .weight__value span {
   font-size: 15px;
-  color: rgba(var(--inv-rgb), 0.5);
+  color: var(--on-panel-muted);
   margin-left: 4px;
   letter-spacing: 0;
 }
@@ -91,7 +97,7 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
 }
 
 .weight__delta.tone-neutral {
-  color: rgba(var(--inv-rgb), 0.6);
+  color: var(--on-panel-muted);
 }
 .weight__goal {
   text-align: right;
@@ -100,20 +106,18 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
   gap: 4px;
 }
 
+.weight__goal .tiny { color: var(--on-panel-muted); }
 .weight__goal strong {
   font-size: 16px;
 }
 
 .weight__unset {
-  border: 0;
-  background: transparent;
-  color: rgba(var(--inv-rgb), 0.86);
-  font-size: 14px;
-  font-weight: 650;
-  padding: 0;
-  text-align: right;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--text-inverse);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  padding-inline: var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: rgba(var(--inv-rgb), .10);
   min-height: 44px;
 }
 .weight__dates {
@@ -121,6 +125,6 @@ const emit = defineEmits<{ (e: 'set-goal'): void }>();
   justify-content: space-between;
   margin-top: 6px;
   font-size: 11px;
-  color: rgba(var(--inv-rgb), 0.5);
+  color: var(--on-panel-muted);
 }
 </style>

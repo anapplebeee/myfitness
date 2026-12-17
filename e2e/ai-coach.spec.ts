@@ -186,6 +186,30 @@ test.describe('AI 教练', () => {
     expect(JSON.stringify(state)).not.toContain(TOKEN);
   });
 
+  test('已保存的密钥不会出现在编辑框或随服务商、模型和地址迁移', async ({ page }) => {
+    await configure(page);
+    const saved = await page.evaluate(() => localStorage.getItem('lianji.ai.settings'));
+    await page.locator('.ai').getByRole('button', { name: '设置' }).click();
+    const panel = page.locator('.sheet__panel');
+    const inputs = panel.locator('input');
+    const key = inputs.nth(2);
+    await expect(key).toHaveValue('');
+    await expect(key).toHaveAttribute('placeholder', '留空保留当前密钥');
+    await inputs.nth(1).fill('another-local-model');
+    await expect(key).toHaveAttribute('placeholder', '重新填写 API Key');
+    await key.fill(TOKEN);
+    await panel.getByRole('button', { name: '保存配置' }).click();
+    await expect(panel.getByRole('button', { name: '确认并保存' })).toBeVisible();
+    await inputs.nth(0).fill(endpoint + '/other');
+    await expect(key).toHaveValue('');
+    await expect(panel.getByRole('button', { name: '确认并保存' })).toHaveCount(0);
+    await key.fill(TOKEN);
+    await panel.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+    await expect(key).toHaveValue('');
+    await panel.getByRole('button', { name: '关闭' }).click();
+    expect(await page.evaluate(() => localStorage.getItem('lianji.ai.settings'))).toBe(saved);
+  });
+
   test('动作草稿仅供参考，不显示采纳或计划修改入口', async ({ page }) => {
     await configure(page);
     await page.locator('.ai__input').fill('这周深蹲要不要加重量？');

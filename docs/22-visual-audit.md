@@ -103,6 +103,8 @@ npm run audit:visual
 
 ## 7. 局限
 
+2026-12-17 另加[看板布局与切页首帧回归](../e2e/dashboard-visual.spec.ts)。脚本的告警数、浏览器的显式交互断言和[独立动效测量](33-motion-audit.md#看板改版切页首帧与弹层)是三类证据，应分开记录。
+
 - 使用 Chromium 系浏览器渲染；不是 Android WebView、iOS Safari 或实体设备
 - 不检测动画、过渡、滚动手感
 - 有一个深色视口，不能代表所有深色状态、对比度或方案已经验收

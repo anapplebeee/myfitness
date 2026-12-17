@@ -3,7 +3,7 @@ import { emptyState } from '../store/seed';
 import { reviewId } from '../store/coach-reviews';
 import { conversationRequest, newCoachTemplate, parseCoachReply, type TrainingReply } from './coach-conversation';
 import { createBrowserCoach } from '../lib/browser-coach';
-import { closedPeriod, reviewJobs } from './coach-review';
+import { closedPeriod, previousPeriod, reviewJobs } from './coach-review';
 import { useCoachRules } from './coach-rules';
 import type { Session } from './types';
 
@@ -97,6 +97,25 @@ describe('本机教练契约', () => {
     expect(reviewId(week)).toBe(reviewId(reviewJobs(s, today, { training: 'week', nutrition: 'off' })[0]!));
     s.demoMode = true;
     expect(reviewJobs(s, today, { training: 'session', nutrition: 'week' })).toEqual([]);
+  });
+
+  it('本机前后期只读对照：自报不算零组，缺记与占位不算摄入，单场不硬配前一场', () => {
+    const s = state();
+    s.sessions = [completed, { ...completed, businessDate: '2026-12-03', id: 's2', completionBasis: 'selfReported', exercises: [] }];
+    const training = reviewJobs(s, today, { training: 'week', nutrition: 'off' })[0]!;
+    expect(previousPeriod(s, training)).toMatchObject({
+      start: '2026-11-30', end: '2026-12-06', values: [['训练场次','1','1'], ['实录工作组','未记','1']],
+    });
+    const single = reviewJobs(s, today, { training: 'session', nutrition: 'off' })[0]!;
+    expect(previousPeriod(s, single)).toBeNull();
+    const f = { id: 'f1', slot: 'breakfast' as const, label: 'food', date: '2026-11-15', kcal: 450, protein: 20, createdAt: '2026-11-15T02:00:00Z' };
+    s.foods = [{ ...f, source: 'manual' }, { ...f, id: 'f2', date: '2026-10-21', source: 'plan' }];
+    const nutrition = reviewJobs(s, today, { training: 'off', nutrition: 'month' })[0]!;
+    expect(previousPeriod(s, nutrition)).toBeNull();
+    s.foods.push({ ...f, id: 'f3', date: '2026-10-15', source: 'manual', kcal: 600, protein: 26 });
+    expect(previousPeriod(s, nutrition)).toMatchObject({
+      start: '2026-10-01', end: '2026-10-31', values: [['记录天数','1/31','1/30'], ['实录 kcal','600','450'], ['实录蛋白 g','26','20']],
+    });
   });
 
   it('缺记、来源不明、计划占位都不冒充当前实际摄入，补录后才有新复盘', () => {

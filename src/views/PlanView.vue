@@ -317,8 +317,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
   <div class="plan">
     <header class="page-head">
       <div>
-        <p class="label">周目标</p>
-        <h1 class="page-head__title">把这一周安排明白</h1>
+        <h1 class="page-head__title">周目标</h1>
       </div>
       <div class="page-head__actions">
         <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'today', from: 'plan' })">返回今日</button>
@@ -341,20 +340,21 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
     </div>
 
     <!-- 目标卡 -->
-    <section class="card card--ink goalcard">
+    <section class="card card--ink stat-panel goalcard">
       <div class="goalcard__top">
         <div>
-          <p class="label">本周目标</p>
+          <p class="label">{{ isCurrentWeek ? '本周目标' : '该周目标' }}</p>
           <p class="goalcard__value">
             {{ result.completedOccurrences }}<span>/{{ result.minimumTarget }}</span>
           </p>
-          <p class="goalcard__narr">{{ targetNarrative(result) }}</p>
         </div>
         <div class="goalcard__badge">
           <span class="chip" :class="tone[result.status]">{{ statusLabel(result.status) }}</span>
           <span v-if="result.targetReached && result.status === 'ongoing'" class="tiny goalcard__hint">已达标，进行中</span>
+          <button v-if="goal" class="btn btn--ghost btn--sm goalcard__edit" @click="openTargetEditor">调整最低目标</button>
         </div>
       </div>
+      <p class="goalcard__narr">{{ targetNarrative(result) }}</p>
 
       <div class="goalcard__bar">
         <div class="bar">
@@ -384,7 +384,6 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
         </div>
       </div>
 
-      <button v-if="goal" class="btn btn--ghost btn--sm goalcard__edit" @click="openTargetEditor">调整最低目标</button>
     </section>
 
     <p v-if="result.originalPlanned !== result.adjustedPlanned" class="tiny plan__note">
@@ -394,7 +393,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
     <!-- 日历 -->
     <section class="section">
       <div class="section__head">
-        <h2 class="h2">本周安排</h2>
+        <h2 class="h2">{{ isCurrentWeek ? '本周安排' : '该周安排' }}</h2>
         <span class="tiny">{{ weekOccurrences.length }} 项</span>
       </div>
       <div class="week">
@@ -402,6 +401,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
           v-for="(cell, i) in days"
           :key="cell.date"
           class="day"
+          :aria-current="cell.date === today ? 'date' : undefined"
           :class="[stateTone[cell.primary], { 'is-today': cell.date === today }]"
           @click="openDay(cell)"
         >
@@ -663,10 +663,8 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
   letter-spacing: -0.02em;
 }
 
-.goalcard {
-  padding: 20px;
-  background: radial-gradient(120% 100% at 100% 0%, var(--ink-glow) 0%, var(--surface-ink) 58%);
-}
+.plan > .section { margin-top: var(--sp-2); }
+.plan > .section .h2 { font-weight: var(--fw-bold); }
 
 .goalcard__top {
   display: flex;
@@ -684,14 +682,16 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .goalcard__value span {
+  margin-left: 3px;
   font-size: 20px;
-  color: rgba(var(--inv-rgb), 0.45);
+  color: var(--on-panel-muted);
   font-weight: 500;
 }
 
 .goalcard__narr {
-  font-size: 12px;
-  color: rgba(var(--inv-rgb), 0.55);
+  margin-top: 4px;
+  font-size: var(--fs-caption);
+  color: var(--on-panel-muted);
 }
 
 .goalcard__badge {
@@ -711,35 +711,36 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 
 .goalcard__stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin-top: 16px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-top: var(--sp-4);
 }
 
 .goalcard__stats > div {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  align-items: center;
 }
 
-.goalcard__stats .tiny {
-  color: rgba(var(--inv-rgb), 0.45);
-  font-size: 11px;
+.goalcard__stats > div + div {
+  border-left: 1px solid rgba(var(--inv-rgb), .16);
 }
 
-.goalcard__sub {
-  font-size: 12px;
-  color: rgba(var(--inv-rgb), 0.45);
+.goalcard__stats .tiny, .goalcard__sub {
+  color: var(--on-panel-muted);
+  font-size: var(--fs-micro);
+  text-align: center;
 }
 
 .goalcard__num {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
   letter-spacing: -0.03em;
 }
 
 .goalcard__edit {
-  margin-top: 14px;
+  min-height: 44px;
   background: rgba(var(--inv-rgb), 0.1);
   color: var(--text-inverse);
 }
@@ -760,9 +761,10 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
   align-items: center;
   justify-content: flex-start;
   gap: 4px;
-  min-height: 96px;
-  padding: 10px 4px 9px;
-  border-radius: 15px;
+  min-height: 82px;
+  min-width: 0;
+  padding: 10px 0;
+  border-radius: var(--radius-sm);
   background: var(--card);
   border: 1px solid var(--line);
   transition: transform 0.18s var(--ease-spring);
@@ -787,7 +789,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 .day__badge {
   font-size: 11px;
   line-height: 1;
-  padding: 3px 5px;
+  padding: 3px clamp(0px, (100vw - 360px) / 18, 5px);
   border-radius: 6px;
   background: rgba(var(--ink-rgb), 0.05);
   color: var(--text-2);
@@ -862,8 +864,16 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
 }
 
 .day.is-today {
-  box-shadow: 0 0 0 1.5px var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
 }
+
+.day.is-today.is-scheduled, .day.is-today.is-rest {
+  color: var(--action);
+  background: var(--surface-ink);
+  box-shadow: inset 0 0 0 1px var(--action);
+}
+.day.is-today:is(.is-scheduled, .is-rest) .day__label { color: var(--text-inverse); }
+.day.is-today:is(.is-scheduled, .is-rest) .day__badge { color: var(--action); background: none; }
 
 .plan__legend {
   margin-top: 10px;

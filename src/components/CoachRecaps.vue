@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onActivated, ref, watch } from 'vue';
-import { reviewJobs, describeFacts, reviewActions, summarizeReview, REVIEW_ACTIONS,
+import { reviewJobs, previousPeriod, describeFacts, reviewActions, summarizeReview, REVIEW_ACTIONS,
   type ReviewJob, type ReviewPreferences } from '../domain/coach-review';
 import { businessDate } from '../domain/units';
 import { store } from '../store/appStore';
 import { liveBasis } from '../store/coach-write';
 import { readBook, reviewId, saveBook, type ReviewBook, type ReviewEntry } from '../store/coach-reviews';
-import type { RunDeviceCoach } from '../lib/coach-inference';
+import type { RunCoach } from '../lib/coach-inference';
 
-const props = defineProps<{ ready: boolean; working: boolean; run: RunDeviceCoach }>();
+const props = defineProps<{ ready: boolean; working: boolean; run: RunCoach; external?: RunCoach }>();
 const emit = defineEmits<{ pending: [value: number]; cancel: [] }>();
 const dataset = computed(() => store.state.datasetId);
 const today = ref(businessDate());
@@ -25,6 +25,7 @@ const active = computed(() =>
   jobs.value.find(j => j.key === selected.value) ?? pending.value[0] ?? jobs.value[0]);
 const entry = computed(() => active.value && previous(active.value));
 const summary = computed(() => active.value && entry.value && summarizeReview(active.value, entry.value.action));
+const comparison = computed(() => active.value && entry.value && previousPeriod(store.state, active.value));
 const hasPrefs = computed(() => Object.values(book.value.prefs).some(p => p !== 'off'));
 
 watch(() => pending.value.length, n => emit('pending', n), { immediate: true });
@@ -65,8 +66,10 @@ async function review(source: ReviewEntry['source']) {
   const id = reviewId(job);
   selected.value = job.key;
   error.value = '';
-  const result = source === 'device'
-    ? await props.run(liveBasis(), {
+  const runner = source === 'custom' ? props.external : props.run;
+  if (!runner) return;
+  const result = source !== 'rule'
+    ? await runner(liveBasis(), {
       intent: job.area === 'training' ? 'training-review' : 'nutrition-review',
       context: { facts: job.facts, advice: options.map(action => [action, REVIEW_ACTIONS[action]]) },
     })
@@ -123,10 +126,19 @@ async function review(source: ReviewEntry['source']) {
             <strong>实录统计 · 本机</strong>
             <p>{{ summary.observation }}</p>
             <p class="tiny">{{ summary.missing }}</p>
-            <p><b>{{ entry.source === 'device' ? '端侧 AI 选择的建议' : '本机建议 · 非 AI' }}</b>　{{ summary.next }}</p>
+            <div v-if="comparison" class="comparison" role="group" aria-label="本机前后期对照">
+              <div><b>实录对照</b><span>前期</span><b>本期</b></div>
+              <div v-for="[label, prior, latest] in comparison.values" :key="label">
+                <span>{{ label }}</span><span>{{ prior }}</span><b>{{ latest }}</b>
+              </div>
+              <p class="tiny">前期 {{ comparison.start }}{{ comparison.start === comparison.end ? '' : ' 至 ' + comparison.end }}。只比记录，不推断变化原因。</p>
+            </div>
+            <p><b>{{ entry.source === 'custom' ? '自定义 AI 选择的建议' : entry.source === 'device' ? '端侧 AI 选择的建议' : '本机建议 · 非 AI' }}</b>　{{ summary.next }}</p>
           </div>
           <button v-if="working" type="button" class="btn btn--ghost" @click="emit('cancel')">停止分析</button>
           <button v-else-if="ready && entry?.source !== 'device'" type="button" class="btn btn--action" @click="review('device')">用端侧 AI 复盘</button>
+          <button v-if="external && !working && entry?.source !== 'custom'" type="button" class="btn btn--ghost"
+            @click="review('custom')">用自定义模型复盘</button>
           <button v-if="!entry && !working" type="button" class="btn" :class="ready ? 'btn--ghost' : 'btn--action'"
             @click="review('rule')">查看本机统计</button>
         </template>
@@ -153,6 +165,9 @@ h2 { margin-bottom:6px; }
 .select-job { gap:4px; }
 select { min-width:0; width:100%; font-size:14px; padding:10px; min-height:44px; border:1px solid var(--line-strong); border-radius:12px; background:var(--card); color:var(--text); }
 .result { border-top:1px solid var(--line-strong); padding-top:12px; overflow-wrap:anywhere; gap:6px; }
+.comparison { display:grid; gap:6px; padding:10px; border-radius:12px; background:var(--card); font-size:12px; }
+.comparison div { display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:4px; font-variant-numeric:tabular-nums; }
+.comparison div > :not(:first-child) { text-align:right; }
 .result strong { font-size:13px; color:var(--success-ink); }
 .clear { color:var(--text-2); text-decoration:underline; font-size:13px; min-height:36px; }
 .issue { color:var(--clay); }

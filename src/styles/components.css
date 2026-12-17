@@ -257,6 +257,30 @@ button.chip::after,
   border-color: transparent;
 }
 
+.card--ink :focus-visible {
+  outline-color: var(--action);
+}
+
+/* 统计面板共用标题和底色；录组界面保留自己的焦点层级。 */
+.stat-panel.card--ink {
+  background: var(--panel-bg);
+  padding: clamp(16px, 5vw, 20px);
+}
+.stat-panel .label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-label);
+  color: var(--action);
+}
+.stat-panel .label::before {
+  content: '';
+  width: 5px;
+  height: 11px;
+  background: currentColor;
+  transform: skewX(-18deg);
+}
+
 .card--action,
 .card--lime {
   background: var(--action);
@@ -543,6 +567,16 @@ button.chip::after,
   width: 48px;
   height: 30px;
   border-radius: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* 只在选中时播放。取消选中不会让四个图标同时跳动。 */
+  .tabbar__item.is-active .tabbar__icon {
+    animation: tab-select var(--motion-tab) var(--ease-out);
+  }
+}
+@keyframes tab-select {
+  from { transform: translateY(2px) scale(.86); }
+  to { transform: none; }
 }
 .tabbar__item.is-active .tabbar__icon {
   background: var(--action);

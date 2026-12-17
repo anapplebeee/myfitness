@@ -5,10 +5,11 @@ import {
   activePlan, conversationRequest, parseCoachReply, WEEK, type CoachReply,
 } from '../domain/coach-conversation';
 import { describeConstraints, type TrainingConstraints } from '../domain/coach-constraints';
-import { DEVICE_COACH, RULE_COACH, type Turn } from '../domain/coach-protocol';
+import { buildMealPlan } from '../domain/meal-plan';
+import { DEVICE_COACH, EXTERNAL_COACH, RULE_COACH, type Turn } from '../domain/coach-protocol';
 import type { ReviewArea } from '../domain/coach-review';
 import { readNutritionRequest, readTrainingRequest, useCoachRules } from '../domain/coach-rules';
-import { unavailableMessage, type RunDeviceCoach } from '../lib/coach-inference';
+import { unavailableMessage, type RunCoach } from '../lib/coach-inference';
 import { store } from '../store/appStore';
 import {
   confirmPlan, confirmTargets, current, estimateTargets, liveBasis, staleMessage, type Basis,
@@ -17,10 +18,10 @@ import type { NavigatePayload } from '../types/nav';
 import CoachPlanReview from './CoachPlanReview.vue';
 import NutritionScopeCheck from './NutritionScopeCheck.vue';
 
-type Source = 'device' | 'rule' | 'import';
+type Source = 'device' | 'rule' | 'custom' | 'import';
 type Message = Turn & { source: Source };
 const props = defineProps<{
-  area: ReviewArea; ready: boolean | null; working: boolean; run: RunDeviceCoach;
+  area: ReviewArea; ready: boolean | null; working: boolean; run: RunCoach; external?: RunCoach;
 }>();
 const emit = defineEmits<{ navigate: [payload: NavigatePayload]; cancel: [] }>();
 
@@ -29,7 +30,8 @@ const conversation = ref<Message[]>([]);
 const question = ref('');
 const source = ref<Source | null>(null);
 const chatSource = computed(() => source.value ?? (props.ready ? 'device' : 'rule'));
-const route = computed(() => chatSource.value === 'device' ? DEVICE_COACH : RULE_COACH);
+const route = computed(() => chatSource.value === 'custom' ? EXTERNAL_COACH :
+  chatSource.value === 'device' ? DEVICE_COACH : RULE_COACH);
 const error = ref('');
 const constraints = ref<TrainingConstraints>({});
 const chooseTargets = ref(false);
@@ -45,7 +47,17 @@ const pasted = ref('');
 const feed = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
 const input = ref<HTMLTextAreaElement>();
-const sourceNames: Record<Source,string> = { rule: '本机规则 · 非 AI', device: '端侧 AI · 仅供参考', import: '结构化导入 · 非 AI' };
+const sourceNames: Record<Source,string> = {
+  rule: '本机规则 · 非 AI', device: '端侧 AI · 仅供参考', custom: '自定义 AI · 仅供参考', import: '结构化导入 · 非 AI',
+};
+const meals = computed(() => target.value && accepted.value ? buildMealPlan(target.value.kcal, target.value.protein) : []);
+const mealNames = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
+watch(() => !!props.external, configured => {
+  if (!configured && source.value === 'custom') {
+    source.value = null;
+    error.value = '自定义模型已清除，本次未发送。请重新选择对话来源。';
+  }
+});
 const active = computed(() => activePlan(store.state));
 const samples = computed(() => forTraining.value
   ? ['周二和周六，自重训练', active.value ? '当前计划，每个动作改为 2 组' : '周一、周三、周五，每个动作 2 组']
@@ -122,6 +134,7 @@ async function send(engine: Source = chatSource.value) {
   const origin = liveBasis();
   if (!current(origin)) return;
   if (engine === 'device' && !props.ready) { error.value = unavailableMessage; return; }
+  if (engine === 'custom' && !props.external) { error.value = '请先填写自定义模型设置。'; return; }
   if (!isPaste) source.value = engine;
   error.value = '';
   const previous = plan.value;
@@ -132,29 +145,42 @@ async function send(engine: Source = chatSource.value) {
     showResult({ kind: 'question', text: request.question }, questionText, 'rule', origin);
     return;
   }
-  if (request) {
-    constraints.value = request.constraints;
-    proposal.refineConstraints(request.constraints);
+  // External previews are tentative: dismissing one must not erase or change a valid local draft.
+  const requestConstraints = request?.constraints ?? constraints.value;
+  if (request && engine !== 'custom') {
+    constraints.value = requestConstraints;
+    proposal.refineConstraints(requestConstraints);
   }
   const nutrition = !forTraining.value ? readNutritionRequest(questionText) : undefined;
   if (nutrition) {
-    // 新限制生效后，不能还让用户点开上一份（可能同时更新两项的）估算。
-    clearDraft();
+    // 离线流程立即采用范围；联网取消预览时保留原草案。
+    if (engine !== 'custom' || !nutrition.ok) clearDraft();
     if (!nutrition.ok) {
       chooseTargets.value = true;
       showResult({ kind: 'question', text: nutrition.question }, questionText, 'rule', origin);
       return;
     }
   }
+  if (engine === 'custom' && nutrition?.ok) {
+    const estimate = estimateTargets(nutrition.proteinOnly ? 'protein' : 'formula');
+    if (!estimate.ok) { clearDraft(); error.value = estimate.error + '。本次未发送。'; return; }
+  }
+  const runner = engine === 'custom' ? props.external : props.run;
+  if (!runner) return;
   const result = isPaste ? parseCoachReply(pasted.value, props.area, store.state.profile, { training: constraints.value })
     : engine === 'rule' ? useCoachRules(questionText, props.area, store.state, previous, request)
-    : await props.run(origin, conversationRequest(
+    : await runner(origin, conversationRequest(
       store.state, origin.date, nutrition
         ? { intent: 'nutrition', requestedBasis: nutrition.proteinOnly ? 'protein' : 'formula' }
-        : { intent: 'training', previous, constraints: constraints.value },
-      questionText, conversation.value.filter(t => t.source === 'device').map(t => ({ user: t.user, answer: t.answer })),
+        : { intent: 'training', previous, constraints: requestConstraints },
+      questionText, engine === 'device'
+        ? conversation.value.filter(t => t.source === 'device').map(t => ({ user: t.user, answer: t.answer })) : [],
     ));
   if (!result) return;
+  if (engine === 'custom') {
+    clearDraft();
+    if (request) constraints.value = requestConstraints;
+  }
   if (!result.ok) { error.value = result.error; return; }
   if (isPaste && result.reply.kind !== 'training') { error.value = '仅接受完整训练计划。'; return; }
   showResult(result.reply, isPaste ? '导入一份结构化训练草稿' : questionText, engine, origin);
@@ -244,10 +270,14 @@ function destination() {
       <form v-if="!importing" class="composer" :data-mode="route.mode" :data-destination="route.destination" @submit.prevent="send()">
         <div class="row">
           <b class="speaker">{{ sourceNames[chatSource] }}</b>
-          <button v-if="ready || chatSource === 'device'" type="button" :disabled="working" class="link"
-            @click="source = chatSource === 'device' ? 'rule' : 'device'">
-            {{ chatSource === 'device' ? '改用本机规则' : '改用端侧 AI' }}
-          </button>
+          <div class="engines">
+            <button v-if="external && chatSource !== 'custom'" type="button" :disabled="working" class="link"
+              @click="source = 'custom'; error = ''">用自定义模型</button>
+            <button v-if="chatSource !== 'rule'" type="button" :disabled="working" class="link"
+              @click="source = 'rule'; error = ''">改用本机规则</button>
+            <button v-if="ready && chatSource !== 'device'" type="button" :disabled="working" class="link"
+              @click="source = 'device'; error = ''">改用端侧 AI</button>
+          </div>
         </div>
         <div class="compose-box">
           <textarea ref="input" v-model="question" aria-label="给教练的消息" maxlength="600" rows="2" :disabled="working"
@@ -260,7 +290,10 @@ function destination() {
             </svg>
           </button>
         </div>
-        <p v-if="working" class="tiny" role="status">正在本机生成，可随时停止…</p>
+        <p v-if="working" class="tiny" role="status">
+          {{ chatSource === 'custom' ? '正在等待自定义模型，停止不能撤回已发送的数据。' : '正在本机生成，可随时停止…' }}
+        </p>
+        <p v-else-if="chatSource === 'custom'" class="tiny">先预览，再决定是否发送给第三方。不附上历史对话。</p>
         <p v-else class="tiny">{{ chatSource === 'rule' ? (forTraining ? '识别训练日、自重或哑铃、统一组数。' : '按本机公式估算，不调用模型。')
           : '仅本机处理问题、最近 4 轮 AI 对话及相关汇总。' }}不下载模型，不联网。</p>
         <p v-if="forTraining && requested" class="tiny" aria-label="本轮训练约束">已识别：{{ requested }}</p>
@@ -284,6 +317,15 @@ function destination() {
         <p class="small">{{ target.basis }}</p>
         <div class="row"><span>{{ target.choice === 'protein' ? '热量（保留）' : '热量' }}</span><b>{{ store.state.targetKcal ?? '未设' }} → {{ target.kcal ?? '未设' }} kcal</b></div>
         <div class="row"><span>蛋白</span><b>{{ store.state.targetProtein ?? '未设' }} → {{ target.protein }} g</b></div>
+        <div v-if="meals.length" class="meal-preview" role="group" aria-label="采纳后的四餐安排">
+          <strong>采纳后的四餐安排</strong>
+          <div v-for="meal in meals" :key="meal.slot" class="meal">
+            <span>{{ mealNames[meal.slot] }}</span>
+            <span>{{ meal.kcal }} kcal</span>
+            <span>蛋白 {{ meal.protein }} g</span>
+          </div>
+          <p class="tiny">与饮食页分配一致。只作计划，不计入实录。</p>
+        </div>
         <p v-if="store.state.tdeeAdoption && target.kcal !== store.state.targetKcal" class="tiny">
           更新热量会清除已采纳的自适应热量目标及其撤销记录。
         </p>
@@ -328,7 +370,15 @@ textarea { display:block; resize:vertical; padding:2px; font:inherit; font-size:
 .paste textarea { font-size:13px; padding:10px; border:1px solid var(--line-strong); border-radius:12px; }
 .send { width:42px; height:42px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--action); color:var(--on-action); }
 .send:disabled { background:var(--line-strong); color:var(--text-3); }
-.composer > .row { min-height:28px; margin-bottom:4px; }
+.composer > .row { min-height:28px; margin-bottom:4px; flex-wrap:wrap; }
+.engines { display:flex; flex-wrap:wrap; column-gap:12px; }
+.meal-preview { padding:12px; display:grid; gap:8px; background:var(--paper); border-radius:15px; }
+.meal { display:grid; gap:4px; grid-template-columns:auto 1fr 1.2fr; font-size:13px; font-variant-numeric:tabular-nums; }
+.meal span:not(:first-child) { text-align:right; }
+@media (prefers-reduced-motion:no-preference) {
+  .turn:last-child,.proposal,.targets,.meal-preview { animation:reveal .18s ease-out; }
+  @keyframes reveal { from { opacity:0; transform:translateY(5px); } }
+}
 .composer .tiny { margin-top:8px; }
 .issue { font-size:13px; padding:10px; border-radius:12px; background:var(--warn-soft); color:var(--warn-ink); }
 .import { display:block; margin:4px auto -4px; }

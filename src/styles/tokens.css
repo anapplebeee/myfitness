@@ -77,6 +77,9 @@
   --ink-glow: #20241f;
   /* 反色卡片上的强调色（如体重上升）：浅色下浅鲑，深色下深鲑 */
   --on-ink-warn: #ffb59a;
+  /* 两种主题的训练、营养、体重面板都是深色，不使用纸面上的 --text-3。 */
+  --on-panel-muted: rgba(244, 246, 238, .76);
+  --panel-bg: radial-gradient(96% 128% at 100% 0, #33452c, transparent 82%), var(--surface-ink);
 
   --radius-xl: 30px;
   --radius-lg: 20px;
@@ -154,6 +157,7 @@
     -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
+  --motion-tab: 160ms;
   --motion-sheet-in: 200ms;
   --motion-sheet-out: 140ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);

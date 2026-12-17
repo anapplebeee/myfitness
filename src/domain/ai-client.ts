@@ -57,7 +57,9 @@ export interface AiTransport {
 
 /** 默认传输：真实 fetch。 */
 export const httpTransport: AiTransport = async ({ url, headers, body, signal }) => {
-  const res = await fetch(url, { method: 'POST', headers, body, signal });
+  // The user confirmed this endpoint only. Do not forward the request body across redirects.
+  const res = await fetch(url, { method: 'POST', headers, body, signal, redirect: 'error',
+    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
   const text = await res.text();
   return { status: res.status, text };
 };
@@ -88,7 +90,7 @@ function failureOf(f: AiFailure): { message: string; retryable: boolean } {
         // 浏览器直连第三方时，最常见的原因是端点没有返回 CORS 头。
         // 只说"网络失败"会让用户一直查网络，其实问题在服务端配置。
         message:
-          '网络请求失败。常见原因：端点地址不对，或该端点不允许浏览器跨域访问（缺少 CORS 头）。官方 OpenAI / DeepSeek 接口可以直接用。',
+          '网络请求失败。常见原因：端点地址不对，或该端点不允许浏览器跨域访问（缺少 CORS 头），或端点要求重定向。',
         retryable: true,
       };
     case 'bad_request':

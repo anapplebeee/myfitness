@@ -37,14 +37,16 @@ export type Intent = CoachRequest['intent'];
 
 export const DEVICE_COACH = { mode: 'device', destination: 'this-device' } as const;
 export const RULE_COACH = { mode: 'rule', destination: 'this-device' } as const;
-/** No external execution port, endpoint, credential or transport is defined for this mode. */
+/** Saving settings is never authorization for inference. */
 export const CUSTOM_COACH = { mode: 'custom', destination: 'not-connected', capability: 'configuration-only' } as const;
+
+export const EXTERNAL_COACH = { mode: 'custom', destination: 'external', capability: 'confirm-each-request' } as const;
 
 export type NativeCapability = 'ready' | 'unsupported' | 'not-installed' | 'unavailable';
 export type DeviceCapability = NativeCapability | 'checking' | 'probe-timeout';
 export type Completion = { ok: true; text: string } | { ok: false; capability: Exclude<NativeCapability, 'ready'> };
 
-/** The only executable model port for the workspace. It receives no store methods or commit commands. */
+/** The on-device port never receives an endpoint or credential. It receives no store methods or commit commands. */
 export interface LocalCoachPort {
   readonly mode: typeof DEVICE_COACH.mode;
   readonly destination: typeof DEVICE_COACH.destination;

@@ -16,6 +16,10 @@ const validation = computed(() => parseCoachReply(JSON.stringify(draft.value), '
   { training: props.constraints }));
 const slots = computed(() => draft.value.days.map(d => d.weekday).sort().map(s => WEEK[s - 1]).join('、'));
 const current = computed(() => active.value?.days.map(d => d.slot).sort().map(s => WEEK[s]).join('、'));
+const draftSets = computed(() => draft.value.days.reduce((sum, day) =>
+  sum + day.movements.reduce((n, move) => n + move.sets, 0), 0));
+const activeSets = computed(() => active.value?.days.filter(d => !d.placeholder).reduce((sum, day) =>
+  sum + day.exercises.reduce((n, move) => n + (move.skip ? 0 : move.sets), 0), 0));
 function alternatives(id: string) {
   return catalog.value.filter(e => unitFor(e.id) === unitFor(id));
 }
@@ -34,6 +38,10 @@ function alternatives(id: string) {
     <div class="diff">
       <span>当前</span><span>{{ active ? active.title + ' · ' + current : '未启用计划' }}</span>
       <b>新增</b><b>{{ slots }} · 每周 {{ draft.days.length }} 练</b>
+      <template v-if="validation.ok">
+        <span>计划组数</span>
+        <b>{{ activeSets !== undefined ? activeSets + ' → ' : '' }}{{ draftSets }} 组</b>
+      </template>
     </div>
     <p v-if="limits" class="tiny" aria-label="待保存计划约束">已识别：{{ limits }}。调整限制请返回对话。</p>
     <div v-for="(day, index) in draft.days" :key="index" class="plan-day">

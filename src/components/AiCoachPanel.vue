@@ -8,7 +8,7 @@
  * - 模型输出仅供审阅，允许打开手工计划页，不直接修改任何事实
  * - 失败要说清原因和下一步，不能只弹"出错了"
  */
-import { computed, onBeforeUnmount, onDeactivated, ref } from 'vue';
+import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import { useToast } from '../composables/useToast';
 import { useSheetBack } from '../composables/useBackLayer';
@@ -37,8 +37,16 @@ const settings = ref<AiSettings>(loadAiSettings());
 const configured = computed(() => isAiConfigured(settings.value));
 
 const showConfig = ref(false);
-const draftSettings = ref<AiSettings>({ ...settings.value });
+const draftSettings = ref<AiSettings>({ ...settings.value, apiKey: '' });
 const confirmingEgress = ref(false);
+const reuseSavedKey = ref(false);
+
+function targetChanged() {
+  draftSettings.value.apiKey = '';
+  reuseSavedKey.value = false;
+  confirmingEgress.value = false;
+}
+watch(showConfig, open => { if (!open) targetChanged(); }, { flush: 'sync' });
 
 // 返回键/边缘返回先关配置面板
 useSheetBack(showConfig, () => { showConfig.value = false; });
@@ -67,12 +75,15 @@ const SYSTEM_PROMPT = [
 ].join('\n');
 
 function openConfig(): void {
-  draftSettings.value = { ...settings.value };
+  // Never populate a DOM input with a stored credential.
+  draftSettings.value = { ...settings.value, apiKey: '' };
+  reuseSavedKey.value = configured.value;
   confirmingEgress.value = false;
   showConfig.value = true;
 }
 
 function applyProvider(p: AiProvider): void {
+  targetChanged();
   draftSettings.value.provider = p;
   const preset = PROVIDER_PRESETS[p];
   if (preset.endpoint) {
@@ -88,7 +99,10 @@ const host = computed(() => endpointHost(draftSettings.value.endpoint));
 function confirmAndSave(): void {
   const e = draftSettings.value.endpoint.trim();
   const m = draftSettings.value.model.trim();
-  const k = draftSettings.value.apiKey.trim();
+  const sameTarget = settings.value.provider === draftSettings.value.provider &&
+    settings.value.endpoint === e && settings.value.model === m;
+  const keep = sameTarget && reuseSavedKey.value && configured.value;
+  const k = draftSettings.value.apiKey.trim() || (keep ? settings.value.apiKey : '');
   if (!e || !m || !k) {
     push('端点、模型名、Key 都要填', 'error');
     return;
@@ -102,7 +116,7 @@ function confirmAndSave(): void {
   }
 
   // 首次外发、或端点变了，都要用户再确认一次
-  const needConfirm = !settings.value.egressConfirmed || settings.value.confirmedEndpoint !== e;
+  const needConfirm = !keep || !settings.value.egressConfirmed || settings.value.confirmedEndpoint !== e;
   if (needConfirm && !confirmingEgress.value) {
     confirmingEgress.value = true;
     return;
@@ -112,7 +126,7 @@ function confirmAndSave(): void {
   resetAnswer();
   draftSettings.value.egressConfirmed = true;
   draftSettings.value.confirmedEndpoint = e;
-  settings.value = { ...draftSettings.value };
+  settings.value = { ...draftSettings.value, endpoint: e, model: m, apiKey: k };
   saveAiSettings(settings.value);
   showConfig.value = false;
   confirmingEgress.value = false;
@@ -398,13 +412,18 @@ onBeforeUnmount(stopRequest);
           </div>
 
           <label class="tiny">端点地址</label>
-          <input v-model="draftSettings.endpoint" class="input" placeholder="https://…/chat/completions" />
+          <input v-model="draftSettings.endpoint" class="input" placeholder="https://…/chat/completions"
+            autocomplete="off" spellcheck="false" @input="targetChanged" />
 
           <label class="tiny" style="display: block; margin-top: 10px">模型名</label>
-          <input v-model="draftSettings.model" class="input" placeholder="deepseek-chat" />
+          <input v-model="draftSettings.model" class="input" placeholder="deepseek-chat"
+            autocomplete="off" spellcheck="false" @input="targetChanged" />
 
           <label class="tiny" style="display: block; margin-top: 10px">API Key</label>
-          <input v-model="draftSettings.apiKey" class="input" type="password" placeholder="sk-…" />
+          <input v-model="draftSettings.apiKey" class="input" type="password" autocomplete="off" spellcheck="false"
+            :placeholder="reuseSavedKey ? '留空保留当前密钥' : '重新填写 API Key'"
+            @input="reuseSavedKey = false; confirmingEgress = false" />
+          <p class="tiny ai__note">切换服务商或更改端点、模型后，需重新填写密钥并确认外发。</p>
 
           <!-- 首次外发确认：必须明确说清发给谁 -->
           <div v-if="confirmingEgress" class="ai__consent">

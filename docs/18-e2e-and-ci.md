@@ -34,13 +34,14 @@
 
 | 入口 | 代表用例 |
 | --- | --- |
-| 训练与计划 | [开训与落盘](../e2e/training.spec.ts)、[训练链路完整性](../e2e/training-integrity.spec.ts)、[负荷建议](../e2e/load-guidance.spec.ts) |
+| 训练与计划 | [开训与落盘](../e2e/training.spec.ts)、[训练链路完整性](../e2e/training-integrity.spec.ts)、[循环动作示范](../e2e/exercise-demo.spec.ts)、[负荷建议](../e2e/load-guidance.spec.ts) |
 | 饮食、体重与目标 | [饮食记录](../e2e/food.spec.ts)、[营养估算](../e2e/nutrition-estimate.spec.ts)、[采纳与撤销](../e2e/adopt-tdee.spec.ts) |
-| 教练 | [本机规则与模拟端侧模型](../e2e/coach-harness.spec.ts)、[自定义配置不外发](../e2e/coach-provider.spec.ts)、[旧问答假服务](../e2e/ai-coach.spec.ts) |
-| 数据、同步与离线 | [导入导出](../e2e/transfer.spec.ts)、[自托管 v1 同步](../e2e/sync.spec.ts)、[离线](../e2e/pwa-offline.spec.ts)、[升级](../e2e/pwa-update.spec.ts) |
-| 布局与交互 | [窄屏核对及录组](../e2e/visual-review.spec.ts)、[动画](../e2e/motion.spec.ts)、[多视口审计](22-visual-audit.md) |
+| 教练 | [本机规则与模拟端侧模型](../e2e/coach-harness.spec.ts)、[配置不外发](../e2e/coach-provider.spec.ts)、[逐次确认与第三方假服务](../e2e/coach-external.spec.ts)、[旧问答假服务](../e2e/ai-coach.spec.ts) |
+| 数据、同步与离线 | [导入导出](../e2e/transfer.spec.ts)、[模式隔离、恢复与同步确认](../e2e/data-safety.spec.ts)、[自托管 v1 同步](../e2e/sync.spec.ts)、[离线](../e2e/pwa-offline.spec.ts)、[升级](../e2e/pwa-update.spec.ts) |
+| 布局与交互 | [窄屏核对及录组](../e2e/visual-review.spec.ts)、[动画](../e2e/motion.spec.ts)、[多视口审计](22-visual-audit.md)、[四个视口与切页首帧](../e2e/dashboard-visual.spec.ts) |
+| Android 进度与通知 | [Web 侧桥接、版本顺序与清理](../src/composables/useWorkoutSurface.test.ts)、[Java 快照](../android/app/src/test/java/app/lianji/fit/WorkoutSnapshotTest.java)、[真机专项清单](20-android-device-testing.md#训练进度通知和小组件验收) |
 
-自托管 E2E 使用本机真实同步服务、隔离端口和临时数据，覆盖已实现的 v1 行为；不代表 v2 或商业云跨设备已验收。教练测试明确区分规则、模拟端侧会话与本机假 HTTP 服务，不需要真实用户数据、密钥或云账号。
+自托管 E2E 使用本机真实同步服务、隔离端口和临时数据，覆盖已实现的 v1 行为；不代表 v2 或商业云跨设备已验收。教练测试明确区分本机规则、模拟端侧会话、浏览器拦截的第三方请求与旧问答假 HTTP 服务，不需要真实用户数据、密钥或云账号。原生桥接测试模拟系统，不等同于 Android 通知权限、桌面小组件或后台到点实测。
 
 ## 4. 测试辅助的关键约定
 
@@ -64,6 +65,8 @@ Playwright 为各测试提供隔离上下文；使用 `e2e/helpers.ts` 的 `rese
 1. Node.js 22：安装锁定依赖，运行两项类型检查、前端单测、后端契约及构建。
 2. Playwright Chromium：跑生产产物 E2E 与多视口视觉审计，保存审计截图；失败时另外保留迹证。
 3. Android：Java 21 与预装 SDK 编译并校验调试 APK。出包不等于安装或真机验收。
+
+本地的 [E2E 脚本](../scripts/run-e2e.mjs)先执行应用类型检查、构建，再启动 Vite 预览；CI 直接调用 Playwright，由[配置](../playwright.config.ts)重新构建并启动静态服务器。二者都不复用 `verify` 的原始产物；`verify` 中的 `typecheck:e2e` 也不执行浏览器测试。比较时记录源提交、锁文件、环境和启动方式。
 
 本地默认使用系统 Edge。Linux 或没有 Edge 时：
 
@@ -107,5 +110,5 @@ E2E_CHANNEL=chromium npm run test:e2e -- --workers=1 --retries=0
 | 无障碍 | 局部角色、键盘和字号回归，不等于完整无障碍审计 |
 | 真机 | 浏览器多视口不是实体 Android/iOS；见[设备验收](20-android-device-testing.md) |
 | 并发同步 | 现有 v1 契约和若干冲突路径不证明 v2、防复活或无跨标签页写冲突 |
-| 端侧模型 | 模拟适配器只验证应用流程，不证明真实中文推理、模型质量或识别所有约束 |
+| 教练模型 | 端侧模拟与请求拦截仅验证应用流程，不证明真实推理、接口兼容/CORS、中文理解或模型质量 |
 | 性能 | 独立性能记录与布局审计不能替代实体设备帧耗和长时会话验收 |

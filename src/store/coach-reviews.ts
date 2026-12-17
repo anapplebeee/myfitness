@@ -2,7 +2,7 @@ import { isReviewAction, type ReviewAction, type ReviewJob, type ReviewPreferenc
 import { canonicalJson, stableHash } from '../domain/transfer';
 import { KEYS } from './storageKeys';
 
-export interface ReviewEntry { id: string; source: 'device' | 'rule'; action: ReviewAction }
+export interface ReviewEntry { id: string; source: 'device' | 'rule' | 'custom'; action: ReviewAction }
 export interface ReviewBook { prefs: ReviewPreferences; entries: ReviewEntry[] }
 export const emptyBook = (): ReviewBook => ({ prefs: { training: 'off', nutrition: 'off' }, entries: [] });
 
@@ -22,7 +22,7 @@ export function readBook(dataset: string): ReviewBook {
     if (Array.isArray(input?.entries)) for (const entry of input.entries.slice(0, 48)) {
       // Legacy free-form summaries are intentionally not displayed. Keep period preferences.
       if (!entry || typeof entry.id !== 'string' || !/^[0-9a-f]{16}-[0-9a-f]+$/.test(entry.id) ||
-          !['device','rule'].includes(entry.source) || !isReviewAction(entry.action)) continue;
+          !['device','rule','custom'].includes(entry.source) || !isReviewAction(entry.action)) continue;
       book.entries.push({ id: entry.id, source: entry.source, action: entry.action });
     }
   } catch { return emptyBook(); }

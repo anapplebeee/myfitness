@@ -50,6 +50,12 @@ const emit = defineEmits<{ (e: 'add', ml: number): void }>();
           <span class="ring__num ring__num--water">{{ pct ?? 0 }}<span>%</span></span>
         </div>
       </div>
+      <!-- 无记录或无目标只显示水杯，不把未记录伪装成 0%，也不挪动快捷按钮。 -->
+      <svg v-else class="water-cup" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M14 12h36l-5 39a4 4 0 0 1-4 3H23a4 4 0 0 1-4-3z" />
+        <path d="M17 31c11-7 19 7 30 0l-2.7 20a4 4 0 0 1-4 3H23a4 4 0 0 1-4-3z" fill="currentColor" fill-opacity=".16" />
+        <path d="M23 18h6m-5 6h3m-2 13h5m-4 7h3" />
+      </svg>
     </div>
     <div class="water-card__actions">
       <button v-for="ml in amounts" :key="ml" class="btn btn--ghost btn--sm" @click="emit('add', ml)">
@@ -64,16 +70,31 @@ const emit = defineEmits<{ (e: 'add', ml: number): void }>();
   display: flex;
   flex-direction: column;
   gap: 12px;
+  justify-content: space-between;
 }
 .water-card__main {
+  min-height: 84px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
 .water-card__text { min-width: 0; }
+.water-card__text .label { color: var(--text-2); font-size: var(--fs-label); }
+.water-card__text .h3 { font-size: 23px; line-height: 1.1; margin: 3px 0; font-weight: var(--fw-bold); }
+.water-card__text .tiny { font-size: var(--fs-caption); font-weight: var(--fw-regular); }
+.water-cup {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  margin-inline: 8px;
+  padding: 8px;
+  color: var(--sky-ink);
+  background: var(--sky-soft);
+  border-radius: 50%;
+}
 .water-card__actions { display: flex; gap: 8px; }
-.water-card__actions .btn { flex: 1; }
+.water-card__actions .btn { flex: 1; min-height: 44px; padding-inline: 4px; }
 .ring--water {
   --size: 84px;
   background:

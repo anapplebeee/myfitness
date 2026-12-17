@@ -167,7 +167,7 @@
 | AC-T01 | 1511463 | 同上 | 内容库模式标注 5 条通过（含 8 个错标修正） | 同上 | QA / 2026-10-24 | 部分通过（仅 D 层） |
 
 | AC-C08 | 内容包 | Node 22 / Vitest 3 + Edge headless | 授权校验 18 项通过；动作库 44→103；授权卡片实测展示 | docs/evidence/W06/AC-C08-licensing.md | QA / 2026-10-24 | 部分通过（C 层 + 手工 E） |
-| AC-C09 | Android 备份 | Temurin 21 + SDK 35 + aapt | APK 内实测 llowBackup=0x0；backup_rules 与 data_extraction_rules 均已配置。**卸载/换机提示未做，未真机验证** | docs/evidence/W17/AC-C09-android-backup.md | QA / 2026-10-25 | 部分通过（E 层，缺真机） |
+| AC-C09 | Android 备份 | Temurin 21 + SDK 35 + aapt | APK 内实测 `allowBackup=0x0`；backup_rules 与 data_extraction_rules 均已配置。**卸载/换机提示未做，未真机验证** | docs/evidence/W17/AC-C09-android-backup.md | QA / 2026-10-25 | 部分通过（E 层，缺真机） |
 
 | AC-S01 | S7 | Node 22 / Vitest 3 + 真实 HTTP | 协议语义：health 不泄露、认证失败不建空数据集、显式初始化须带条件头与幂等键、条件读 304、datasetId 绑定；13 项通过 | docs/evidence/W16/AC-S01-S09-sync.md | QA / 2026-10-25 | 部分通过（I 层；缺真机） |
 | AC-S02 | S7 | 同上 | 退避与错误分类、拉取 304、网络异常保留 pending；10 项通过。**未做断网强杀重启的真机链路** | 同上 | QA / 2026-10-25 | 部分通过（D 层） |
@@ -190,3 +190,13 @@
 其余 36 条 AC 未执行，状态保持"未执行"，不得因本轮有代码而推定通过。
 
 QA 验收总体结论见 [docs/qa/2026-10-24-acceptance.md](qa/2026-10-24-acceptance.md)：**有条件通过**——可内部演示，不可对外称达到 M1；G0 七项文档阻塞仍未关闭。
+
+### 2026-12-17 试用版新增复核项
+
+以下不覆盖上表其他批次的回执，也不表示新的发布门禁已经通过。记录验收时仍用同一提交和构建产物。
+
+| 功能 | 可复验 | 不能推断 |
+| --- | --- | --- |
+| 工作区自定义教练 | [请求回归](../e2e/coach-external.spec.ts)检查逐次授权、预览与发送一致、过期阻止、草案二次确认和离线回退由用户主动选择；旧问答密钥变更见[独立回归](../e2e/ai-coach.spec.ts)。 | 未验证具体服务商跨域、真实模型回答、费用或设备性能。 |
+| Android 训练系统显示 | [模拟桥接](../src/composables/useWorkoutSurface.test.ts)与[快照逻辑](../android/app/src/test/java/app/lianji/fit/WorkoutSnapshotTest.java)只证明各自条件下投影、更新和清理。 | 当前安装包、运行时权限、锁屏、系统调度及桌面表现，仍需 APK 和[设备实测](20-android-device-testing.md#训练进度通知和小组件验收)。 |
+| 高频页面与动画 | [看板布局回归](../e2e/dashboard-visual.spec.ts)覆盖四个浏览器视口、浅深主题、减少动态效果、饮水连续点击和过渡中的弹层。 | 不是所有页面像素比对、所有状态或 Android 帧耗。 |

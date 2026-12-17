@@ -114,6 +114,20 @@ check('MainActivity 存在', await exists(mainActivity));
 if (await exists(mainActivity)) {
   const src = await readFile(mainActivity, 'utf8');
   check('MainActivity 继承 BridgeActivity', src.includes('BridgeActivity'));
+  const register = src.indexOf('registerPlugin(WorkoutSurfacePlugin.class)');
+  check('训练状态插件在创建 Capacitor 桥前注册', register >= 0 && register < src.indexOf('super.onCreate('));
+}
+
+const main = join(root, 'android', 'app', 'src', 'main');
+const manifest = await readFile(join(main, 'AndroidManifest.xml'), 'utf8').catch(() => '');
+const widgetReceiver = manifest.match(/<receiver\b[^>]*android:name="\.WorkoutWidget"[\s\S]*?<\/receiver>/)?.[0] ?? '';
+check('桌面训练组件已注册且不向其他应用导出',
+  widgetReceiver.includes('android:exported="false"') &&
+  widgetReceiver.includes('android.appwidget.action.APPWIDGET_UPDATE') &&
+  widgetReceiver.includes('@xml/workout_widget_info'));
+for (const path of ['java/app/lianji/fit/WorkoutSurfacePlugin.java', 'java/app/lianji/fit/WorkoutWidget.java',
+  'res/xml/workout_widget_info.xml', 'res/layout/workout_widget.xml']) {
+  check('系统训练进度文件存在', await exists(join(main, path)), path);
 }
 
 // 5. 构建工具链（只报告，不作为失败项）
@@ -121,14 +135,15 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 function findJava() {
-  if (process.env.JAVA_HOME && existsSync(join(process.env.JAVA_HOME, 'bin', 'java.exe'))) {
+  const binary = process.platform === 'win32' ? 'java.exe' : 'java';
+  if (process.env.JAVA_HOME && existsSync(join(process.env.JAVA_HOME, 'bin', binary))) {
     return process.env.JAVA_HOME;
   }
-  for (const base of ['C:\\Program Files\\Eclipse Adoptium', 'C:\\Program Files\\Java']) {
+  for (const base of ['C:\\Program Files\\Eclipse Adoptium', 'C:\\Program Files\\Java', '/usr/lib/jvm', '/usr/local/lib/jvm']) {
     if (!existsSync(base)) continue;
     for (const d of readdirSync(base)) {
       const home = join(base, d);
-      if (existsSync(join(home, 'bin', 'java.exe'))) return home;
+      if (existsSync(join(home, 'bin', binary))) return home;
     }
   }
   return null;
@@ -138,12 +153,12 @@ function findSdk() {
   for (const p of [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT]) {
     if (p && existsSync(p)) return p;
   }
-  const guess = join(homedir(), 'AppData', 'Local', 'Android', 'Sdk');
-  return existsSync(guess) ? guess : null;
+  return [join(homedir(), 'AppData', 'Local', 'Android', 'Sdk'), join(homedir(), 'Library', 'Android', 'sdk'),
+    join(homedir(), 'Android', 'Sdk'), '/usr/local/lib/android/sdk'].find((path) => existsSync(path)) ?? null;
 }
 
 const javaHome = findJava();
-check('[环境] JDK 可用', Boolean(javaHome), javaHome ?? '未安装：无法编译 APK（winget install EclipseAdoptium.Temurin.21.JDK）');
+check('[环境] Java 运行时可用', Boolean(javaHome), javaHome ?? '未找到 Java，请配置 JDK 21 的 JAVA_HOME');
 const sdkHome = findSdk();
 check('[环境] Android SDK 可用', Boolean(sdkHome), sdkHome ?? '未找到：见 docs/19-android.md');
 
@@ -163,7 +178,7 @@ if (fail.length) {
 }
 console.log('配置检查全部通过（可执行 npx cap sync android）');
 if (envWarn.length) {
-  console.log(`环境缺失 ${envWarn.length} 项：无法在本机编译 APK，需安装 JDK 与 Android SDK`);
+  console.log(`环境缺失 ${envWarn.length} 项：请先处理上方 WARN，再用 npm run android:build 验证 APK`);
 }
 process.exit(0);
 

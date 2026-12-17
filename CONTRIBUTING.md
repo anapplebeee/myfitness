@@ -34,15 +34,15 @@ Issue / PR 请写清提交 SHA、平台版本、最短复现、预期结果和�
 
 ## 验证门槛
 
-应用改动以 `npm run verify` 与针对同一产物的 `npm run test:e2e` 作为本地门禁。界面改动没有新增 E2E 时，在提交信息里写明理由。纯文档改动通常按工作流路径过滤跳过自动 CI；在本地复核链接、锚点、图片、命令和状态说明，不把跳过写成通过。
+应用改动以 `npm run verify` 与同一提交的 `npm run test:e2e`（会重新构建） 作为本地门禁。界面改动没有新增 E2E 时，在提交信息里写明理由。纯文档改动通常按工作流路径过滤跳过自动 CI；在本地复核链接、锚点、图片、命令和状态说明，不把跳过写成通过。
 
-- 教练约束与复盘协议：`npm test -- src/domain/coach-gate.test.ts src/domain/coach-conversation.test.ts`；端到端用 `npm run test:e2e -- e2e/coach-harness.spec.ts e2e/coach-provider.spec.ts`。
+- 教练约束与复盘协议：`npm test -- src/domain/coach-gate.test.ts src/domain/coach-conversation.test.ts`；端到端用 `npm run test:e2e -- e2e/coach-harness.spec.ts e2e/coach-provider.spec.ts e2e/coach-external.spec.ts e2e/ai-coach.spec.ts`。
 - 用例必须区分本机规则、合成模拟和真实设备模型。覆盖约束冲突、事实来源、用户确认及重新打开后的保存结果。模型不可用不能标为推理通过；重跑通过不能抹去初次失败。报告真实退出码与未测范围。
-- 扩大分发前，先将私人样例替换为合成夹具，再核对源码、打包文件、截图和发布历史里的数据与素材授权。没有可复现的真机和发布回执，不宣称对应能力已公开可用。
+- 扩大分发前，先将私人样例替换为合成夹具，再核对源码、打包文件、截图和发布历史里的数据与素材授权。没有可复现的真机和发布回执，不宣称对应能力已公开可用。Android 的状态通知、锁屏和小组件须另外执行[设备复验](docs/20-android-device-testing.md#训练进度通知和小组件验收)。
 
 ## 文档地图
 
-见[流程文档 §7](docs/process/development-workflow.md#7-文档地图)。
+见[技术文档索引](docs/README.md)，其中区分了当前实现、设计目标与历史验收证据。
 
 ## 现状
 

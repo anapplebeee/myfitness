@@ -202,7 +202,7 @@ a {
 }
 
 /*
- * 非标签路由（数据页、设置等）的上浮淡入。
+ * 非标签路由（数据页、设置等）的轻淡入。
  *
  * 离场刻意不做动画：Transition 是 out-in 模式，离场 0.32s + 入场 0.32s
  * 意味着点一下要等 640ms 才看到新内容——体感就是"页面卡住了"。
@@ -213,13 +213,11 @@ a {
 }
 
 .rise-enter-active {
-  transition: transform 0.2s var(--ease-out), opacity 0.2s var(--ease-out);
+  transition: opacity var(--motion-tab) var(--ease-out);
 }
 
-.rise-enter-from,
-.rise-leave-to {
-  transform: translateY(10px);
-  opacity: 0;
+.rise-enter-from {
+  opacity: .76;
 }
 
 /*
@@ -280,47 +278,32 @@ a {
 }
 
 /*
- * 左右切页（点标签时）：纯推挤，两页都不透明、并排移动。
- * next = 新页从右进、旧页往左退；prev 反之。
- * 离场页绝对定位，避免两页同时存在时把容器撑高。
+ * 点击切页与跟手滑动是两条路径。点击只让新页轻淡入，反馈交给底栏。
+ * 不移动整页长列表，也不把它变成 fixed 弹层的包含块。旧页立即让出命中区，
+ * 避免抢点按；跟手手势仍由上面的 stage 接管。
  */
 .slide-next-enter-active,
-.slide-next-leave-active,
-.slide-prev-enter-active,
-.slide-prev-leave-active {
-  transition: transform 0.26s var(--ease-out);
-  will-change: transform;
-}
-
-/* 入场页提一层：离场页是绝对定位，亚像素重叠时保证新页在上 */
-.slide-next-enter-active,
 .slide-prev-enter-active {
-  position: relative;
-  z-index: 1;
+  transition: opacity var(--motion-tab) var(--ease-out);
 }
 
-.slide-next-leave-active,
-.slide-prev-leave-active {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-}
-
-.slide-next-enter-from {
-  transform: translateX(100%);
-}
-
-.slide-next-leave-to {
-  transform: translateX(-100%);
-}
-
+.slide-next-enter-from,
 .slide-prev-enter-from {
-  transform: translateX(-100%);
+  opacity: .76;
 }
 
-.slide-prev-leave-to {
-  transform: translateX(100%);
+.stage__pane > .slide-next-leave-active,
+.stage__pane > .slide-prev-leave-active {
+  /* scoped 的 .train/.me 等会写 display:flex/grid。必须让旧页从第一帧就退出布局，
+     否则动作库等长列表会把新页顶到数千像素以下，直至 Vue 卸载旧页。 */
+  display: none !important;
+  transition: none;
+}
+
+/* 透明度也会建立层叠上下文。进场中打开弹层，不能把它压在导航或顶栏下面。 */
+.stage__pane > :is(.slide-next-enter-active, .slide-prev-enter-active, .rise-enter-active):has(.sheet) {
+  opacity: 1;
+  transition: none;
 }
 
 .sheet-enter-active { --sheet-motion: var(--motion-sheet-in); }
@@ -458,7 +441,7 @@ a {
 }
 
 .tabbar__item {
-  transition: transform 0.16s var(--ease-smooth), color 0.16s ease, background-color 0.18s ease;
+  transition: transform var(--motion-tab) var(--ease-smooth), color var(--motion-tab) ease;
 }
 
 .tabbar__item:active {

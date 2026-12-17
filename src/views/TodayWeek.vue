@@ -45,6 +45,9 @@ const notes = computed(() => props.days
         <span class="week__status">{{ stateNames[day.primary] }}</span>
       </div>
     </div>
+    <div v-if="result.minimumTarget" class="bar week__progress" aria-hidden="true">
+      <div class="bar__fill" :style="{ '--fill-ratio': Math.min(1, result.completedOccurrences / result.minimumTarget) }" />
+    </div>
     <div :id="description" class="week__summary">
       <p v-if="result.minimumTarget" class="week__metric">
         <strong>{{ result.completedOccurrences }}</strong>
@@ -101,10 +104,18 @@ const notes = computed(() => props.days
 .is-missed { color: var(--clay); }
 .is-today { color: var(--text-inverse); background: var(--surface-ink); box-shadow: inset 0 0 0 1px var(--action); }
 .is-today time, .is-today .week__status { color: var(--action); }
-.week__summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.week__progress { height: 5px; background: rgba(var(--ink-rgb), .08); }
+.week__progress .bar__fill { background: var(--progress-ink); }
+.week__summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
 .week__metric { font-size: var(--fs-label); color: var(--text-2); }
 .week__metric strong { font-size: var(--fs-h2); color: var(--text); }
 .week__badge { margin-left: 6px; font-size: var(--fs-caption); }
+@media (min-width: 780px) {
+  .week { padding: var(--sp-5); gap: var(--sp-4); }
+  .week__strip { flex: 1; gap: 5px; }
+  .week__day { align-content: center; gap: var(--sp-3); }
+  .week__day time { font-size: 22px; }
+}
 @media (max-width: 359px) {
   .week { padding-inline: 10px; }
   .week__strip { gap: 1px; }

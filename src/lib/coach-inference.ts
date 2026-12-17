@@ -4,10 +4,23 @@ import type { Profile } from '../domain/types';
 
 export const unavailableMessage = '本机中文模型不可用，未自动切换。';
 export interface InferenceState { capability: DeviceCapability; working: boolean }
-export type RunDeviceCoach = (basis: CoachBasis, request: CoachRequest) => Promise<Parsed | null>;
+export type RunCoach = (basis: CoachBasis, request: CoachRequest) => Promise<Parsed | null>;
 const deadline = Symbol('coach-deadline');
 
-async function bounded<T>(
+export function requestGuard(request: CoachRequest) {
+  if (request.intent === 'training') {
+    const { scheduledDays, allowedDays, forbiddenDays, ...rest } = request.context.constraints;
+    return { training: { ...rest, scheduledDays: scheduledDays?.slice(), allowedDays: allowedDays?.slice(),
+      forbiddenDays: forbiddenDays?.slice() } };
+  }
+  if (request.intent === 'nutrition') {
+    const choice = request.context.requestedBasis;
+    return choice === 'formula' || choice === 'protein' ? { proteinOnly: choice === 'protein' } : null;
+  }
+  return { review: request.context.advice.map(([id]) => id) };
+}
+
+export async function bounded<T>(
   controller: AbortController, limit: number, operation: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const { signal } = controller;
@@ -59,16 +72,12 @@ export function createCoachInference(
     publish();
   }
 
-  const run: RunDeviceCoach = async (basis, request) => {
+  const run: RunCoach = async (basis, request) => {
     if (disposed || generation) return null;
     if (capability !== 'ready') return fail(unavailableMessage);
     if (!access.profileWhenCurrent(basis)) return fail(access.staleMessage);
-    if (request.intent === 'nutrition' && request.context.requestedBasis !== 'protein' &&
-        request.context.requestedBasis !== 'formula') return fail('请先选择要估算的目标。');
-    // Capture this request's scope before handing it to the adapter or yielding to another turn.
-    const guard = request.intent === 'training' ? { training: request.context.constraints }
-      : request.intent === 'nutrition' ? { proteinOnly: request.context.requestedBasis === 'protein' }
-      : { review: request.context.advice.map(([id]) => id) };
+    const guard = requestGuard(request);
+    if (!guard) return fail('请先选择要估算的目标。');
     const controller = new AbortController();
     generation = controller;
     publish();

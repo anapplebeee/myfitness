@@ -19,6 +19,7 @@ export interface ReviewJob extends WindowRange {
   key: string;
   label: string;
   area: ReviewArea;
+  period?: Period;
   facts: Facts;
   available: boolean;
 }
@@ -101,11 +102,32 @@ export function reviewJobs(state: Readonly<AppState>, today: string, prefs: Revi
     const range = closedPeriod(today, frequency);
     const facts = area === 'training' ? trainingFacts(state, range) : nutritionFacts(state, range);
     const period = { day: '昨日', week: '上周', month: '上月' }[frequency];
-    jobs.push({ ...range, key: [area, frequency, range.start].join(':'), area, facts,
+    jobs.push({ ...range, key: [area, frequency, range.start].join(':'), area, period: frequency, facts,
       label: period + (area === 'nutrition' ? '饮食' : '训练'),
       available: Boolean(area === 'training' ? facts.sessions : facts.entries) });
   }
   return jobs;
+}
+
+/** A local-only comparison of adjacent closed periods. Never infer a trend from missing diary days. */
+export function previousPeriod(state: Readonly<AppState>, job: ReviewJob) {
+  if (state.demoMode || !job.available || !job.period) return null;
+  const range = closedPeriod(job.start, job.period);
+  if (job.area === 'training') {
+    const prior = trainingFacts(state, range);
+    if (!prior.sessions) return null;
+    return { ...range, values: [
+      ['训练场次', String(prior.sessions), String(job.facts.sessions)],
+      ['实录工作组', String(prior.workSets ?? '未记'), String(job.facts.workSets ?? '未记')],
+    ] };
+  }
+  const prior = nutritionFacts(state, range);
+  if (!prior.entries) return null;
+  return { ...range, values: [
+    ['记录天数', prior.recordedDays + '/' + range.days, job.facts.recordedDays + '/' + job.days],
+    ['实录 kcal', String(prior.recordedKcal), String(job.facts.recordedKcal)],
+    ['实录蛋白 g', String(prior.recordedProteinG), String(job.facts.recordedProteinG)],
+  ] };
 }
 
 export function describeFacts(job: ReviewJob): string {

@@ -208,14 +208,13 @@ function onCustomSaved(): void {
  * 已完成的直接打开记录，已顺延的明确告知会记为加练，
  * 避免"练完了还能再练一次，周目标却没动"。
  */
-function daySummary(day: { title: string; exercises: Array<{ exerciseId: string; skip?: boolean }> }): string {
-  if (isPlaceholderDay(day as never)) return '动作清单待补充，不能开训';
+function daySummary(day: { title: string; exercises: Array<{ exerciseId: string; skip?: boolean }> }): string[] {
+  if (isPlaceholderDay(day as never)) return ['动作清单待补充，不能开训'];
   const names = day.exercises.map((item) => {
     const name = exerciseName(item.exerciseId);
     return item.skip ? name + '（跳过）' : name;
   });
-  if (names.length <= 4) return names.join(' · ');
-  return names.slice(0, 3).join(' · ') + ' · 等 ' + String(names.length) + ' 个动作';
+  return names.length <= 4 ? names : [...names.slice(0, 3), `等 ${names.length} 个动作`];
 }
 
 function startFromTemplate(dayId: string): void {
@@ -543,7 +542,7 @@ function loadMoreHistory(): void {
           </div>
           <p class="small template__sub">{{ currentTemplate.subtitle }}</p>
 
-          <div class="stack gap-8">
+          <div class="stack gap-8 train__days">
             <button
               v-for="day in orderedDays"
               :key="day.id"
@@ -563,8 +562,8 @@ function loadMoreHistory(): void {
               </span>
               <span class="day__body">
                 <span class="h3">{{ day.title }}</span>
-                <span class="tiny">
-                  {{ day.summary }}
+                <span class="tiny day__moves">
+                  <span v-for="(name, index) in day.summary" :key="index">{{ name }}</span>
                 </span>
               </span>
               <span v-if="day.chip" class="chip chip--sm" :class="day.chip.cls">
@@ -897,6 +896,9 @@ function loadMoreHistory(): void {
 }
 .train__quick .btn { min-height: 50px; padding-inline: 8px; }
 .train__seg { margin-top: 4px; }
+.train__seg + .section { margin-top: var(--sp-1); }
+.train .section__head { align-items: center; margin-bottom: var(--sp-2); }
+.train .section__head .btn { min-height: 44px; }
 .train__seg .seg__item { min-height: 44px; }
 .train .section__head h2 { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
 
@@ -985,9 +987,17 @@ function loadMoreHistory(): void {
   transition: transform 0.2s var(--ease-spring), box-shadow 0.2s var(--ease-out);
 }
 
-.day:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-float);
+@media (min-width: 780px) {
+  .train__days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .day:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-float);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .day:hover { transform: none; }
 }
 
 .day__badge {
@@ -1004,9 +1014,18 @@ function loadMoreHistory(): void {
 }
 .day__badge--done { color: var(--success-ink); background: var(--success-soft); }
 .day--today .day__badge { color: var(--on-action); background: var(--action); }
-.day--today { border-color: var(--text); }
-.day__body .h3 { font-weight: var(--fw-bold); }
-.day__body .tiny { font-size: var(--fs-caption); word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.day--today {
+  background: linear-gradient(110deg, color-mix(in srgb, var(--action) 13%, transparent), transparent 88%), var(--card);
+  border-color: color-mix(in srgb, var(--action-ink) 58%, var(--card));
+}
+.day__body .h3 { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
+.day__moves {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
 .day > svg { flex: none; }
 @media (max-width: 380px) {
   .day { padding-inline: 10px; gap: 8px; }

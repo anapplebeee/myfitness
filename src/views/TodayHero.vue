@@ -36,6 +36,8 @@ const next = computed(() => session.value && workoutCursor(session.value));
 const volume = computed(() => session.value && sessionVolumeGrams(session.value));
 const exercises = computed(() => props.todayPlan?.exercises.filter((ex) => !ex.skip) ?? []);
 const skipped = computed(() => (props.todayPlan?.exercises.length ?? 0) - exercises.value.length);
+// 模板标题的名称和重点分别排版。没有分隔符的自定义标题原样保留。
+const titleBreak = computed(() => props.heroTitle.indexOf(' · '));
 const label = computed(() => {
   if (state.value === 'planned') return '今日计划';
   if (state.value === 'live' && session.value?.status === 'paused') return '已暂停';
@@ -58,7 +60,12 @@ function onPrimary(): void {
           {{ label }}
           <span v-if="state === 'live' && session">· {{ shortDate(session.businessDate) }} 开始</span>
         </p>
-        <h1 class="hero__title">{{ heroTitle }}</h1>
+        <h1 class="hero__title">
+          <template v-if="titleBreak > 0">
+            {{ heroTitle.slice(0, titleBreak) }}<span class="hero__focus"><span class="hero__divider">{{ ' · ' }}</span>{{ heroTitle.slice(titleBreak + 3) }}</span>
+          </template>
+          <template v-else>{{ heroTitle }}</template>
+        </h1>
 
         <p v-if="state === 'planned' && exercises.length" class="hero__summary">
           {{ exercises.length }} 个动作 · {{ todayPlanSets }} 个工作组
@@ -174,6 +181,18 @@ function onPrimary(): void {
   word-break: keep-all;
   margin: 9px 0 6px;
 }
+@media (max-width: 779px) {
+  .hero__divider { color: var(--action); font-weight: var(--fw-bold); white-space: pre; }
+  .hero__focus {
+    display: inline-block;
+    width: 100%;
+    margin-top: 3px;
+    color: rgba(var(--inv-rgb), .92);
+    font-size: .78em;
+    font-weight: var(--fw-medium);
+    letter-spacing: .02em;
+  }
+}
 .hero__summary {
   color: rgba(var(--inv-rgb), .86);
   font-size: var(--fs-label);
@@ -231,7 +250,8 @@ function onPrimary(): void {
   font-size: var(--fs-caption);
 }
 @media (max-width: 359px) {
-  .hero__art { width: 38%; }
+  .hero__art { width: 40%; }
+  .hero__detail { column-gap: 8px; font-size: var(--fs-caption); }
   .hero__actions { gap: 6px; }
 }
 </style>

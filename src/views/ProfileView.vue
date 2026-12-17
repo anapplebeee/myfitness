@@ -4,6 +4,7 @@ import { store, derived } from '../store/appStore';
 import { EXERCISE_PACKS, packSummary } from '../content/packs';
 import GoalsPanel from '../components/GoalsPanel.vue';
 import ProfileWeightCard from './ProfileWeightCard.vue';
+import WorkoutSurfaceSettings from '../components/WorkoutSurfaceSettings.vue';
 import { formatWeightChange, weightTrendTone } from '../domain/weight';
 import NutritionProposal from '../components/NutritionProposal.vue';
 import { ACTIVITY_FACTORS, normalizeActivityFactor } from '../domain/nutrition-policy';
@@ -20,7 +21,7 @@ import {
   markAutostartGuideShown,
   shouldShowAutostartGuide,
 } from '../domain/autostart-guide';
-import { restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
+import { lastRestNotifyError, restNotifyEnabled, setRestNotifyEnabled } from '../composables/useRestNotification';
 import { parseNutritionGoal } from '../domain/nutrition-input';
 import AdaptiveTdeePanel from '../components/AdaptiveTdeePanel.vue';
 import type { NavigatePayload } from '../types/nav';
@@ -117,6 +118,7 @@ function saveWaterGoal(input: HTMLInputElement): void {
 
 async function enableNotifications(): Promise<void> {
   await requestNotifyPermission();
+  if (notifyPermission.value === 'granted') lastRestNotifyError.value = null;
   await applyReminderSchedule();
 }
 
@@ -419,7 +421,7 @@ function clearNutrition(): void {
 </script>
 
 <template>
-  <div class="me">
+  <div class="me" :class="{ 'me--body': tab === 'body' }">
     <header class="page-head">
       <div>
         <p class="label">我的</p>
@@ -438,7 +440,11 @@ function clearNutrition(): void {
     </div>
 
     <button class="card me-link" type="button" @click="openCoach">
-      <span>
+      <svg class="me-link__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+        <path d="M10 3.5c.8 5.5 2.3 7.3 7.5 8.5-5.2 1.1-6.7 3-7.5 8.5C9.1 15 7.7 13.1 2.5 12 7.7 10.8 9.1 9 10 3.5Z"/>
+        <path d="M19 2.5v5M16.5 5h5"/>
+      </svg>
+      <span class="me-link__text">
         <span class="h3">教练</span>
         <span class="tiny">训练建议与进展</span>
       </span>
@@ -803,7 +809,10 @@ function clearNutrition(): void {
           </button>
         </div>
         <p v-if="notifyError" class="tiny reminder__error">{{ notifyError }}</p>
+        <p v-if="restNotify && lastRestNotifyError" class="tiny reminder__error" role="status">{{ lastRestNotifyError }}</p>
       </div>
+
+      <WorkoutSurfaceSettings />
 
       <!-- 外观：设备私有偏好，属于设置，不属于"数据" -->
       <div class="card">
@@ -885,8 +894,8 @@ function clearNutrition(): void {
         </div>
       </div>
     </Transition>
-  </div>
 
+    <!-- 保持单一页面根节点，让路由的 Transition 也能接入「我的」。 -->
     <Transition name="sheet">
       <div v-if="showAutostartGuide" class="sheet" @click.self="dismissAutostartGuide">
         <div class="sheet__panel">
@@ -912,8 +921,8 @@ function clearNutrition(): void {
         </div>
       </div>
     </Transition>
-
-  </template>
+  </div>
+</template>
 
 <style scoped>
 .me {
@@ -938,7 +947,22 @@ function clearNutrition(): void {
 
 /* 身体数据四项（当前体重 / BMI / 身高 / 目标体重）两列排，避免挤成一行 */
 .bodydata__grid--body {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bodydata__grid--body > label:last-child { grid-column: 1 / -1; }
+
+@media (min-width: 940px) {
+  .me--body {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  }
+  .me--body > * { grid-column: 1 / -1; }
+  .me--body > .me-link { grid-column: 1; grid-row: 3; }
+  .me--body > .weight { grid-column: 1; grid-row: 4; }
+  .me--body > .weight + .bodydata { grid-column: 2; grid-row: 3 / 5; }
+  .bodydata__grid--body { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .bodydata__grid--body > .bodyfield { grid-column: span 3; }
+  .bodydata__grid--body > label.bodyfield { grid-column: span 2; }
 }
 
 .bodyfield {
@@ -1202,10 +1226,20 @@ function clearNutrition(): void {
   gap: 12px;
   width: 100%;
   text-align: left;
-  padding: 14px 16px;
-  margin-bottom: 12px;
+  padding: 12px 16px;
 }
-.me-link span:first-child {
+.me-link__icon {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  color: var(--action-ink);
+  background: var(--action-soft);
+}
+.me-link__text .h3 { font-weight: var(--fw-bold); }
+.me-link__text {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;

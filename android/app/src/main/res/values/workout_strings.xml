@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_channel">训练进度与休息计时</string>
+    <string name="workout_title">训练中</string>
+    <string name="workout_rest">组间休息</string>
+    <string name="workout_return">回到训练</string>
+    <string name="workout_progress">工作组 %1$d/%2$d</string>
+    <string name="workout_widget_name">MyFit 训练</string>
+    <string name="workout_widget_description">打开 MyFit，也可在「我的」中允许显示本场训练进度。</string>
+    <string name="workout_today">今日训练</string>
+    <string name="workout_open">打开 MyFit ›</string>
+    <string name="workout_rest_until">休息至 %1$s</string>
+    <string name="workout_updated">%1$s 更新 · 回到训练</string>
+</resources>

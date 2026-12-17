@@ -3,6 +3,8 @@
 版本：1.0；2026-10-23；状态：最终 v1 的目标数据模型，不是当前本地数据库或导出格式定义。范围见 [00](00-v1-baseline.md)，统计规则见 [09](09-checkin-model.md)，协议见 [02](02-architecture.md)。
 
 > 当前预览中的 AppState 版本为 2，IndexedDB 结构版本为 1，备份和现行同步快照各有独立的 v1 格式；这些版本不互换。当前实体使用稳定字符串 ID，不要求 UUID。
+>
+> 自 `e08820f` 起，新[备份](../src/domain/transfer.ts)和[同步快照](../src/domain/snapshot.ts)都显式带 `records.demoMode`。导入旧备份时，字段缺失表示标记未知，沿用本机模式；不是自动转成个人档。新备份若与本机模式不同，不允许合并。详见[兼容性回归](../src/store/transfer-presence.test.ts)。
 
 ## 1. 通用约定
 

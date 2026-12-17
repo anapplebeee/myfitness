@@ -6,10 +6,10 @@
 
 | 范围 | 当前 |
 | --- | --- |
-| 导航与教练 | 四个底部入口为今日、训练、饮食、我的。周目标由今日或训练进入，教练由我的进入；[教练工作区](34-coach-workspace.md) 使用本机规则或已就绪的端侧适配器，自定义服务仅预览配置。 |
+| 导航与教练 | 四个底部入口为今日、训练、饮食、我的。周目标由今日或训练进入，教练由我的进入；[教练工作区](34-coach-workspace.md) 使用本机规则或就绪端侧适配器；配置自定义模型不联网，只有授权本次预览后才发送。 |
 | 存储与恢复 | IndexedDB 为主；限额内写 localStorage 镜像，从有效副本中选择较新的快照。读取错误不等于新装：无法确认本地记录时提示重试或恢复，不播种覆盖。 |
-| 备份与同步 | 新备份是 `myfit-export` v1，历史品牌导出可校验导入。备份完整性校验不等于同步 SHA-256 哈希或认证。现行自托管同步为 v1；[同步契约 v2](sync-contract.md) 仍待实现与验收。 |
-| 图像与 Android | PWA 只预缓存核心资源，其他插图按需获取；CI 的 [Android Debug APK 构建](../.github/workflows/verify.yml) 不代表真机验收。 |
+| 备份与同步 | 新备份是 `myfit-export` v1，历史品牌导出可校验导入。示例标记和兼容性见[恢复与清空说明](privacy-policy.md)。备份完整性校验不等于同步 SHA-256 哈希或认证。现行自托管同步为 v1；[同步契约 v2](sync-contract.md) 仍待实现与验收。 |
+| 图像与 Android | [模板动作图解](31-training-flow.md)随应用资源加载，参考照片按需获取；CI 的 [Android Debug APK 构建](../.github/workflows/verify.yml) 不代表真机验收。 |
 
 下文的尺寸、数据量、回归数与已知边界为当期记录。当前运行方式以 [README](../README.md) 和 [E2E 与 CI](18-e2e-and-ci.md) 为准。
 
@@ -230,12 +230,3 @@ node scripts/serve.mjs dist 4173   # 无 vite 的静态服务（用于截图验�
 ```
 
 截图验证需先起本地服务，再用 `scripts/cdp-check.mjs` 通过 CDP 驱动。截图产物在 `shots/`，已加入 `.gitignore`。
-
-
-
-
-
-
-
-
-

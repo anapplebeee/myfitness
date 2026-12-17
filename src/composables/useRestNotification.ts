@@ -33,6 +33,7 @@ export function restNotifyEnabled(): boolean {
 }
 
 export function setRestNotifyEnabled(on: boolean): void {
+  if (!on && typeof window !== 'undefined') void disarmRestNotification();
   try {
     localStorage.setItem(PREF_KEY, on ? 'on' : 'off');
     } catch (err) {
@@ -50,6 +51,8 @@ async function loadPlugin() {
 }
 
 let webTimer: number | null = null;
+let revision = 0;
+let pending = Promise.resolve();
 
 function clearWebTimer(): void {
   if (webTimer !== null) {
@@ -63,9 +66,20 @@ function clearWebTimer(): void {
  *
  * @param endAtMs 休息结束的绝对时间戳（与持久化的 restEndsAt 同源）
  */
-export async function armRestNotification(endAtMs: number | null): Promise<void> {
-  await disarmRestNotification();
-  if (endAtMs === null) return;
+export function armRestNotification(endAtMs: number | null): Promise<void> {
+  clearWebTimer();
+  const version = ++revision;
+  // Capacitor calls are asynchronous. Serialise cancel → schedule so a slow earlier
+  // schedule cannot resurrect an alarm after skip, finish or a rapid +30 / −15.
+  const run = () => replaceRestNotification(endAtMs, version);
+  pending = pending.then(run, run);
+  return pending;
+}
+
+async function replaceRestNotification(endAtMs: number | null, version: number): Promise<void> {
+  if (version !== revision) return;
+  await cancelNative();
+  if (version !== revision || endAtMs === null || !Number.isFinite(endAtMs)) return;
   if (!restNotifyEnabled()) return;
 
   const delay = endAtMs - Date.now();
@@ -93,9 +107,10 @@ export async function armRestNotification(endAtMs: number | null): Promise<void>
     try {
       const { LocalNotifications } = await loadPlugin();
       const perm = await LocalNotifications.checkPermissions();
+      if (version !== revision || !restNotifyEnabled() || endAtMs <= Date.now()) return;
       if (perm.display !== 'granted') {
-        const asked = await LocalNotifications.requestPermissions();
-        if (asked.display !== 'granted') return;
+        lastRestNotifyError.value = '请先在「我的」中开启本机通知';
+        return;
       }
       await LocalNotifications.schedule({
         notifications: [
@@ -146,20 +161,24 @@ export async function armRestNotification(endAtMs: number | null): Promise<void>
 }
 
 /** 取消待触发的休息通知（跳过休息、改时间、结束训练时调用）。 */
-export async function disarmRestNotification(): Promise<void> {
-  clearWebTimer();
+export function disarmRestNotification(): Promise<void> {
+  return armRestNotification(null);
+}
+
+async function cancelNative(): Promise<void> {
   if (!isNative()) return;
   try {
     const { LocalNotifications } = await loadPlugin();
     await LocalNotifications.cancel({ notifications: [{ id: NOTIFY_ID }] });
-    } catch (err) {
-    /* 没有待取消的通知时取消会抛错，忽略 */
+    await LocalNotifications.removeDeliveredNotificationsById({ ids: [NOTIFY_ID] });
+  } catch {
+    lastRestNotifyError.value = '未能清除之前的休息提醒，请检查系统通知';
   }
 }
 
-/** 网页端首次需要请求权限；原生在 arm 时按需请求。 */
+/** 网页端首次需要请求权限；原生只从设置页显式申请，不在记录一组时弹窗。 */
 export async function ensureRestNotifyPermission(): Promise<void> {
-  if (isNative()) return;
+  if (isNative() || !restNotifyEnabled()) return;
   if (typeof Notification === 'undefined') return;
   if (Notification.permission !== 'default') return;
   try {

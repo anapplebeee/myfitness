@@ -367,7 +367,6 @@ function goFood(): void {
 
     <!-- 首屏只有一个开练入口，空状态补充另外两个记录入口。 -->
     <section v-else class="card empty-guide">
-      <p class="label">从第一条记录开始</p>
       <h2 class="h2">先记一笔，之后才有趋势</h2>
       <p class="small empty-guide__lead">
         可以直接开始训练，也可以先记下今天的体重和饮食。
@@ -467,6 +466,7 @@ function goFood(): void {
   gap: 6px;
 }
 
+.empty-guide .h2 { font-weight: var(--fw-bold); }
 .empty-guide__lead {
   margin-top: 4px;
   color: var(--text-2);
@@ -485,7 +485,14 @@ function goFood(): void {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 780px) {
+  .today {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .today > * { grid-column: 1 / -1; }
+  .today > .nutrition, .today > .water, .today > .empty-guide { grid-column: auto; }
   .today__lead { grid-template-columns: 1.2fr 1fr; }
+  .empty-guide__actions { margin-top: auto; padding-top: var(--sp-3); }
 }
 .quick__card .label {
   font-size: var(--fs-label);
@@ -493,7 +500,10 @@ function goFood(): void {
 }
 .quick__card .tap-go { float: right; }
 .quick__card svg { margin-top: auto; }
-.quick__card .stat__value { line-height: 1.15; }
+.quick__card .stat__value { line-height: 1.15; overflow-wrap: anywhere; }
+@media (max-width: 359px) {
+  .quick__card .stat__value { font-size: 24px; }
+}
 .quick__card .tiny { margin-bottom: var(--sp-1); }
 .quick__card {
   display: flex;

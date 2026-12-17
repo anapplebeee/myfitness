@@ -13,6 +13,7 @@ import { immersive } from './composables/useImmersive';
 import { editingTemplateId, editingTemplateDraft, closeTemplateEditor, openSessionId, liveSessionId } from './composables/useOverlay';
 import { forgetArrival, originOf, setIntent } from './composables/useNavigation';
 import { useReminders } from './composables/useReminders';
+import { installWorkoutSurface } from './composables/useWorkoutSurface';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { App as NativeApp } from '@capacitor/app';
 import { requestBack, resetBackLayers, setBackFallback } from './composables/useBackLayer';
@@ -105,6 +106,7 @@ let dayTimer = 0;
 let removeBackButton: PluginListenerHandle | undefined;
 let removeAppState: PluginListenerHandle | undefined;
 let uninstallPersist: (() => void) | undefined;
+let surface: ReturnType<typeof installWorkoutSurface>;
 
 onMounted(async () => {
   route.value = routeFromHash();
@@ -115,6 +117,7 @@ onMounted(async () => {
    */
   const { setupReminders } = useReminders();
   void setupReminders();
+  surface = installWorkoutSurface();
   window.addEventListener('hashchange', onHashChange);
   motionPreference?.addEventListener?.('change', syncMotionPreference);
 
@@ -141,6 +144,7 @@ onMounted(async () => {
       void NativeApp.minimizeApp();
     });
     removeAppState = await NativeApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void surface?.resume();
       if (!isActive && store.ready.value && !store.initError.value) void store.flushPending();
     });
   }
@@ -157,6 +161,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  surface?.stop();
   uninstallPersist?.();
   window.removeEventListener('hashchange', onHashChange);
   motionPreference?.removeEventListener?.('change', syncMotionPreference);

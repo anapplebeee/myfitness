@@ -501,12 +501,18 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 </script>
 
 <template>
-  <div class="me">
+  <div class="me food-page">
     <header class="page-head">
       <div>
-        <p class="label">饮食</p>
-        <h1 class="page-head__title">{{ isToday ? '今天吃了什么' : `${shortDate(selectedDate)}吃了什么` }}</h1>
+        <h1 class="page-head__title">{{ isToday ? '今日饮食' : '饮食记录' }}</h1>
       </div>
+      <button class="btn btn--ghost btn--sm date-nav__copy" type="button" @click="copyPreviousDay">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <rect x="8" y="8" width="12" height="13" rx="2" />
+          <path d="M6 16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+        {{ isToday ? '复制昨日' : '复制前一天' }}
+      </button>
     </header>
 
     <!-- 日期切换：昨晚忘了记，今天还能补；不允许记未来 -->
@@ -524,32 +530,15 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
           <path d="M3.5 10h17M8 3.5v3M16 3.5v3" />
         </svg>
       </button>
-      <button class="btn btn--ghost btn--sm date-nav__copy" type="button" @click="copyPreviousDay">
-        {{ isToday ? '复制昨日' : '复制前一天' }}
-      </button>
     </div>
 
     <!-- nutrition card -->
-    <section class="card card--ink nutrition">
+    <section class="card card--ink stat-panel nutrition">
       <div class="nutrition__top">
         <div>
           <p class="label">{{ isToday ? '今日实录' : '当日实录' }}</p>
           <p class="nutrition__kcal">
             {{ macros.entryCount ? macros.kcal : '—' }}<span v-if="targetKcal">/ {{ targetKcal }} kcal</span><span v-else> kcal</span>
-          </p>
-          <button
-            v-if="isToday && (!targetKcal || canReview)"
-            type="button"
-            class="nutrition__unset nutrition__unset--btn"
-            @click="emit('navigate', { to: 'me', from: 'food', focus: { kind: 'nutrition' } })"
-          >
-            {{ canReview ? '核对饮食并估算目标' : '去设置目标' }}
-          </button>
-          <p v-if="!isToday" class="tiny nutrition__note">未保存当日目标，仅显示记录</p>
-          <p v-if="macros.plans" class="tiny nutrition__note">{{ macros.plans }} 笔计划估算未计入</p>
-          <p v-if="macros.uncertain" class="tiny nutrition__note">{{ macros.uncertain }} 笔待核对，未计入</p>
-          <p v-if="isToday && !targetKcal && !canReview" class="tiny nutrition__note" data-testid="tdee-hint">
-            {{ adaptiveTdeeHint(adaptive) }}
           </p>
         </div>
         <div v-if="kcalPct !== null" class="ring" :style="{ '--pct': kcalPct }">
@@ -557,7 +546,21 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
             <span class="ring__num">{{ kcalPct }}<span>%</span></span>
           </div>
         </div>
+        <button
+          v-if="isToday && (!targetKcal || canReview)"
+          type="button"
+          class="nutrition__unset"
+          @click="emit('navigate', { to: 'me', from: 'food', focus: { kind: 'nutrition' } })"
+        >
+          {{ canReview ? '核对饮食并估算目标' : '去设置目标' }}
+        </button>
       </div>
+      <p v-if="!isToday" class="tiny nutrition__note">未保存当日目标，仅显示记录</p>
+      <p v-if="macros.plans" class="tiny nutrition__note">{{ macros.plans }} 笔计划估算未计入</p>
+      <p v-if="macros.uncertain" class="tiny nutrition__note">{{ macros.uncertain }} 笔待核对，未计入</p>
+      <p v-if="isToday && !targetKcal && !canReview" class="tiny nutrition__note" data-testid="tdee-hint">
+        {{ adaptiveTdeeHint(adaptive) }}
+      </p>
       <!-- 三大宏量都展示：carb/fat 已经采集，不展示等于白采 -->
       <div class="nutrition__macro">
         <div>
@@ -598,7 +601,7 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
     />
 
     <!-- meals -->
-    <section class="stack gap-10">
+    <section class="stack gap-10 meals">
       <div v-for="slot in slots" :key="slot.id" class="card meal">
         <div class="meal__head">
           <div class="row gap-10">
@@ -915,31 +918,28 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   cursor: not-allowed;
 }
 
-.nutrition {
-  background: radial-gradient(120% 100% at 100% 0%, var(--ink-glow) 0%, var(--surface-ink) 58%);
-  padding: 20px;
-}
-
 .nutrition__top {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: var(--sp-2);
+  min-height: 80px;
 }
 
-.nutrition__note { margin-top: 6px; color: rgba(var(--inv-rgb), 0.76); }
-.nutrition__top > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.nutrition__note { margin-top: 6px; }
+.nutrition__top > div:first-child { flex: 1 1 134px; min-width: 0; overflow-wrap: anywhere; }
 .nutrition__kcal {
-  font-size: 40px;
+  margin-top: 4px;
+  font-size: clamp(32px, 10vw, 40px);
   font-weight: 700;
   letter-spacing: -0.045em;
   line-height: 1;
 }
 
-.nutrition .label,
 .nutrition .tiny,
 .nutrition__kcal span {
-  color: rgba(var(--inv-rgb), 0.76);
+  color: var(--on-panel-muted);
 }
 .nutrition__kcal span {
   display: inline-block;
@@ -950,12 +950,6 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   margin-left: 4px;
 }
 
-@media (max-width: 360px) {
-  .nutrition__kcal span {
-    display: block;
-    margin: 5px 0 0;
-  }
-}
 .ring__inner {
   display: flex;
   flex-direction: column;
@@ -1003,32 +997,58 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
 }
 
 .nutrition__macro {
-  margin-top: 18px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(var(--inv-rgb), .16);
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr;
-  gap: 12px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+  overflow-wrap: anywhere;
 }
 
-.nutrition__unset {
-  margin-top: 6px;
-  color: rgba(var(--inv-rgb), 0.5);
+.nutrition__macro .tiny:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-caption);
 }
-
+.nutrition__macro .tiny:first-child::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--progress);
+}
+.nutrition__macro > :nth-child(2) .tiny:first-child::before { background: #97c5ff; }
+.nutrition__macro > :nth-child(3) .tiny:first-child::before { background: #ffbd80; }
 .nutrition__macro strong {
   display: block;
-  font-size: 15px;
-  margin: 5px 0 7px;
+  font-size: var(--fs-h3);
+  margin-top: 3px;
 }
-
-.nutrition__partial {
-  display: block;
-  margin-top: -4px;
-  color: rgba(var(--inv-rgb), 0.58);
+.nutrition__partial { display: block; }
+.nutrition__unset {
+  min-height: 44px;
+  color: var(--text-inverse);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  padding-inline: var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: rgba(var(--inv-rgb), .10);
 }
+.nutrition .ring { --size: 80px; }
 
-.ring {
-  --size: 92px;
+@media (min-width: 780px) {
+  .food-page {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+  }
+  .food-page > .page-head, .date-nav, .meals, .me__note { grid-column: 1 / -1; }
+  .meals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
 }
 
 .meal {
@@ -1041,6 +1061,19 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   justify-content: space-between;
   gap: 12px;
 }
+
+.meal__head > .row { flex: none; }
+.meal__head .h3 { font-weight: var(--fw-bold); }
+.meal__actions .btn {
+  min-height: 44px;
+  padding-inline: 11px;
+}
+.meal__actions .btn:last-child {
+  background: var(--action-soft);
+  color: var(--action-ink);
+  font-weight: var(--fw-bold);
+}
+.meal__item .recent__body { overflow-wrap: anywhere; }
 
 .meal__badge {
   width: 34px;
@@ -1262,26 +1295,27 @@ const isCustomSelected = computed(() => Boolean(selected.value?.id.startsWith('c
   margin: 10px 0 8px;
 }
 
-.nutrition__unset--btn {
-  margin-top: 6px;
-  border: 0;
-  background: transparent;
-  color: rgba(var(--inv-rgb), 0.78);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 0;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  min-height: 44px;
-}
 .meal__frequent {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 10px;
 }
-.meal__frequent .tiny {
-  flex: none;
+.meal__frequent .tiny { flex: none; }
+.meal__frequent .chip {
+  font-size: var(--fs-label);
+  padding-inline: 10px;
+  height: 30px;
+}
+.meal__frequent .frequent__row {
+  margin: 0;
+  padding-block: var(--sp-2);
+}
+@media (max-width: 359px) {
+  .meal { padding: var(--sp-3); }
+  .meal__head { gap: var(--sp-2); }
+  .meal__head > .row { gap: 6px; }
+  .meal__actions .btn { padding-inline: 8px; }
 }
 
 /* 手动录入：两行两列 + 一个整行按钮 */

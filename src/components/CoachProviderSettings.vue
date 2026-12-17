@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef } from 'vue';
 import { useSheetBack } from '../composables/useBackLayer';
 import { useToast } from '../composables/useToast';
 import { previewCoachProvider, readCoachProvider, serializeCoachProvider, type CoachProvider } from '../domain/coach-provider';
 import { CUSTOM_COACH } from '../domain/coach-protocol';
 import { KEYS } from '../store/storageKeys';
+import { store } from '../store/appStore';
+import { current, matchesStoredBasis, staleMessage } from '../store/coach-write';
+import { createProviderCoach, type ExternalState } from '../lib/provider-coach';
+import CoachProviderConsent from './CoachProviderConsent.vue';
 
+defineProps<{ disabled?: boolean }>();
 const { push } = useToast();
 const modal = ref<HTMLDialogElement>();
 const title = ref<HTMLElement>();
@@ -20,12 +25,21 @@ const preview = ref<Extract<ReturnType<typeof previewCoachProvider>, { ok: true 
 let persisted = false;
 
 // 不放入 Vue 响应式状态、表单提交、存储或日志。只保留当前教练页的临时输入，
-// 目标一改即丢弃；没有任何请求路径，也不交给旧的基础问答客户端。
+// 目标一改即丢弃；不交给旧的基础问答客户端。逐次发送需单独同意。
 let sessionKey = '';
 let draftKey = '';
 const hasKey = ref(false);
 
+const inference = shallowRef<ExternalState>({ phase: 'idle' });
+const runner = createProviderCoach({
+  provider: () => profile.value, key: () => sessionKey, matchesDisk: matchesStoredBasis,
+  profileWhenCurrent: basis => current(basis) ? store.state.profile : null, staleMessage,
+}, state => { inference.value = state; });
+const working = computed(() => inference.value.phase !== 'idle');
+defineExpose({ configured: computed(() => !!profile.value), working, run: runner.run, cancel: runner.cancel });
+
 function clearKey() {
+  runner.cancel();
   sessionKey = draftKey = '';
   if (password.value) password.value.value = '';
   hasKey.value = false;
@@ -134,7 +148,7 @@ onBeforeUnmount(() => { window.removeEventListener('pagehide', leave); leave(); 
 </script>
 
 <template>
-  <button class="custom" type="button" aria-haspopup="dialog" :aria-expanded="opened" @click="open">
+  <button class="custom" type="button" :disabled="disabled || working" aria-haspopup="dialog" :aria-expanded="opened" @click="open">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
       <path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/>
     </svg>
@@ -159,7 +173,7 @@ onBeforeUnmount(() => { window.removeEventListener('pagehide', leave); leave(); 
       </svg>
       <div>
         <strong>当前仅在本机配置</strong>
-        <p>不会测试连接或切换教练。联网前需另行确认服务商和发送内容。</p>
+        <p>保存不联网。对话中选择自定义模型，每次都需核对内容并同意发送。</p>
       </div>
     </div>
     <template v-if="!preview">
@@ -204,6 +218,8 @@ onBeforeUnmount(() => { window.removeEventListener('pagehide', leave); leave(); 
       <button type="button" class="btn btn--action" @click="review">核对设置</button>
     </footer>
   </dialog>
+  <CoachProviderConsent v-if="inference.phase === 'asking'" :preview="inference.preview"
+    @cancel="runner.cancel" @approve="runner.approve" />
 </template>
 
 <style scoped>
