@@ -19,6 +19,8 @@
     "test:e2e:ui": "playwright test --ui",
     "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "verify": "npm run typecheck && npm run typecheck:e2e && npm run test && npm run test:server && npm run build",
+    "ios:sync": "npm run build && cap sync ios",
+    "ios:check": "npm run ios:sync && bash ios/check.sh",
     "android:check": "node scripts/check-android.mjs",
     "android:sync": "npm run build && npx cap sync android",
     "android:build": "node scripts/build-android.mjs",
@@ -32,6 +34,7 @@
     "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.5.3",
+    "@capacitor/ios": "^8.5.3",
     "@capacitor/local-notifications": "^8.3.1",
     "vue": "3.5.46"
   },

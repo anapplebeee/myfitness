@@ -1,0 +1,44 @@
+name: MyFit iOS unsigned validation
+
+# Restricted to a dedicated candidate, plus explicit manual requests.
+# Do not run on main pushes, pull_request_target, tags or untrusted forks.
+on:
+  push:
+    branches: ['verify/ios-dec17']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    if: >-
+      github.repository == 'anapplebeee/myfitness' &&
+      (github.ref == 'refs/heads/verify/ios-dec17' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: macos-26
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Record simulator SDK and tool versions
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          node --version
+      - name: Install from the lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check workout state and compile both unsigned schemes
+        run: npm run ios:check
+      - name: Check reproducible package and project generation
+        run: git diff --exit-code -- ios/App/CapApp-SPM/Package.swift ios/App/App.xcodeproj/project.pbxproj package-lock.json
