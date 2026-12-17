@@ -300,8 +300,13 @@ a {
   transition: none;
 }
 
+/* 周卡到日程：旧页立即让出布局；新页定位后淡入，不滑动整屏。 */
+.context-enter-active { transition: opacity var(--motion-tab) var(--ease-out); }
+.context-enter-from { opacity: .78; }
+.stage__pane > .context-leave-active { display: none !important; transition: none; }
+
 /* 透明度也会建立层叠上下文。进场中打开弹层，不能把它压在导航或顶栏下面。 */
-.stage__pane > :is(.slide-next-enter-active, .slide-prev-enter-active, .rise-enter-active):has(.sheet) {
+.stage__pane > :is(.slide-next-enter-active, .slide-prev-enter-active, .rise-enter-active, .context-enter-active):has(.sheet) {
   opacity: 1;
   transition: none;
 }

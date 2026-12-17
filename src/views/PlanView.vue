@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref } from 'vue';
+import { computed, nextTick, onActivated, onMounted, ref } from 'vue';
 import { store } from '../store/appStore';
 import { exerciseName } from '../content/exercises';
 import { isPlaceholderDay } from '../domain/template';
@@ -26,6 +26,9 @@ import {
 import { mondayOf } from '../domain/plan';
 import type { ShiftScope } from '../domain/shift';
 import { useSheetBack } from '../composables/useBackLayer';
+import { liveSessionId, openSession } from '../composables/useOverlay';
+import { daySchedule, previewTemplateWeek } from '../domain/day-schedule';
+import ScheduleDaySheet from '../components/ScheduleDaySheet.vue';
 import { useToast } from '../composables/useToast';
 import type { NavigatePayload } from '../types/nav';
 import { peekIntent, takeIntent } from '../composables/useNavigation';
@@ -40,14 +43,31 @@ const thisWeek = mondayOf(today);
 const weekOffset = ref(0);
 const activeWeek = computed(() => addDays(thisWeek, weekOffset.value * 7));
 
-// A read-only deep link to this week's editor; no proposed numbers are passed or applied.
-function consumeCurrentWeekIntent(): void {
-  if (peekIntent()?.to !== 'plan') return;
-  const intent = takeIntent();
-  if (intent?.focus?.kind === 'week' && intent.focus.start === thisWeek) weekOffset.value = 0;
+const pageHeading = ref<HTMLElement>();
+const activeTemplate = computed(() => store.state.activeTemplateId ? store.templateById(store.state.activeTemplateId) : null);
+
+function selectWeek(start: string): void {
+  const diff = parseBusinessDate(start).getTime() - parseBusinessDate(thisWeek).getTime();
+  weekOffset.value = Math.round(diff / (86_400_000 * 7));
 }
-onMounted(consumeCurrentWeekIntent);
-onActivated(consumeCurrentWeekIntent);
+
+/** 每次带日期进入都按来源打开，而不是沿用上次翻到的历史周。 */
+function consumeWeekIntent(): void {
+  if (peekIntent()?.to !== 'plan') return;
+  const focus = takeIntent()?.focus;
+  if (focus?.kind !== 'week') return;
+  selectWeek(focus.start);
+  void nextTick(() => {
+    const heading = pageHeading.value;
+    if (!heading?.isConnected) return;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    const day = days.value.find(cell => cell.date === focus.date);
+    if (day) openDay(day);
+    else heading.focus({ preventScroll: true });
+  });
+}
+onMounted(consumeWeekIntent);
+onActivated(consumeWeekIntent);
 
 const occurrences = computed(() => store.state.occurrences);
 const sessions = computed(() => [...store.state.sessions]);
@@ -73,6 +93,10 @@ const days = computed<DayCell[]>(() =>
 );
 
 const goal = computed(() => store.goalForWeek(activeWeek.value));
+const weekPreview = computed(() => weekOffset.value > 0 && !goal.value && !weekOccurrences.value.length && activeTemplate.value
+  ? previewTemplateWeek(activeWeek.value, today, activeTemplate.value, store.state.activeTemplateSince) : []);
+const previewDates = computed(() => new Set(weekPreview.value.map(o => o.scheduledDate)));
+
 
 // 连续达标：从最早到当前周
 const streak = computed(() => {
@@ -87,7 +111,7 @@ const streak = computed(() => {
 });
 
 const isCurrentWeek = computed(() => weekOffset.value === 0);
-const canGoNext = computed(() => weekOffset.value < 1);
+const canGoNext = computed(() => weekOffset.value < 3);
 const daysLeft = computed(() => daysLeftInWeek(today, activeWeek.value));
 
 // --- 操作面板 ---
@@ -275,35 +299,42 @@ function occurrenceState(o: PlannedOccurrence): { text: string; cls: string } {
   return { text: shortDate(o.scheduledDate), cls: '' };
 }
 
-const dayDetail = ref<DayCell | null>(null);
-
+const dayDetail = ref<string | null>(null);
+const selectedDay = computed(() => dayDetail.value ? daySchedule(dayDetail.value, today, store.state, activeTemplate.value) : null);
 function openDay(cell: DayCell): void {
-  dayDetail.value = cell;
+  dayDetail.value = cell.date;
 }
 
-/** 单日详情里的项目：不限于当前周，月视图点任意一天都能看到内容。 */
-const dayItems = computed(() => {
-  const cell = dayDetail.value;
-  if (!cell) return [];
-  return occurrences.value
-    .filter((o) => o.scheduledDate === cell.date)
-    .sort((a, b) => (a.title < b.title ? -1 : 1));
-});
-
-/** 从单日详情跳到该日期所在的周。 */
-function jumpToWeek(cell: DayCell): void {
-  const target = mondayOf(cell.date);
-  const diff = Math.round(
-    (new Date(`${target}T12:00:00`).getTime() - new Date(`${thisWeek}T12:00:00`).getTime()) / 86_400_000,
-  );
-  weekOffset.value = Math.round(diff / 7);
+function jumpToWeek(): void {
+  const date = dayDetail.value;
+  if (!date) return;
+  selectWeek(mondayOf(date));
   dayDetail.value = null;
 }
 
-/** 在单日详情里点某一项 → 直接打开操作面板（先关掉日详情，避免面板叠面板）。 */
 function actFromDay(o: PlannedOccurrence): void {
   dayDetail.value = null;
   openActions(o);
+}
+
+function startFromCalendar(dayId: string): void {
+  const session = store.startSessionFromDay(dayId);
+  if (!session) {
+    push('暂不能开始，请核对是否已有未结束的训练', 'error');
+    return;
+  }
+  dayDetail.value = null;
+  liveSessionId.value = session.id;
+}
+
+function openRecord(id: string): void {
+  dayDetail.value = null;
+  openSession(id);
+}
+
+function resumeDay(id: string): void {
+  dayDetail.value = null;
+  liveSessionId.value = id;
 }
 
 // 返回键/边缘返回：先关面板，而不是离开周目标页
@@ -311,7 +342,7 @@ useSheetBack(computed(() => acting.value !== null), closeActions);
 // 跨周确认叠在项目操作上，返回应保留底下那一层。
 useSheetBack(() => shiftAsk.value !== null, () => { shiftAsk.value = null; });
 useSheetBack(showTargetEditor, () => { showTargetEditor.value = false; });
-useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value = null; });
+
 
 </script>
 
@@ -319,10 +350,10 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
   <div class="plan">
     <header class="page-head">
       <div>
-        <h1 class="page-head__title">周目标</h1>
+        <h1 ref="pageHeading" class="page-head__title" tabindex="-1">周目标</h1>
       </div>
       <div class="page-head__actions">
-        <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'today', from: 'plan' })">返回今日</button>
+        <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'today', focus: { kind: 'today-week' } })">返回今日</button>
         <button class="btn btn--ghost btn--sm" @click="emit('navigate', { to: 'train', from: 'plan' })">去训练</button>
       </div>
     </header>
@@ -335,6 +366,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
       <div class="weeknav__label">
         <strong>{{ shortDate(activeWeek) }} – {{ shortDate(addDays(activeWeek, 6)) }}</strong>
         <span class="tiny">{{ isCurrentWeek ? `本周 · 还剩 ${daysLeft} 天` : weekOffset < 0 ? '历史周' : '未来周' }}</span>
+        <button v-if="!isCurrentWeek" class="btn btn--ghost btn--sm" @click="weekOffset = 0">回本周</button>
       </div>
       <button class="icon-btn" aria-label="下一周" :disabled="!canGoNext" @click="weekOffset += 1">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
@@ -396,7 +428,7 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
     <section class="section">
       <div class="section__head">
         <h2 class="h2">{{ isCurrentWeek ? '本周安排' : '该周安排' }}</h2>
-        <span class="tiny">{{ weekOccurrences.length }} 项</span>
+        <span class="tiny">{{ weekPreview.length ? '模板预览 · ' + weekPreview.length + ' 项' : weekOccurrences.length + ' 项' }}</span>
       </div>
       <div class="week">
         <button
@@ -404,12 +436,12 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
           :key="cell.date"
           class="day"
           :aria-current="cell.date === today ? 'date' : undefined"
-          :class="[stateTone[cell.primary], { 'is-today': cell.date === today }]"
+          :class="[stateTone[previewDates.has(cell.date) ? 'scheduled' : cell.primary], { 'is-today': cell.date === today }]"
           @click="openDay(cell)"
         >
           <span class="day__label">{{ weekdayOfWeek(i) }}</span>
           <span class="day__num">{{ parseBusinessDate(cell.date).getDate() }}</span>
-          <span class="day__badge">{{ stateLabel[cell.primary] }}</span>
+          <span class="day__badge">{{ previewDates.has(cell.date) ? '预览' : stateLabel[cell.primary] }}</span>
           <span v-if="cell.missedNote" class="day__note">{{ cell.missedNote }}</span>
           <span v-else-if="cell.movedCount" class="day__note">顺延 {{ cell.movedCount }}</span>
         </button>
@@ -448,7 +480,17 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
           </span>
           <span class="chip chip--sm" :class="occurrenceState(o).cls">{{ occurrenceState(o).text }}</span>
         </button>
-        <p v-if="!weekOccurrences.length" class="empty">这一周还没有安排。</p>
+        <template v-if="weekPreview.length">
+          <p class="empty">这一周尚未排期，下方是按当前模板预览。</p>
+          <button v-for="o in weekPreview" :key="o.id" class="item" @click="dayDetail = o.scheduledDate">
+            <span class="item__date">
+              <strong>{{ parseBusinessDate(o.scheduledDate).getDate() }}</strong><span>{{ weekdayLabel(o.scheduledDate) }}</span>
+            </span>
+            <span class="item__body"><span class="h3">{{ o.title }}</span><span class="tiny">{{ occurrenceSummary(o) }}</span></span>
+            <span class="chip chip--sm">仅预览</span>
+          </button>
+        </template>
+        <p v-else-if="!weekOccurrences.length" class="empty">这一周还没有安排。</p>
       </div>
     </section>
 
@@ -581,50 +623,10 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
       </div>
     </Transition>
 
-    <!-- 单日详情 -->
     <Transition name="sheet">
-      <div v-if="dayDetail" class="sheet" @click.self="dayDetail = null">
-        <div class="sheet__panel">
-          <div class="sheet__head">
-            <div>
-              <p class="label">{{ weekdayLabel(dayDetail.date) }}</p>
-              <h2 class="h2">{{ shortDate(dayDetail.date) }}</h2>
-            </div>
-            <button class="icon-btn" aria-label="关闭" @click="dayDetail = null">✕</button>
-          </div>
-          <div class="row gap-6 wrap">
-            <span class="chip chip--sm" :class="stateTone[dayDetail.primary] === 'is-done' ? 'chip--success' : ''">
-              {{ stateLabel[dayDetail.primary] }}
-            </span>
-            <span v-if="dayDetail.missedNote" class="chip chip--sm chip--clay">{{ dayDetail.missedNote }}</span>
-            <span v-if="dayDetail.movedCount" class="chip chip--sm">顺延 {{ dayDetail.movedCount }} 项</span>
-          </div>
-          <div class="divider" />
-          <div v-if="dayItems.length" class="stack gap-8">
-            <button
-              v-for="o in dayItems"
-              :key="o.id"
-              class="list__row dayitem"
-              :class="{ 'is-disposed': o.disposition !== 'scheduled' }"
-              @click="actFromDay(o)"
-            >
-              <span class="item__body">
-                <span class="h3">{{ o.title }}</span>
-                <span class="tiny">
-                  {{ occurrenceSummary(o) }}
-                </span>
-              </span>
-              <span class="chip chip--sm" :class="occurrenceState(o).cls">{{ occurrenceState(o).text }}</span>
-            </button>
-          </div>
-          <p v-else class="empty">这天没有安排，也没有训练记录。</p>
-
-          <div class="row gap-10" style="margin-top: 16px">
-            <button class="btn btn--ghost btn--block" @click="dayDetail = null">关闭</button>
-            <button class="btn btn--primary btn--block" @click="jumpToWeek(dayDetail)">看这一周</button>
-          </div>
-        </div>
-      </div>
+      <ScheduleDaySheet v-if="selectedDay" :schedule="selectedDay" can-manage
+        @close="dayDetail = null" @session="openRecord" @resume="resumeDay"
+        @start="startFromCalendar" @manage="actFromDay" @week="jumpToWeek" />
     </Transition>
   </div>
 </template>
@@ -640,16 +642,6 @@ useSheetBack(computed(() => dayDetail.value !== null), () => { dayDetail.value =
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.dayitem {
-  width: 100%;
-  text-align: left;
-  align-items: center;
-}
-
-.dayitem.is-disposed {
-  opacity: 0.55;
 }
 
 .weeknav__label {

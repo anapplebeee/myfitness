@@ -7,8 +7,9 @@ import type { NutritionPreview } from '../store/coach-write';
 export type CoachProposal =
   | { kind: 'training'; basis: CoachBasis; plan: TrainingReply; constraints: TrainingConstraints; id: string }
   | { kind: 'nutrition'; basis: CoachBasis; target: NutritionPreview };
-type Receipt = { ok: true; message: string } | { ok: false; error: string };
-type Flow = { phase: 'idle' } | { phase: 'saved'; receipt: string }
+type SavedReceipt = { ok: true; message: string; templateId?: string };
+type Receipt = SavedReceipt | { ok: false; error: string };
+type Flow = { phase: 'idle' } | { phase: 'saved'; receipt: SavedReceipt }
   | { phase: 'draft' | 'review' | 'saving'; proposal: CoachProposal };
 
 function capture(proposal: CoachProposal): CoachProposal {
@@ -38,7 +39,8 @@ export function useCoachProposal(ops: {
   const basis = computed(() => item.value?.basis);
   const checking = computed(() => flow.value.phase === 'review' || flow.value.phase === 'saving');
   const saving = computed(() => flow.value.phase === 'saving');
-  const receipt = computed(() => flow.value.phase === 'saved' ? flow.value.receipt : '');
+  const receipt = computed(() => flow.value.phase === 'saved' ? flow.value.receipt.message : '');
+  const savedTemplateId = computed(() => flow.value.phase === 'saved' ? flow.value.receipt.templateId : undefined);
   const plan = computed<TrainingReply | undefined>({
     get: () => item.value?.kind === 'training' ? item.value.plan : undefined,
     set(next) {
@@ -89,10 +91,10 @@ export function useCoachProposal(ops: {
     let result: Receipt;
     try { result = await ops.commit(command); }
     catch { result = { ok: false, error: '未能确认本机保存，请检查存储空间并重试。' }; }
-    flow.value = result.ok ? { phase: 'saved', receipt: result.message } : { phase: 'review', proposal };
+    flow.value = result.ok ? { phase: 'saved', receipt: result } : { phase: 'review', proposal };
     if (result.ok) accepted.value = false;
     return result;
   }
 
-  return { plan, target, planConstraints, basis, checking, saving, receipt, accepted, clear, offer, refineConstraints, review, back, confirm };
+  return { plan, target, planConstraints, basis, checking, saving, receipt, savedTemplateId, accepted, clear, offer, refineConstraints, review, back, confirm };
 }

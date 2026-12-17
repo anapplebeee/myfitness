@@ -11,7 +11,7 @@ import CustomExerciseSheet from './CustomExerciseSheet.vue';
 import type { Exercise } from '../content/types';
 import { formatLoad, formatRest, formatDuration, formatVolume, shortDate } from '../domain/units';
 import { formatPlates, solvePlates } from '../domain/plates';
-import { lastExerciseSets } from '../domain/metrics';
+import { hasSessionRecords, lastExerciseSets } from '../domain/metrics';
 import { evaluatePersonalRecord, formatPersonalRecordToast } from '../domain/personal-record';
 import { completionSummary, shouldDefaultCredit } from '../domain/completion';
 import { exerciseLoadGuidance, guidanceHistory } from '../domain/load-guidance';
@@ -123,6 +123,7 @@ const showPicker = ref(false);
 const finishing = ref(false);
 const finishNote = ref('');
 const confirmDiscard = ref(false);
+const emptyFinish = ref(false);
 const moreOpen = ref(false);
 const creditChoice = ref<string>('');
 const creditConfirmed = ref(false);
@@ -135,7 +136,7 @@ const saving = ref(false);
 
 // 总结面板与动作面板也要能被返回键关掉，而不是直接退出录制
 useSheetBack(finishing, () => { finishing.value = false; });
-useSheetBack(confirmDiscard, () => { confirmDiscard.value = false; });
+
 useSheetBack(moreOpen, () => { moreOpen.value = false; });
 /*
  * 训练计时：每秒刷新已用时长。
@@ -589,8 +590,9 @@ function finish(): void {
   if (saving.value) return;
   const s = session.value;
   if (!s) return;
-  if (completion.value.completedWorkSets === 0) {
-    push('至少完成一个工作组才能结束', 'error');
+  if (!hasSessionRecords(s)) {
+    emptyFinish.value = true;
+    confirmDiscard.value = true;
     return;
   }
   finishNote.value = s.note ?? '';
@@ -661,7 +663,8 @@ async function confirmFinish(): Promise<void> {
   if (finishNote.value.trim() !== (session.value?.note ?? '').trim()) {
     store.updateSession(props.sessionId, { note: finishNote.value.trim() });
   }
-  const saved = await store.finishSession(props.sessionId, creditConfirmed.value && creditChoice.value ? creditChoice.value : null);
+  const credit = completion.value.completedWorkSets > 0 && creditConfirmed.value && creditChoice.value ? creditChoice.value : null;
+  const saved = await store.finishSession(props.sessionId, credit);
   saving.value = false;
   if (!saved) {
     push(store.saveError.value ?? '训练尚未保存，请重试', 'error');
@@ -672,14 +675,27 @@ async function confirmFinish(): Promise<void> {
   emit('finished');
 }
 
-function discard(): void {
-  store.updateSession(props.sessionId, { status: 'discarded', endedAt: new Date().toISOString(), restEndsAt: null });
-  push('已放弃，本场不计入统计', 'error');
+async function discard(): Promise<void> {
+  if (saving.value) return;
+  saving.value = true;
+  const result = await store.commitTransfer(() => store.discardSession(props.sessionId, emptyFinish.value));
+  saving.value = false;
+  if (!result.ok) {
+    push(result.error, 'error');
+    return;
+  }
+  confirmDiscard.value = false;
+  push(emptyFinish.value ? '已放弃空草稿，计划与统计未更改' : '已放弃，本场不计入统计', 'success');
   emit('finished');
+}
+
+function closeDiscard(): void {
+  if (!saving.value) confirmDiscard.value = false;
 }
 
 /** 放弃是不可撤销的整场丢弃，必须先确认。 */
 function askDiscard(): void {
+  emptyFinish.value = false;
   confirmDiscard.value = true;
 }
 
@@ -887,7 +903,7 @@ function pickExercise(exerciseId: string): void {
 
     <div v-else class="card live__empty">
       <h2 class="h2">先添加一个动作</h2>
-      <p class="small">选择要练的动作，或在动作库里新建。记完一组就可以保存这场训练。</p>
+      <p class="small">选择要练的动作，或在动作库里新建。不想开始时可以结束并放弃空草稿，不必先记录训练。</p>
     </div>
 
     <!-- actions -->
@@ -919,25 +935,26 @@ function pickExercise(exerciseId: string): void {
 
     <!-- 放弃确认：整场丢弃不可撤销，不能单击就走 -->
     <Transition name="sheet">
-      <div v-if="confirmDiscard" class="sheet" @click.self="confirmDiscard = false">
+      <ExerciseSheet v-if="confirmDiscard" :label="emptyFinish ? '结束未记录训练' : '放弃这场训练'" @close="closeDiscard">
         <div class="sheet__panel">
           <div class="sheet__head">
             <div>
-              <p class="label">放弃</p>
-              <h2 class="h2">丢掉这场训练？</h2>
+              <p class="label">{{ emptyFinish ? '尚未记组' : '放弃' }}</p>
+              <h2 class="h2">{{ emptyFinish ? '结束这次开练？' : '丢掉这场训练？' }}</h2>
             </div>
-            <button class="icon-btn" aria-label="关闭" @click="confirmDiscard = false">✕</button>
+            <button class="icon-btn" aria-label="关闭" :disabled="saving" @click="closeDiscard">✕</button>
           </div>
-          <p class="small">
+          <p v-if="emptyFinish" class="small">没有已记录的组或备注。可放弃这次开练，不会取消安排或计入统计。</p>
+          <p v-else class="small">
             已经记录 {{ completion.completedWorkSets }} 个工作组。放弃后本场不计入任何统计，
             也不能恢复。想保留数据就选「结束训练」。
           </p>
           <div class="row gap-10" style="margin-top: 16px">
-            <button class="btn btn--ghost btn--block" @click="confirmDiscard = false">继续练</button>
-            <button class="btn btn--danger btn--block" @click="discard">确认放弃</button>
+            <button class="btn btn--ghost btn--block" :disabled="saving" @click="closeDiscard">{{ emptyFinish ? '继续训练' : '继续练' }}</button>
+            <button class="btn btn--danger btn--block" :disabled="saving" @click="discard">{{ emptyFinish ? '放弃未记录草稿' : '确认放弃' }}</button>
           </div>
         </div>
-      </div>
+      </ExerciseSheet>
     </Transition>
 
     <!-- finish sheet -->
@@ -958,7 +975,7 @@ function pickExercise(exerciseId: string): void {
           <div class="divider" />
           <!-- 一个工作组都没完成时，这场连训练次数都算不上，必须说清楚 -->
           <p v-if="completion.completedWorkSets === 0" class="small completion__warn">
-            这一场还没有完成任何工作组，结束后不会计入训练次数与周目标。
+            已记录的热身和备注可保留在历史，不会计入训练次数与周目标。
           </p>
           <!-- 部分完成要明说，别让"1/16 组"看起来像练完了 -->
           <p v-else-if="completion.partial" class="small completion__warn">
@@ -974,7 +991,7 @@ function pickExercise(exerciseId: string): void {
             部分完成时不做全场对比：拿"1 组"去和上次完整的 15 组比容量，
             会得到 -94.2% 这种算得对、但会打击人的数字（PM 深评 §2.6）。
           -->
-          <div v-if="comparison && !completion.partial" class="cmp">
+          <div v-if="comparison && completion.completedWorkSets > 0 && !completion.partial" class="cmp">
             <p class="label">对比上次</p>
             <p class="tiny cmp__sub">{{ shortDate(comparison.prevDate) }} · {{ comparison.prevTitle }}</p>
             <div class="cmp__grid">
@@ -1008,7 +1025,7 @@ function pickExercise(exerciseId: string): void {
             <p class="tiny">这是这个训练日的第一次记录，下次就能对比了。</p>
           </div>
 
-          <div class="credit">
+          <div v-if="completion.completedWorkSets > 0" class="credit">
             <label class="credit__row">
               <input v-model="creditConfirmed" type="checkbox" class="credit__box" />
               <span class="credit__text">

@@ -294,6 +294,11 @@ export function updateSet(
   return { session: next };
 }
 
+/** 放弃开练草稿或用户明确放弃的会话，不标记任何组为完成。 */
+export function discardedSession(session: Session, endedAt: string): Session {
+  return { ...session, status: 'discarded', endedAt, restEndsAt: null, goalCreditConfirmed: false };
+}
+
 /**
  * 把某一组标记为跳过（结束前处理未录组的显式操作）。
  *

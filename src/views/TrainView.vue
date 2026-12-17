@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import { trainDayChip } from './trainStatus';
 import { startBlankWorkout } from './startBlankWorkout';
@@ -10,20 +10,23 @@ import { mergeExercises, exerciseName, exerciseGroup, MUSCLES } from '../content
 import { isPlaceholderDay, startBlockReason } from '../domain/template';
 import { isCustomExerciseId } from '../domain/custom-exercises';
 import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
-import { businessDate, formatDuration, formatVolume, shortDate } from '../domain/units';
-import { isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
+import { businessDate, formatDuration, formatVolume, shortDate, weekdayLabel, addDays } from '../domain/units';
+import { hasSessionRecords, isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
 import { liveSessionId, openSession, openTemplateEditor } from '../composables/useOverlay';
 import { useSheetBack } from '../composables/useBackLayer';
 import { useToast } from '../composables/useToast';
 import { computeWeek, statusLabel } from '../domain/week';
-import { mondayOf } from '../domain/plan';
+import { mondayOf, PREDEFINED_WEEKS } from '../domain/plan';
 import { todayTraining } from '../domain/today';
 import { monthCells, monthLabel, monthSummary, shiftMonth, type MonthCell } from '../domain/calendar';
 import MonthCalendar from '../components/MonthCalendar.vue';
 import ExerciseDemo from '../components/ExerciseDemo.vue';
 import { movement } from '../components/movement/poses';
 import type { NavigatePayload } from '../types/nav';
-import { takeIntent } from '../composables/useNavigation';
+import { peekIntent, takeIntent } from '../composables/useNavigation';
+import { daySchedule, isHistoryRecord } from '../domain/day-schedule';
+import ScheduleDaySheet from '../components/ScheduleDaySheet.vue';
+import ExerciseSheet from '../components/ExerciseSheet.vue';
 
 const props = defineProps<{ greetingName?: string }>();
 void props;
@@ -39,6 +42,8 @@ const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
  * 落到计划页再让他自己点一次，等于跳转没完成。
  */
 const mode = ref<'plan' | 'history' | 'library'>('plan');
+const highlightedTemplateId = ref<string | null>(null);
+const highlightedHeading = ref<HTMLElement>();
 
 /*
  * 消费导航意图。
@@ -51,10 +56,19 @@ const mode = ref<'plan' | 'history' | 'library'>('plan');
  * takeIntent 取走即清空，两个钩子都注册也不会重复应用。
  */
 function consumeIntent(): void {
+  if (peekIntent()?.to !== 'train') return;
   const it = takeIntent();
   if (!it) return;
   if (it.focus?.kind === 'history') mode.value = 'history';
   else if (it.focus?.kind === 'library') mode.value = 'library';
+  else if (it.focus?.kind === 'template') {
+    mode.value = 'plan';
+    highlightedTemplateId.value = it.focus.id;
+    void nextTick(() => {
+      highlightedHeading.value?.focus({ preventScroll: true });
+      highlightedHeading.value?.closest('.template-arrival')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }
   if (it.focus?.kind === 'session') openSession(it.focus.id);
 }
 onMounted(consumeIntent);
@@ -74,7 +88,8 @@ const missedDay = ref<{ dayId: string; occurrenceId: string | null; title: strin
 
 const sessions = computed(() => [...store.state.sessions].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)));
 
-const history = computed(() => sessions.value.filter(isValidCompleted));
+const history = computed(() => sessions.value.filter(isHistoryRecord));
+const countedHistory = computed(() => history.value.filter(isValidCompleted));
 
 /**
  * 今天的状态。训练页必须和今日页说同一句话：
@@ -115,6 +130,26 @@ const templates = computed(() => store.allTemplates());
 const currentTemplate = computed(() =>
   store.state.activeTemplateId ? store.templateById(store.state.activeTemplateId) : null,
 );
+const highlightedTemplate = computed(() => highlightedTemplateId.value ? store.templateById(highlightedTemplateId.value) : null);
+const highlightedDays = computed(() => (highlightedTemplate.value?.days ?? []).slice().sort((a, b) => a.slot - b.slot)
+  .map(day => ({ day, label: weekdayLabel(addDays(mondayOf(today), day.slot)) })));
+const pendingSwitch = ref<{ templateId: string; sessionId: string } | null>(null);
+const switching = ref(false);
+const switchSession = computed(() => active.value?.id === pendingSwitch.value?.sessionId ? active.value : null);
+const switchTemplate = computed(() => pendingSwitch.value ? store.templateById(pendingSwitch.value.templateId) : null);
+
+const selectedDate = ref<string | null>(null);
+const selectedDay = computed(() => selectedDate.value ? daySchedule(selectedDate.value, today, store.state, currentTemplate.value) : null);
+function inspectWeek(): void {
+  const date = selectedDate.value;
+  if (!date) return;
+  selectedDate.value = null;
+  emit('navigate', { to: 'plan', from: 'train', focus: { kind: 'week', start: mondayOf(date) } });
+}
+function fromCalendar(handler: () => void): void {
+  selectedDate.value = null;
+  handler();
+}
 
 /**
  * 训练日历（月）。
@@ -124,6 +159,7 @@ const currentTemplate = computed(() =>
  */
 const monthAnchor = ref(today);
 const monthKey = computed(() => monthAnchor.value.slice(0, 7));
+const plannedThrough = addDays(mondayOf(today), PREDEFINED_WEEKS * 7 - 1);
 
 const calendarCells = computed<MonthCell[]>(() =>
   monthCells({
@@ -148,16 +184,11 @@ function shiftMonthView(delta: number): void {
   monthAnchor.value = shiftMonth(monthKey.value, delta);
 }
 
-/** 点日历某天：有记录就打开那一场，没有就明确说一声，别让用户以为点了没反应。 */
+/** 单一历史记录继续一键打开；其余日期优先展示安排、休息或排期预览。 */
 function openDaySessions(cell: MonthCell): void {
-  const list = sessions.value.filter(
-    (s) => !s.deletedAt && s.businessDate === cell.date && isValidCompleted(s),
-  );
-  if (!list.length) {
-    push(`${shortDate(cell.date)} 没有训练记录`);
-    return;
-  }
-  openSession(list[0]!.id);
+  const list = history.value.filter(s => s.businessDate === cell.date);
+  if (cell.date < today && list.length === 1) openSession(list[0]!.id);
+  else selectedDate.value = cell.date;
 }
 
 const equipmentOptions = computed(() => {
@@ -215,6 +246,15 @@ function daySummary(day: { title: string; exercises: Array<{ exerciseId: string;
     return item.skip ? name + '（跳过）' : name;
   });
   return names.length <= 4 ? names : [...names.slice(0, 3), `等 ${names.length} 个动作`];
+}
+
+function openTemplateDay(dayId: string): void {
+  const info = store.planStateForDay(dayId);
+  if ((info.status === 'later' || info.status === 'moved') && info.movedTo && info.movedTo > today) {
+    selectedDate.value = info.movedTo;
+    return;
+  }
+  startFromTemplate(dayId);
 }
 
 function startFromTemplate(dayId: string): void {
@@ -306,12 +346,35 @@ function resume(): void {
 }
 
 function chooseTemplate(id: string): void {
-  const error = store.applyTemplate(id);
-  if (error) {
-    push(error, 'error');
+  if (switching.value || id === store.state.activeTemplateId) return;
+  if (active.value) {
+    pendingSwitch.value = { templateId: id, sessionId: active.value.id };
     return;
   }
-  push('已切换模板，只影响今天及以后还没开始的安排', 'success');
+  void activateTemplate(id);
+}
+async function activateTemplate(id: string, discardId?: string): Promise<void> {
+  if (switching.value) return;
+  switching.value = true;
+  const result = await store.commitTransfer(() => store.applyTemplate(id, { requireInactive: true, discardDraftId: discardId }));
+  switching.value = false;
+  if (!result.ok) {
+    push(result.error, 'error');
+    return;
+  }
+  pendingSwitch.value = null;
+  if (highlightedTemplateId.value !== id) push('已使用新计划，只更新今天起未开始的安排', 'success');
+}
+function closeSwitch(): void {
+  if (!switching.value) pendingSwitch.value = null;
+}
+function resumeBeforeSwitch(): void {
+  closeSwitch();
+  resume();
+}
+function confirmDraftSwitch(): void {
+  const request = pendingSwitch.value;
+  if (request) void activateTemplate(request.templateId, request.sessionId);
 }
 
 function duplicate(id: string): void {
@@ -533,6 +596,27 @@ function loadMoreHistory(): void {
 
       <!-- plan mode -->
       <template v-if="mode === 'plan'">
+        <section v-if="highlightedTemplate" class="card template-arrival" aria-label="刚保存的训练计划">
+          <div class="row between gap-6">
+            <p class="label">从教练打开的计划</p>
+            <span class="chip chip--sm" role="status" :class="{ 'chip--success': store.state.activeTemplateId === highlightedTemplate.id }">
+              {{ store.state.activeTemplateId === highlightedTemplate.id ? '正在使用' : '已保存 · 尚未启用' }}
+            </span>
+          </div>
+          <h2 ref="highlightedHeading" class="h2" tabindex="-1">{{ highlightedTemplate.title }}</h2>
+          <p class="small">
+            {{ store.state.activeTemplateId === highlightedTemplate.id ? '新安排已生效，历史记录未改动。' : '这是新增模板，原来的训练安排还没改。' }}
+          </p>
+          <ul class="template-arrival__days">
+            <li v-for="{ day, label } in highlightedDays" :key="day.id" class="small">{{ label }} · {{ day.title }} · {{ day.exercises.length }} 个动作</li>
+          </ul>
+          <div class="row gap-6 wrap">
+            <button v-if="store.state.activeTemplateId !== highlightedTemplate.id" class="btn btn--action btn--sm"
+              :disabled="switching" @click="chooseTemplate(highlightedTemplate.id)">使用这套计划</button>
+            <button class="btn btn--ghost btn--sm" @click="openTemplateEditor(highlightedTemplate.id)">编辑模板</button>
+          </div>
+        </section>
+
         <div v-if="currentTemplate" class="section">
           <div class="section__head">
             <h2 class="h2">{{ currentTemplate.title }}</h2>
@@ -548,7 +632,7 @@ function loadMoreHistory(): void {
               :key="day.id"
               class="card day"
               :class="{ 'day--done': day.done, 'day--today': day.isToday && !day.done }"
-              @click="startFromTemplate(day.id)"
+              @click="openTemplateDay(day.id)"
             >
               <span
                 class="day__badge"
@@ -595,11 +679,13 @@ function loadMoreHistory(): void {
               <button
                 class="card card--flat tpl"
                 :class="{ 'is-on': tpl.id === store.state.activeTemplateId }"
+                :disabled="switching"
+                :aria-pressed="tpl.id === store.state.activeTemplateId"
                 @click="chooseTemplate(tpl.id)"
               >
                 <span class="label">{{ tpl.daysPerWeek }} 天 / 周</span>
                 <span class="h3">{{ tpl.title.split(' · ')[0] }}{{ tpl.title.endsWith('（副本）') ? '（副本）' : '' }}</span>
-                <span class="tiny">{{ tpl.days.length }} 个训练日</span>
+                <span class="tiny">{{ tpl.id === store.state.activeTemplateId ? '正在使用' : '使用这套计划' }}</span>
               </button>
               <div class="tpl__tools">
                 <button class="tpl__tool" @click="openTemplateEditor(tpl.id)">编辑</button>
@@ -627,7 +713,7 @@ function loadMoreHistory(): void {
             </div>
           </div>
           <div class="card mcalcard">
-            <MonthCalendar :cells="calendarCells" :today="today" @select="openDaySessions" />
+            <MonthCalendar :cells="calendarCells" :today="today" :planned-through="plannedThrough" @select="openDaySessions" />
           </div>
           <div v-if="calendarStats.sessionCount > 0" class="mstat">
             <span><strong>{{ calendarStats.trainedDays }}</strong> 天有训练</span>
@@ -653,12 +739,12 @@ function loadMoreHistory(): void {
           <p class="label">累计</p>
           <div class="row gap-28">
             <div class="stat">
-              <span class="stat__value">{{ history.length }}<span class="stat__unit">次</span></span>
+              <span class="stat__value">{{ countedHistory.length }}<span class="stat__unit">次</span></span>
               <span class="stat__label">有效训练</span>
             </div>
             <div class="stat">
               <span class="stat__value">
-                {{ formatVolume(history.reduce((s, x) => s + sessionVolumeGrams(x), 0), unit) }}
+                {{ formatVolume(countedHistory.reduce((s, x) => s + sessionVolumeGrams(x), 0), unit) }}
               </span>
               <span class="stat__label">总容量</span>
             </div>
@@ -682,7 +768,8 @@ function loadMoreHistory(): void {
                 {{ s.exercises.length }} 个动作 · {{ formatVolume(sessionVolumeGrams(s), unit) }} · {{ s.endedAt ? formatDuration((new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 1000) : '时长未记' }}
               </span>
             </span>
-            <span v-if="s.completionBasis === 'selfReported'" class="chip chip--sky chip--sm">自报</span>
+            <span v-if="!isValidCompleted(s)" class="chip chip--sm">未计入统计</span>
+            <span v-else-if="s.completionBasis === 'selfReported'" class="chip chip--sky chip--sm">自报</span>
             <span v-else-if="s.backfilledAt" class="chip chip--sm">{{ s.id === freshBackfillId ? '刚补录' : '补录' }}</span>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M9 6l6 6-6 6" />
@@ -851,6 +938,32 @@ function loadMoreHistory(): void {
     </Transition>
 
     <Transition name="sheet">
+      <ScheduleDaySheet v-if="selectedDay" :schedule="selectedDay"
+        @close="selectedDate = null" @week="inspectWeek"
+        @session="(id) => fromCalendar(() => openSession(id))"
+        @resume="(id) => fromCalendar(() => { liveSessionId = id })"
+        @start="(id) => fromCalendar(() => startFromTemplate(id))" />
+    </Transition>
+    <Transition name="sheet">
+      <ExerciseSheet v-if="pendingSwitch" label="切换计划前处理未结束训练" @close="closeSwitch">
+        <div class="sheet__panel">
+          <div class="sheet__head">
+            <div><p class="label">切换计划</p><h2 class="h2">还有一场训练没结束</h2></div>
+            <button class="icon-btn" aria-label="关闭" :disabled="switching" @click="closeSwitch">✕</button>
+          </div>
+          <p v-if="switchSession && !hasSessionRecords(switchSession)" class="small">
+            「{{ switchSession.title }}」还没有记录。可放弃这次开练并使用「{{ switchTemplate?.title }}」，不会添加或删除实录。
+          </p>
+          <p v-else class="small">这场已有组记录或备注，不能随切换丢弃。请回到训练，保存后再切换计划。</p>
+          <div class="stack gap-8" style="margin-top: 12px">
+            <button class="btn btn--ghost btn--block" :disabled="switching" @click="resumeBeforeSwitch">继续这场训练</button>
+            <button v-if="switchSession && !hasSessionRecords(switchSession)" class="btn btn--action btn--block"
+              :disabled="switching" @click="confirmDraftSwitch">放弃空草稿并切换</button>
+          </div>
+        </div>
+      </ExerciseSheet>
+    </Transition>
+    <Transition name="sheet">
       <CustomExerciseSheet
         v-if="customOpen"
         :exercise-id="editingCustomId"
@@ -868,6 +981,10 @@ function loadMoreHistory(): void {
 </template>
 
 <style scoped>
+.template-arrival { display: grid; gap: 9px; scroll-margin-block-start: calc(78px + env(safe-area-inset-top, 0px)); }
+.template-arrival h2 { overflow-wrap: anywhere; }
+.template-arrival__days { margin: 0; padding: 0 0 0 18px; display: grid; gap: 3px; }
+
 .train {
   display: flex;
   flex-direction: column;

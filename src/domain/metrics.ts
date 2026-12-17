@@ -27,6 +27,11 @@ export function isEmptySession(session: Session): boolean {
   return session.exercises.every((ex) => ex.sets.every((s) => s.status !== 'completed'));
 }
 
+/** 热身组和训练备注也是实录；只允许丢弃没有这些内容的开练草稿。 */
+export function hasSessionRecords(session: Session): boolean {
+  return !isEmptySession(session) || Boolean(session.note?.trim());
+}
+
 /** 只判断是否存在时，找到第一个工作组即可，不必统计整场。 */
 function containsWorkingSet(session: Session): boolean {
   return session.exercises.some((ex) => ex.sets.some(isWorkingSet));

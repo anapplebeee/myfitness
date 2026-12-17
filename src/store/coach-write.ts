@@ -10,7 +10,7 @@ import { loadState } from './repository';
 
 export type Basis = CoachBasis;
 export type NutritionPreview = Extract<NutritionDraft, { ok: true }> & { choice: NutritionChoice };
-type Result = { ok: false; error: string } | { ok: true; message: string };
+type Result = { ok: false; error: string } | { ok: true; message: string; templateId?: string };
 const failure = (error: string): Result => ({ ok: false, error });
 export const staleMessage = '资料、日期或其他记录已改变，请重新生成后核对。';
 
@@ -45,11 +45,11 @@ async function confirmed(basis: Basis, change: () => string | null | void, messa
   } catch { return failure('未能确认本机保存，请检查存储空间并重试。'); }
 }
 
-export function confirmPlan(basis: Basis, draft: TrainingReply, id: string, constraints: TrainingConstraints): Promise<Result> {
+export async function confirmPlan(basis: Basis, draft: TrainingReply, id: string, constraints: TrainingConstraints): Promise<Result> {
   // Freeze the exact edit the user confirmed; do not read a mutable form after await.
   const next = newCoachTemplate(draft, store.state.profile, id, constraints);
   if (!next || !id.startsWith('tpl_ai_')) return Promise.resolve(failure('草稿不完整，请核对后重试。'));
-  return confirmed(basis, () => {
+  const result = await confirmed(basis, () => {
     const signature = scheduleSignature(next);
     const active = activePlan(store.state);
     if (store.templateById(id) || (active && scheduleSignature(active) === signature) ||
@@ -58,6 +58,7 @@ export function confirmPlan(basis: Basis, draft: TrainingReply, id: string, cons
     }
     return store.saveTemplate(next, { applyToPlan: false });
   }, '已保存「' + next.title + '」，尚未启用。');
+  return result.ok ? { ...result, templateId: next.id } : result;
 }
 
 export function estimateTargets(choice: NutritionChoice) {

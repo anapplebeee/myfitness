@@ -41,6 +41,7 @@ function act(id: number, run: () => void): void {
 }
 
 .toast__action {
+  pointer-events: auto;
   flex: none;
   border: 0;
   background: transparent;

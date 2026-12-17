@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatWeightChange, weightTrendTone } from '../domain/weight';
-import { computed } from 'vue';
+import { computed, nextTick, onActivated, onMounted, ref } from 'vue';
 import { store, derived } from '../store/appStore';
 import {
   addDays,
@@ -20,6 +20,7 @@ import { startBlankWorkout } from './startBlankWorkout';
 import { todayHeroTitle } from './todayStatus';
 import { openSession, startLive } from '../composables/useOverlay';
 import type { NavigatePayload } from '../types/nav';
+import { peekIntent, takeIntent } from '../composables/useNavigation';
 import { computeWeek, dayStatesForWeek } from '../domain/week';
 import { todayTraining } from '../domain/today';
 import { isPlaceholderDay } from '../domain/template';
@@ -241,9 +242,17 @@ function openRecent(id: string): void {
 }
 
 /* 大卡片的目的地：点哪儿都比"没反应"强 */
-function goPlan(): void {
-  emit('navigate', { to: 'plan', from: 'today' });
+const weekCard = ref<InstanceType<typeof TodayWeek>>();
+function goPlan(date?: string): void {
+  emit('navigate', { to: 'plan', from: 'today', focus: { kind: 'week', start: weekStart, date } });
 }
+function returnToWeekCard(): void {
+  if (peekIntent()?.to !== 'today') return;
+  const focus = takeIntent()?.focus;
+  if (focus?.kind === 'today-week') void nextTick(() => weekCard.value?.focusContext());
+}
+onMounted(returnToWeekCard);
+onActivated(returnToWeekCard);
 
 function goHistory(): void {
   emit('navigate', { to: 'train', from: 'today', focus: { kind: 'history' } });
@@ -271,7 +280,7 @@ function goFood(): void {
         @go-plan="goPlan"
         @go-train="emit('navigate', { to: 'train', from: 'today' })"
       />
-      <TodayWeek :days="weekDays" :result="weekResult" :today="today" @open="goPlan" />
+      <TodayWeek ref="weekCard" :days="weekDays" :result="weekResult" :today="today" @open="goPlan()" @open-day="goPlan" />
     </div>
 
     <!-- 分组：下面两张是"回看趋势"，和上面的本周节奏、下面的今日记录分开 -->

@@ -20,6 +20,8 @@ import {
   type OccurrenceCommand,
 } from '../domain/plan';
 import { creditedSessionForOccurrence, type PlannedOccurrence, type WeekGoal } from '../domain/week';
+import { activeSession, hasSessionRecords } from '../domain/metrics';
+import { discardedSession } from '../domain/amend';
 import {
   state,
   schedulePersist,
@@ -183,12 +185,26 @@ export const planSlice = {
     return null;
   },
 
-  applyTemplate(nextId: string): string | null {
+  /**
+   * 常规调用保留已开练的安排。面向用户的显式切换可要求当前无在练会话，
+   * 或确认丢弃所指的空草稿，与新计划一起由 commitTransfer 落盘或回滚。
+   */
+  applyTemplate(nextId: string, options: { requireInactive?: boolean; discardDraftId?: string } = {}): string | null {
     const next = resolveTemplate(nextId);
     if (!next) return '模板不存在';
     const today = businessDate();
     const issue = activationIssue(next, today);
     if (issue) return issue;
+    const { discardDraftId, requireInactive } = options;
+    if (nextId !== state.activeTemplateId && (requireInactive || discardDraftId !== undefined)) {
+      const live = activeSession(state.sessions, today);
+      if (live || discardDraftId !== undefined) {
+        if (!live || live.id !== discardDraftId || hasSessionRecords(live)) {
+          return '还有未结束的训练，请继续训练，或确认放弃未记录的草稿后再使用新计划';
+        }
+        state.sessions = state.sessions.map(s => s.id === live.id ? discardedSession(s, new Date().toISOString()) : s);
+      }
+    }
     activateTemplate(next, today);
     return null;
   },

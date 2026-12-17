@@ -16,7 +16,7 @@ import { forgetArrival, originOf, setIntent } from './composables/useNavigation'
 import { useReminders } from './composables/useReminders';
 import { installWorkoutSurface } from './composables/useWorkoutSurface';
 import { installNativeAppLifecycle } from './composables/nativeAppLifecycle';
-import { requestBack, resetBackLayers, setBackFallback } from './composables/useBackLayer';
+import { replaceBackTrapWithRoute, requestBack, resetBackLayers, setBackFallback } from './composables/useBackLayer';
 import { useEdgeSwipeBack } from './composables/useEdgeSwipeBack';
 import { useTabSwipe } from './composables/useTabSwipe';
 
@@ -94,8 +94,16 @@ function routeFromHash(): Route {
 function onHashChange(): void {
   // 路由已经变了，说明哨兵没拦住（例如外部直接改 hash），
   // 残留的浮层记录必须清掉，否则后面的返回会被它吃掉。
+  const target = routeFromHash();
+  if (target === route.value) return;
   resetBackLayers();
-  route.value = routeFromHash();
+  const returnToWeek = route.value === 'plan' && target === 'today' && originOf('plan') === 'today';
+  contextHop.value = returnToWeek;
+  if (returnToWeek) {
+    forgetArrival('plan');
+    setIntent({ to: 'today', focus: { kind: 'today-week' } });
+  }
+  route.value = target;
 }
 
 let dayTimer = 0;
@@ -236,8 +244,9 @@ const slideDir = ref<'next' | 'prev' | 'none'>('none');
  * 抑制后由"推出"这一下独自承担动效。
  */
 const suppressSlide = ref(false);
+const contextHop = ref(false);
 const transitionName = computed(() =>
-  slideDir.value === 'none' ? 'rise' : `slide-${slideDir.value}`,
+  contextHop.value ? 'context' : slideDir.value === 'none' ? 'rise' : `slide-${slideDir.value}`,
 );
 const SWIPE_SETTLE_MS = 180;
 
@@ -308,6 +317,8 @@ function go(next: NavigatePayload, withoutMotion = false): void {
   // 点标签能中断一次尚未结束的滑动，不能被旧手势的定时器切回去。
   resetSwipe();
   suppressSlide.value = withoutMotion;
+  // 详情入口由目的页一次定位，避免离开前先把原页面瞬移到顶部。
+  contextHop.value = typeof next !== 'string' && (next.focus?.kind === 'week' || next.focus?.kind === 'today-week');
 
   // 方向：按标签顺序判断，左滑（下一页）新页从右进，右滑反之
   const fromIdx = TAB_ORDER.indexOf(route.value);
@@ -319,17 +330,15 @@ function go(next: NavigatePayload, withoutMotion = false): void {
         : 'prev'
       : 'none';
 
-  if (typeof next === 'string') {
-    // 用户主动点标签切换：这次跳转没有"来处"，之前的来源记录作废
-    forgetArrival(target);
-  } else {
-    setIntent(next);
-  }
+  if (typeof next === 'string' || !next.from) forgetArrival(target);
+  if (typeof next !== 'string') setIntent(next);
 
   route.value = target;
-  if (window.location.hash.replace('#', '') !== target) window.location.hash = target;
+  if (window.location.hash.replace('#', '') !== target && !replaceBackTrapWithRoute('#' + target)) {
+    window.location.hash = target;
+  }
   // 路由动画由入场接管，不额外滚动旧页面。
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (!contextHop.value) window.scrollTo({ top: 0, behavior: 'auto' });
   if (withoutMotion) void nextTick(() => { suppressSlide.value = false; });
 }
 
@@ -356,8 +365,9 @@ function tapBrand(): void {
 setBackFallback(() => {
   const origin = originOf(route.value);
   if (origin) {
+    const returnToWeek = route.value === 'plan' && origin === 'today';
     forgetArrival(route.value);
-    go(origin);
+    go(returnToWeek ? { to: 'today', focus: { kind: 'today-week' } } : origin);
     return true;
   }
   if (route.value === 'today') return false;
@@ -611,7 +621,7 @@ useTabSwipe({
             <Transition
               :name="transitionName"
               :css="!reducedMotion && !suppressSlide"
-              :mode="slideDir === 'none' || suppressSlide ? 'out-in' : 'default'"
+              :mode="!contextHop && (slideDir === 'none' || suppressSlide) ? 'out-in' : 'default'"
             >
               <KeepAlive :max="6">
                 <component

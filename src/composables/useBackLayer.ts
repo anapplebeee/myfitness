@@ -162,6 +162,20 @@ export function resetBackLayers(): void {
   armed = false;
 }
 
+/** 用实际路由取代临时哨兵，避免关闭浮层的异步后退把新路由弹回去。 */
+export function replaceBackTrapWithRoute(hash: string): boolean {
+  if (!armed || window.history.state?.[TRAP_KEY] !== true) return false;
+  try {
+    const { [TRAP_KEY]: _trap, ...state } = window.history.state as Record<string, unknown>;
+    void _trap;
+    window.history.replaceState(state, '', hash);
+    resetBackLayers();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 供测试与调试使用：当前打开的层数。 */
 export function backLayerCount(): number {
   return layers.length;

@@ -2,11 +2,12 @@
 import type { Session, SessionExercise, SetRecord } from '../domain/types';
 import { buildWarmup } from '../domain/warmup';
 import { businessDate } from '../domain/units';
-import { activeSession, lastExerciseSetsById } from '../domain/metrics';
+import { activeSession, hasSessionRecords, lastExerciseSetsById } from '../domain/metrics';
 import { lookupExercise } from '../content/exercises';
 import {
   buildBackfill,
   changeSessionDate,
+  discardedSession,
   liveSessions,
   locateSessionSet,
   restoreTombstone,
@@ -269,6 +270,17 @@ export const sessionSlice = {
     if (await flush()) return true;
     Object.assign(set, before);
     return false;
+  },
+
+  discardSession(sessionId: string, emptyOnly = false): string | null {
+    const session = state.sessions.find(s => s.id === sessionId);
+    if (!session || session.deletedAt || (session.status !== 'active' && session.status !== 'paused')) {
+      return '这场训练已结束或已被修改，请重新查看';
+    }
+    if (emptyOnly && hasSessionRecords(session)) return '这场训练已有记录，请先核对，不会自动放弃';
+    state.sessions = state.sessions.map(s => s.id === sessionId ? discardedSession(s, new Date().toISOString()) : s);
+    schedulePersist();
+    return null;
   },
 
   async finishSession(sessionId: string, occurrenceId: string | null): Promise<boolean> {

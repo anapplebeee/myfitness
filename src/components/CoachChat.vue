@@ -41,11 +41,12 @@ const proposal = useCoachProposal({
     ? confirmPlan(command.basis, command.plan, command.id, command.constraints)
     : confirmTargets(command.basis, command.target, true),
 });
-const { plan, target, planConstraints, basis, checking, saving, accepted, receipt } = proposal;
+const { plan, target, planConstraints, basis, checking, saving, accepted, receipt, savedTemplateId } = proposal;
 const importing = ref(false);
 const pasted = ref('');
 const feed = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
+const receiptHeading = ref<HTMLElement>();
 const input = ref<HTMLTextAreaElement>();
 const sourceNames: Record<Source,string> = {
   rule: '本机规则 · 非 AI', device: '端侧 AI · 仅供参考', custom: '自定义 AI · 仅供参考', import: '结构化导入 · 非 AI',
@@ -198,14 +199,20 @@ async function save() {
   if (!result) return;
   if (!result.ok) { error.value = result.error; return; }
   await nextTick();
-  panel.value?.scrollIntoView({ block: 'nearest' });
+  receiptHeading.value?.focus({ preventScroll: true });
+  receiptHeading.value?.scrollIntoView({ block: 'nearest' });
 }
 function backToChat() {
   proposal.back();
   error.value = '';
 }
 function destination() {
-  emit('navigate', forTraining.value ? { to: 'train', from: 'coach' } : { to: 'me', focus: { kind: 'nutrition' }, from: 'coach' });
+  if (forTraining.value) {
+    const id = savedTemplateId.value;
+    emit('navigate', { to: 'train', from: 'coach', ...(id ? { focus: { kind: 'template', id } } : {}) });
+  } else {
+    emit('navigate', { to: 'me', focus: { kind: 'nutrition' }, from: 'coach' });
+  }
 }
 </script>
 
@@ -262,9 +269,9 @@ function destination() {
         </button>
       </article>
       <article v-if="receipt && !importing" class="proposal" role="status">
-        <strong>{{ receipt }}</strong>
-        <p v-if="forTraining" class="small">在「训练 → 计划 → 换一套模板」中可查看或启用。</p>
-        <button type="button" class="btn btn--ghost" @click="destination">{{ forTraining ? '前往训练页' : '查看当前目标' }}</button>
+        <strong ref="receiptHeading" tabindex="-1">{{ receipt }}</strong>
+        <p v-if="forTraining" class="small">已新增一份独立模板，当前排期没有更改。查看后可选择是否使用。</p>
+        <button type="button" class="btn btn--action" @click="destination">{{ forTraining ? '查看新计划' : '查看当前目标' }}</button>
       </article>
 
       <form v-if="!importing" class="composer" :data-mode="route.mode" :data-destination="route.destination" @submit.prevent="send()">

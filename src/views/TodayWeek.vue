@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 import { shortDate, weekdayLabel } from '../domain/units';
 import { statusLabel, targetNarrative, type DayCell, type DayState, type WeekResult } from '../domain/week';
 
 const props = defineProps<{ days: DayCell[]; result: WeekResult; today: string }>();
-defineEmits<{ (e: 'open'): void }>();
+defineEmits<{ open: []; 'open-day': [date: string] }>();
+const entry = ref<HTMLButtonElement>();
+defineExpose({
+  focusContext: () => {
+    entry.value?.focus({ preventScroll: true });
+    entry.value?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  },
+});
 const description = useId();
 const stateNames: Record<DayState, string> = {
   rest: '休息', scheduled: '待练', in_progress: '进行中', done: '已练',
@@ -21,6 +28,7 @@ const notes = computed(() => props.days
     <div class="week__head">
       <h2 class="h2">本周训练</h2>
       <button
+        ref="entry"
         type="button"
         :aria-describedby="description"
         aria-label="查看周目标"
@@ -33,17 +41,20 @@ const notes = computed(() => props.days
       </button>
     </div>
     <div class="week__strip">
-      <div
+      <button
         v-for="day in days"
+        type="button"
         :key="day.date"
         class="week__day"
         :class="[`is-${day.primary}`, { 'is-today': day.date === today }]"
         :aria-current="day.date === today ? 'date' : undefined"
+        :aria-label="shortDate(day.date) + ' ' + stateNames[day.primary]"
+        @click="$emit('open-day', day.date)"
       >
         <span>{{ weekdayLabel(day.date) }}</span>
         <time :datetime="day.date">{{ Number(day.date.slice(-2)) }}</time>
         <span class="week__status">{{ stateNames[day.primary] }}</span>
-      </div>
+      </button>
     </div>
     <div v-if="result.minimumTarget" class="bar week__progress" aria-hidden="true">
       <div class="bar__fill" :style="{ '--fill-ratio': Math.min(1, result.completedOccurrences / result.minimumTarget) }" />
@@ -83,7 +94,11 @@ const notes = computed(() => props.days
 .week__head button:focus-visible::after { outline: 2px solid var(--text); }
 .week__strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .week__day {
+  position: relative;
   display: grid;
+  border: 0;
+  background: none;
+  min-height: 48px;
   justify-items: center;
   gap: 4px;
   color: var(--text-3);

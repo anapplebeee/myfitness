@@ -8,7 +8,7 @@
 import { parseBusinessDate } from '../domain/units';
 import type { MonthCell } from '../domain/calendar';
 
-defineProps<{ cells: MonthCell[]; today: string }>();
+const props = defineProps<{ cells: MonthCell[]; today: string; plannedThrough?: string }>();
 const emit = defineEmits<{ (e: 'select', cell: MonthCell): void }>();
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
@@ -33,6 +33,11 @@ const PRIMARY_LABEL: Record<MonthCell['primary'], string> = {
   rest: '休息日',
 };
 
+function dateStatus(cell: MonthCell): string {
+  return cell.primary === 'rest' && props.plannedThrough && cell.date > props.plannedThrough
+    ? '尚未排期' : PRIMARY_LABEL[cell.primary];
+}
+
 function dayNum(date: string): number {
   return parseBusinessDate(date).getDate();
 }
@@ -49,7 +54,7 @@ function dayNum(date: string): number {
         :key="cell.date"
         class="mcal__cell"
         :class="[TONE[cell.primary], { 'is-out': !cell.inMonth, 'is-today': cell.date === today }]"
-        :aria-label="`${cell.date} ${PRIMARY_LABEL[cell.primary]}`"
+        :aria-label="`${cell.date} ${dateStatus(cell)}`"
         @click="emit('select', cell)"
       >
         <span class="mcal__num">{{ dayNum(cell.date) }}</span>
