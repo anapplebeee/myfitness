@@ -20,6 +20,8 @@ export interface Snapshot {
   createdAt: string;
   accountingTimezone: string;
   records: {
+    /** 老版本快照缺省，明确标注的示例不可作为本人的训练数据。 */
+    demoMode?: boolean;
     profile: AppState['profile'];
     sessions: Session[];
     weights: AppState['weights'];
@@ -74,6 +76,7 @@ export function buildSnapshot(
     createdAt: state.createdAt,
     accountingTimezone: options.accountingTimezone,
     records: {
+      demoMode: state.demoMode === true,
       profile: state.profile,
       // 注意：不过滤 deletedAt，tombstone 必须随快照传播
       sessions: byId(state.sessions).map((s) => ({

@@ -26,6 +26,8 @@ useSheetBack(confirmWipe, () => { confirmWipe.value = false; });
 useSheetBack(confirmReplace, () => { confirmReplace.value = false; });
 
 const stats = computed(() => preview.value?.stats ?? null);
+const incomingDemo = computed(() => preview.value?.envelope?.records.demoMode);
+const mixedModes = computed(() => incomingDemo.value !== undefined && incomingDemo.value !== !!store.state.demoMode);
 const conflicts = computed(() => preview.value?.conflicts ?? []);
 const issues = computed(() => preview.value?.issues ?? []);
 const fatalIssues = computed(() => issues.value.filter((i) => i.fatal));
@@ -81,7 +83,7 @@ async function onFile(event: Event): Promise<void> {
   }
 }
 
-async function commit(change: () => string | null | void, success: string): Promise<boolean> {
+async function commit(change: Parameters<typeof store.commitTransfer>[0], success: string): Promise<boolean> {
   if (busy.value || committing.value) return false;
   committing.value = true;
   try {
@@ -210,6 +212,11 @@ const totalRecords = computed(() => {
             </div>
           </div>
 
+          <div v-if="mixedModes || incomingDemo !== false" class="issues issues--warn" style="margin-top: 10px">
+            <p v-if="mixedModes" class="tiny">这是{{ incomingDemo ? '示例数据' : '个人记录' }}，不能与当前记录合并。核对后可选择替换，应用会保留备份。</p>
+            <p v-else-if="incomingDemo" class="tiny">这是示例数据，导入后仍会标记为示例。</p>
+            <p v-else class="tiny">旧备份没有示例标记。请核对是否为本人记录，导入后沿用本机模式。</p>
+          </div>
           <div v-if="conflicts.length && mode === 'merge'" class="issues issues--warn" style="margin-top: 10px">
             <p class="tiny">{{ conflicts.length }} 处冲突会保留本地版本：</p>
             <p v-for="(c, idx) in conflicts.slice(0, 5)" :key="idx" class="tiny">· {{ c.entity }} {{ c.id }}：{{ c.reason }}</p>
@@ -237,7 +244,7 @@ const totalRecords = computed(() => {
           <button
             class="btn btn--action btn--block"
             style="margin-top: 14px"
-            :disabled="busy || committing || (mode === 'replace' && !confirmReplace)"
+            :disabled="busy || committing || (mode === 'replace' ? !confirmReplace : mixedModes)"
             @click="doImport"
           >
             {{ mode === 'merge' ? '确认合并导入' : '确认替换' }}
@@ -263,7 +270,7 @@ const totalRecords = computed(() => {
     <section class="card card--dashed">
       <p class="label">清空本机</p>
       <p class="small" style="margin-top: 6px">
-        删除本机所有训练、饮食与体重记录，恢复到初始状态。若你配置过同步，远端数据不会被删除，重新同步可能再次下载。
+        删除本机训练、体重、饮食、饮水、排课与本机复盘，保留模板和目标设置。远端数据与已有备份不会被删除。
       </p>
       <button class="btn btn--danger btn--block" style="margin-top: 12px" :disabled="busy || committing" @click="confirmWipe = true">清空本机数据</button>
     </section>
@@ -280,7 +287,8 @@ const totalRecords = computed(() => {
             <button class="icon-btn" aria-label="关闭" @click="confirmWipe = false">✕</button>
           </div>
           <p class="small">
-            这会删除 {{ totalRecords }} 条记录，无法撤销。建议先下载备份文件；清空后只能从备份文件恢复。
+            这会删除 {{ totalRecords }} 条记录及本机复盘，重置体重目标的起点。建议先下载备份文件。
+            <strong v-if="store.state.demoMode">将退出示例模式，同时清除身高、性别、出生年及活动系数，之后请重新填写。</strong>
           </p>
           <div class="row gap-10" style="margin-top: 16px">
             <button class="btn btn--ghost btn--block" @click="confirmWipe = false">取消</button>

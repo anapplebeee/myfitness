@@ -287,3 +287,46 @@ describe('整份数据写入回滚', () => {
     await store.flush();
   });
 });
+
+it('清空保存失败不得删除复盘；成功退出示例后不能继续用示例身体数据估算', async () => {
+  const { store } = await import('./appStore');
+  const { KEYS } = await import('./storageKeys');
+  await store.init();
+  store.completeOnboarding({ templateId: '', weeklyGoal: 0, keepDemoData: true, bodyGoalKg: 72 });
+  await store.flush();
+  const k = KEYS.coachReviews + store.datasetId();
+  storage.setItem(k, 'review');
+  const set = storage.setItem;
+  let result;
+  try {
+    storage.setItem = () => { throw new Error('quota'); };
+    result = await store.commitTransfer(store.wipeLocal);
+  } finally {
+    storage.setItem = set;
+  }
+  expect(result.ok).toBe(false);
+  expect(storage.getItem(k)).toBe('review');
+  expect(store.state.profile.heightCm).toBe(176);
+  expect((await store.commitTransfer(store.wipeLocal)).ok).toBe(true);
+  await store.init();
+  expect(storage.getItem(k)).toBeNull();
+  expect(store.state).toMatchObject({
+    demoMode: false, bodyGoalGrams: 72000, sessions: [], weights: [], foods: [],
+    goals: [{ kind: 'bodyweight', startGrams: null, targetGrams: 72000 }],
+    profile: { heightCm: null, sex: null, activity: null, birthYear: null },
+  });
+});
+
+it('清空个人日记时保留个人档案与体重目标，但不保留已删除的起始体重', async () => {
+  const { store } = await import('./appStore');
+  await store.init();
+  store.completeOnboarding({ templateId: '', weeklyGoal: 0, keepDemoData: false });
+  store.updateProfile({ heightCm: 165, sex: 'female' });
+  store.setGoal({ kind: 'bodyweight', targetGrams: 63000, startGrams: 69000, targetDate: null, createdAt: store.state.createdAt });
+  expect((await store.commitTransfer(store.wipeLocal)).ok).toBe(true);
+  await store.init();
+  expect(store.state).toMatchObject({
+    bodyGoalGrams: 63000, goals: [{ targetGrams: 63000, startGrams: null }],
+    profile: { heightCm: 165, sex: 'female' },
+  });
+});

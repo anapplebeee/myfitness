@@ -108,6 +108,8 @@ export interface ExportEnvelope {
     accountingTimezone: string;
   };
   records: {
+    /** 旧备份没有标记，不按身高或姓名猜测。 */
+    demoMode?: boolean;
     profile: AppState['profile'];
     sessions: AppState['sessions'];
     weights: AppState['weights'];
@@ -149,6 +151,7 @@ const CONTENT_REFS = [
 /** 从导出内容里剔除设备私有数据（密钥、同步状态、草稿等），11:118-127。 */
 function pickRecords(state: AppState): ExportEnvelope['records'] {
   return {
+    demoMode: state.demoMode === true,
     profile: canonicalize(state.profile) as AppState['profile'],
     sessions: canonicalize(state.sessions.filter((s) => !s.deletedAt)) as AppState['sessions'],
     weights: canonicalize(state.weights) as AppState['weights'],
@@ -322,6 +325,9 @@ export function previewImport(
     if (Array.isArray(v) && v.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
       return fail('not_envelope', `records.${key} 含无法识别的记录`);
     }
+  }
+  if (rec.demoMode !== undefined && typeof rec.demoMode !== 'boolean') {
+    return fail('not_envelope', '示例数据标记无效，请重新导出');
   }
   const records = rec as ExportEnvelope['records'];
   for (const session of records.sessions ?? []) {
@@ -501,6 +507,7 @@ export function applyImport(
     return {
       state: {
         ...current,
+        demoMode: rec.demoMode ?? current.demoMode,
         profile: rec.profile ?? current.profile,
         sessions: rec.sessions ?? [],
         weights: rec.weights ?? [],
@@ -656,12 +663,14 @@ export function applyImport(
    * - 文件没有 goals 字段（旧版导出）→ 保留本地，不能因为升级就把用户的目标清空
    */
   const incomingGoals = Array.isArray(rec.goals) ? (rec.goals as Goal[]) : null;
-  let nextUserGoals = [...current.goals];
+  const nextUserGoals = [...current.goals];
   if (incomingGoals) {
     const seen = new Set(current.goals.map(goalKey));
     for (const g of incomingGoals) {
       const key = goalKey(g);
       if (seen.has(key)) continue;
+      // 旧档可能只保存了体重卡上的目标，无对应面板项目。合并不覆盖本机选择。
+      if (g.kind === 'bodyweight' && current.bodyGoalGrams != null && current.bodyGoalGrams !== g.targetGrams) continue;
       seen.add(key);
       nextUserGoals.push(g);
     }
@@ -679,6 +688,7 @@ export function applyImport(
       customFoods: nextCustomFoods,
       customExercises: nextCustomExercises,
       goals: nextUserGoals,
+      bodyGoalGrams: current.bodyGoalGrams ?? nextUserGoals.find(g => g.kind === 'bodyweight')?.targetGrams ?? null,
       water: nextWater,
       /* 合并只追加记录，不覆盖用户已经设好的提醒和饮水目标。 */
       waterGoalMl: current.waterGoalMl ?? rec.waterGoalMl,

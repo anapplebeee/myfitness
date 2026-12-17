@@ -5,7 +5,7 @@
  * 当前版本只做"手动触发 + 明确状态反馈"，不做后台自动同步——
  * 自动同步涉及后台调度与电量策略，放 M3。
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   backoffMs,
   INITIAL_SYNC_STATE,
@@ -45,6 +45,22 @@ const lastMessage = ref<string | null>(null);
 const showHelp = ref(false);
 const conflict = ref<{ kind: string; message: string; remoteRevision: number } | null>(null);
 const pendingConflict = ref<ConflictCopy | null>(null);
+
+// 选择和重建授权只属于刚才检查过的服务及账号，不能跟随输入框转到另一处。
+watch([endpoint, token], () => {
+  conflict.value = null;
+  pendingConflict.value = null;
+  remoteCleared.value = false;
+  confirmReinitialize.value = false;
+  lastMessage.value = null;
+}, { flush: 'sync' });
+
+// 快进、保留远端和事后取回副本都要走同一条带互斥、落盘和回滚的路径。
+async function applyRemote(snapshot: Snapshot): Promise<number> {
+  const result = await store.commitTransfer(() => store.applyExternalSnapshot(snapshot));
+  if (!result.ok) throw new Error(result.error);
+  return result.generation;
+}
 
 const configured = computed(() => isConfigured({ endpoint: endpoint.value, token: token.value }));
 
@@ -124,13 +140,7 @@ async function syncNow(allowReinitialize = false): Promise<void> {
         localDirty: baseHash === null || localHash !== baseHash });
       if (store.generation.value !== sentGeneration) throw new Error('同步期间本地数据已变化，请重新同步');
       if (verdict.kind === 'fast_forward') {
-        const err = store.applyExternalSnapshot(remote.snapshot);
-        if (err) throw new Error(err);
-        const appliedGeneration = store.generation.value;
-        if (!(await store.flush())) {
-          store.restoreBackup();
-          throw new Error(store.saveError.value ?? '远端数据尚未保存本机');
-        }
+        const appliedGeneration = await applyRemote(remote.snapshot);
         sync.value.remoteRevision = remote.revision ?? 0;
         sync.value.lastSyncedHash = remoteHash;
         sync.value.serviceEndpoint = endpointKey;
@@ -227,13 +237,7 @@ async function keepRemote(): Promise<void> {
       throw new Error('远端数据已变化，请重新同步后选择');
     }
     if (await snapshotHash(currentSnapshot()) !== expected) throw new Error('本地数据已变化，请重新同步后选择');
-    const err = store.applyExternalSnapshot(c.remoteSnapshot);
-    if (err) throw new Error(err);
-    const appliedGeneration = store.generation.value;
-    if (!(await store.flush())) {
-      store.restoreBackup();
-      throw new Error(store.saveError.value ?? '未能保存远端数据');
-    }
+    const appliedGeneration = await applyRemote(c.remoteSnapshot);
     markResolved(c.id, 'kept_remote');
     sync.value.remoteRevision = c.remoteRevision;
     sync.value.lastSyncedHash = await snapshotHash(c.remoteSnapshot);
@@ -279,13 +283,22 @@ async function keepLocal(): Promise<void> {
 async function restoreRemote(id: string): Promise<void> {
   const c = savedConflicts.value.find((x) => x.id === id);
   if (!c || busy.value) return;
-  const err = store.applyExternalSnapshot(c.remoteSnapshot);
-  if (err || !(await store.flush())) { push(err ?? store.saveError.value ?? '保存失败', 'error'); return; }
-  markResolved(id, 'kept_remote');
-  refreshConflicts();
-  sync.value.lastSyncedHash = null;
-  saveSyncState(sync.value);
-  lastMessage.value = '已取回冲突副本中的远端版本';
+  busy.value = true;
+  try {
+    await applyRemote(c.remoteSnapshot);
+    markResolved(id, 'kept_remote');
+    refreshConflicts();
+    conflict.value = null;
+    pendingConflict.value = null;
+    sync.value.lastSyncedHash = null;
+    sync.value.generation = store.generation.value;
+    saveSyncState(sync.value);
+    lastMessage.value = '已取回冲突副本中的远端版本';
+  } catch (e) {
+    push(e instanceof Error ? e.message : '保存失败', 'error');
+  } finally {
+    busy.value = false;
+  }
 }
 
 </script>
@@ -352,7 +365,7 @@ async function restoreRemote(id: string): Promise<void> {
       </p>
       <div v-for="c in savedConflicts.slice(0, 3)" :key="c.id" class="syn__copy">
         <span class="tiny">{{ c.createdAt.slice(0, 16).replace('T', ' ') }} · rev {{ c.remoteRevision }}</span>
-        <button class="btn btn--ghost btn--sm" @click="restoreRemote(c.id)">取回远端版本</button>
+        <button class="btn btn--ghost btn--sm" :disabled="busy" @click="restoreRemote(c.id)">取回远端版本</button>
       </div>
     </div>
   </section>

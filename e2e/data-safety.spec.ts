@@ -307,3 +307,73 @@ test('换文件需重新确认；替换或恢复落盘失败，保留原记录�
     expect(after[key]).toEqual(before[key]);
   }
 });
+
+test('清空退出示例；导回示例备份不能合并为个人记录，替换、回退和重启保留各自标记', async ({ page }) => {
+  await resetApp(page);
+  await openDataPage(page);
+  const before = (await readState(page))!;
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载备份文件' }).click();
+  const stream = await (await downloaded).createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  const buffer = Buffer.concat(chunks);
+  expect(JSON.parse(buffer.toString()).records.demoMode).toBe(true);
+
+  await page.getByRole('button', { name: '清空本机数据' }).click();
+  await expect(page.locator('.sheet__panel')).toContainText('将退出示例模式');
+  await page.getByRole('button', { name: '确认清空' }).click();
+  await expect.poll(() => idbState(page)).toMatchObject({
+    demoMode: false, sessions: [], profile: { heightCm: null, activity: null },
+  });
+  await page.setInputFiles('input[type=file]', { name: 'demo.json', mimeType: 'application/json', buffer });
+  await expect(page.locator('.issues--warn')).toContainText('不能与当前记录合并');
+  await expect(page.getByRole('button', { name: '确认合并导入' })).toBeDisabled();
+  await page.getByRole('button', { name: '替换', exact: true }).click();
+  await page.locator('.credit__box').check();
+  await page.getByRole('button', { name: '确认替换', exact: true }).click();
+  await expect.poll(() => idbState(page)).toMatchObject({ demoMode: true, sessions: before.sessions });
+  await page.reload();
+  await expect(page.locator('.demo-banner')).toBeVisible();
+  await page.getByRole('button', { name: '恢复到替换前' }).click();
+  await expect.poll(() => idbState(page)).toMatchObject({ demoMode: false, sessions: [] });
+  await page.reload();
+  await expect(page.locator('.data__count')).toBeVisible();
+  await expect(page.locator('.demo-banner')).toHaveCount(0);
+});
+
+test('切换同步配置须重新选择；取回副本落盘失败不会替换本机或丢失副本', async ({ page }) => {
+  await resetApp(page);
+  const before = (await readState(page))!;
+  const count = (before.sessions as Session[]).length;
+  const remote = { schemaVersion: 1, ruleVersion: 1, datasetId: before.datasetId,
+    createdAt: before.createdAt, accountingTimezone: 'Asia/Shanghai', records: {
+      profile: before.profile, sessions: [], weights: [], foods: [], occurrences: [], weekGoals: [],
+      customTemplates: [], activeTemplateId: null, activeTemplateSince: null, weeklyGoal: 3,
+      bodyGoalGrams: null, targetKcal: null, targetProtein: null,
+    } };
+  await page.route('http://sync.test/api/**', async route => {
+    const health = route.request().url().endsWith('/health');
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { ETag: '"1"' },
+      body: JSON.stringify(health ? { ok: true, apiVersion: 1 } : remote) });
+  });
+  await configureSync(page);
+  await page.getByRole('button', { name: '立即同步' }).click();
+  await expect(page.locator('.syn__conflict')).toBeVisible();
+  await page.locator('.syn input').nth(0).fill('http://other.test');
+  await expect(page.locator('.syn__conflict')).toHaveCount(0);
+
+  const restore = page.getByRole('button', { name: '取回远端版本' }).first();
+  const displayed = page.locator('.data__grid .data__num').first();
+  await blockAppWrites(page);
+  await restore.click();
+  await expect(page.locator('.save-error')).toContainText('保存失败');
+  await expect(displayed).toHaveText(String(count));
+  expect((await idbState(page))?.sessions).toEqual(before.sessions);
+  await page.evaluate(() => (window as unknown as { __restorePersistence: () => void }).__restorePersistence());
+  await restore.click();
+  await expect(page.locator('.syn__msg')).toContainText('已取回');
+  await expect.poll(async () => (await idbState(page))?.sessions).toEqual([]);
+  await page.reload();
+  await expect(displayed).toHaveText('0');
+});

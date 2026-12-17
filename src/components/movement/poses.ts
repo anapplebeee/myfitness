@@ -1,0 +1,266 @@
+/**
+ * 原创二维运动图解，坐标系 320 × 208。t 是单程幅度 (0..1)，不是训练速度或幅度处方。
+ * 用关节旋转/固定支点求姿态，而非对照片做淡入淡出。按库 ID 显式注册，绝不按名字猜动作。
+ */
+export type Point = [number, number];
+export type Line = [Point, Point];
+export type Gear = 'plate' | 'dumbbell' | 'wheel' | 'bar' | 'handle' | 'pair';
+export type Pose = {
+  hip: Point;
+  shoulder: Point;
+  /** 从近到远；正面图将第二侧镜像。 */
+  leg: Line;
+  arm: Line;
+  farLeg?: Line;
+  farArm?: Line;
+  front?: boolean;
+  headTilt?: number;
+  shoeTilt?: number;
+  load?: Gear;
+  bench?: Line[];
+  rods?: Line[];
+  cable?: Line;
+  // 有固定支点的动作，例如引体，轨迹跟踪身体而非手。
+  marker?: Point;
+  breath?: number;
+};
+type Motion = { phases: [string, string]; at: (t: number) => Pose };
+const library = new Map<string, Motion>();
+function add(ids: string[], phases: Motion['phases'], at: Motion['at']): void {
+  const motion = { phases, at };
+  for (const id of ids) library.set(id, motion);
+}
+export const movement = (exerciseId: string) => library.get(exerciseId);
+
+export function around([x, y]: Point, length: number, degrees: number): Point {
+  const a = degrees * Math.PI / 180;
+  return [x + Math.cos(a) * length, y + Math.sin(a) * length];
+}
+
+// 侧视图中只有一个方向可屈曲的关节。固定两端时由两段的长度反求肘/膝。
+function joint(a: Point, b: Point, side: 1 | -1, length: number): Point {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const d = Math.max(0.001, Math.hypot(dx, dy));
+  const k = side * Math.sqrt(Math.max(0, length * length - d * d / 4)) / d;
+  return [(a[0] + b[0]) / 2 - dy * k, (a[1] + b[1]) / 2 + dx * k];
+}
+
+const standing: Pick<Pose, 'hip' | 'shoulder' | 'leg'> = {
+  hip: [148, 102], shoulder: [148, 50], leg: [[152, 142], [148, 181]],
+};
+const pullBar: Line = [[102, 40], [218, 40]];
+
+function bench(t: number, incline: boolean, barbell: boolean): Pose {
+  const shoulder: Point = incline ? [108, 95] : [108, 121];
+  const hip: Point = incline ? [155, 122] : [162, 121];
+  // 侧向投影：上臂向外打开，杠铃仅从肩上方移至胸线，不绕肘画半圆。
+  const hand: Point = [shoulder[0] + (incline ? 13 : 18) * t, shoulder[1] - 60 + (incline ? 49 : 48) * t];
+  const elbow: Point = [hand[0], hand[1] + 30];
+  return {
+    hip, shoulder, headTilt: incline ? -60 : -90, leg: [[205, 136], [208, 181]],
+    arm: [elbow, hand], load: barbell ? 'plate' : 'dumbbell',
+    bench: [[[76, incline ? 90 : 136], [155, 136]], [[155, 136], [181, 136]]],
+    rods: [[[100, incline ? 105 : 136], [100, 187]], [[164, 136], [164, 187]],
+      [[84, 187], [116, 187]], [[148, 187], [180, 187]]],
+  };
+}
+add(['bb-bench', 'ext-barbell-bench-press-medium-grip'], ['控制下放', '向上推起'], t => bench(t, false, true));
+add(['db-bench'], ['控制下放', '向上推起'], t => bench(t, false, false));
+add(['incline-db', 'ext-incline-dumbbell-press'], ['控制下放', '向上推起'], t => bench(t, true, false));
+
+function squat(t: number, goblet: boolean): Pose {
+  const ankle: Point = [159, 181];
+  const knee = around(ankle, 42, -86 + t * 25);
+  const hip = around(knee, 43, -95 - t * 84);
+  const shoulder = around(hip, 53, -87 + t * (goblet ? 17 : 23));
+  const hand = around(shoulder, goblet ? 21 : 6, goblet ? 23 : 180);
+  return {
+    hip, shoulder, leg: [knee, ankle], headTilt: t * 14,
+    arm: [around(shoulder, 26, goblet ? 70 : 126), hand], load: goblet ? 'dumbbell' : 'plate',
+  };
+}
+add(['bb-squat', 'ext-barbell-squat'], ['屈髋屈膝', '蹬地起身'], t => squat(t, false));
+add(['goblet-squat', 'ext-goblet-squat'], ['抱铃下蹲', '蹬地起身'], t => squat(t, true));
+
+function hinge(t: number, dumbbell: boolean, conventional = false): Pose {
+  const ankle: Point = [156, 181];
+  const knee = around(ankle, 42, -82 + (conventional ? 12 : 0) * t);
+  const hip = around(knee, 42, -105 - (conventional ? 65 : 39) * t);
+  const shoulder = around(hip, 52, -90 + (conventional ? 52 : 64) * t);
+  const hand: Point = [169, shoulder[1] + Math.sqrt(58 ** 2 - (169 - shoulder[0]) ** 2)];
+  return {
+    hip, shoulder, headTilt: t * 47, leg: [knee, ankle],
+    arm: [joint(shoulder, hand, 1, 29), hand], load: dumbbell ? 'dumbbell' : 'plate',
+  };
+}
+add(['rdl', 'ext-romanian-deadlift'], ['髋部后移', '伸髋站起'], t => hinge(t, false));
+add(['db-rdl'], ['髋部后移', '伸髋站起'], t => hinge(t, true));
+add(['ext-barbell-deadlift'], ['蹬地站起', '屈髋还原'], t => hinge(1 - t, false, true));
+
+function row(t: number, single: boolean): Pose {
+  const shoulder: Point = single ? [182, 99] : [174, 86];
+  const elbow = around(shoulder, 31, 93 + t * (single ? 105 : 87));
+  const hand = around(elbow, 28, 90 - t * 7);
+  return {
+    shoulder, hip: [129, 110], headTilt: single ? 68 : 48, leg: [[148, 143], [142, 181]],
+    arm: [elbow, hand], load: single ? 'dumbbell' : 'plate',
+    ...(single ? {
+      farArm: [[195, 122], [205, 146]] as Line, farLeg: [[128, 145], [92, 144]] as Line,
+      bench: [[[83, 154], [218, 154]]] as Line[],
+      rods: [[[105, 155], [105, 187]], [[202, 155], [202, 187]]] as Line[],
+    } : {}),
+  };
+}
+add(['bb-row', 'ext-bent-over-barbell-row'], ['屈肘上拉', '缓慢下放'], t => row(t, false));
+add(['db-row'], ['单臂上拉', '缓慢下放'], t => row(t, true));
+
+add(['seated-row', 'cable-row', 'ext-seated-cable-rows'], ['拉向腹部', '伸臂还原'], t => {
+  const shoulder: Point = [118, 72], hand: Point = [176 - 43 * t, 89 + t * 15];
+  return {
+    shoulder, hip: [120, 125], leg: [[164, 116], [200, 148]],
+    arm: [joint(shoulder, hand, 1, 31), hand], load: 'handle',
+    cable: [hand, [244, 100]],
+    bench: [[[98, 138], [145, 138]], [[217, 134], [195, 163]]], shoeTilt: -48,
+    rods: [[[121, 138], [121, 187]], [[244, 65], [244, 187]], [[100, 187], [248, 187]]],
+  };
+});
+
+function press(t: number, seated: boolean): Pose {
+  const shoulder: Point = [160, 76], elbow = around([179, 76], 28, 43 - 118 * t);
+  const hand = around(elbow, 29, -90);
+  return {
+    front: true, shoulder, hip: [160, 118], leg: seated ? [[190, 134], [191, 181]] : [[176, 150], [181, 181]],
+    arm: [elbow, hand], load: seated ? 'pair' : 'bar',
+    ...(seated ? { bench: [[[121, 138], [199, 138]]] as Line[], rods: [[[160, 138], [160, 187]]] as Line[] } : {}),
+  };
+}
+add(['ohp', 'ext-barbell-shoulder-press'], ['上推过顶', '控制下放'], t => press(t, false));
+add(['db-shoulder-press', 'ext-seated-dumbbell-press'], ['上推过顶', '控制下放'], t => press(t, true));
+
+add(['lateral-raise', 'ext-side-lateral-raise'], ['向两侧抬起', '控制下放'], t => {
+  const elbow = around([179, 56], 30, 78 - t * 78);
+  return {
+    front: true, shoulder: [160, 56], hip: [160, 104], leg: [[174, 144], [180, 181]],
+    arm: [elbow, around(elbow, 28, 72 - t * 72)], load: 'pair',
+  };
+});
+add(['pullup', 'ext-pullups'], ['引体上拉', '控制下放'], t => {
+  const shoulder: Point = [160, 89 - 43 * t], hand: Point = [196, 40];
+  return {
+    front: true, shoulder, hip: [160, 132 - 43 * t],
+    leg: [[172, 156 - 43 * t], [167, 174 - 43 * t]], arm: [joint([179, shoulder[1]], hand, 1, 26), hand],
+    rods: [pullBar], marker: shoulder,
+  };
+});
+add(['lat-pulldown', 'ext-wide-grip-lat-pulldown'], ['下拉至胸前', '控制回放'], t => {
+  const hand: Point = [201, 30 + t * 58];
+  const elbow = around([179, 82], 29, -67 + t * 130);
+  return {
+    front: true, shoulder: [160, 82], hip: [160, 128], leg: [[188, 145], [192, 181]],
+    arm: [elbow, hand],
+    cable: [[160, 4], [160, hand[1]]], load: 'handle', bench: [[[120, 145], [200, 145]]], rods: [[[160, 145], [160, 187]]],
+  };
+});
+
+function curl(t: number, load: Gear): Pose {
+  const elbow: Point = [152, 80];
+  return { ...standing, arm: [elbow, around(elbow, 30, 76 - 137 * t)], load };
+}
+add(['bb-curl', 'ext-barbell-curl'], ['屈肘弯举', '控制下放'], t => curl(t, 'plate'));
+add(['db-curl', 'ext-dumbbell-bicep-curl'], ['屈肘弯举', '控制下放'], t => curl(t, 'dumbbell'));
+add(['triceps-pushdown', 'ext-triceps-pushdown'], ['伸肘下压', '屈肘还原'], t => {
+  const elbow: Point = [153, 80], hand = around(elbow, 30, -20 + t * 95);
+  return {
+    ...standing, arm: [elbow, hand], cable: [[209, 25], hand],
+    rods: [[[228, 187], [228, 25]], [[228, 25], [209, 25]], [[208, 187], [240, 187]]], load: 'handle',
+  };
+});
+
+add(['leg-extension', 'ext-leg-extensions'], ['伸膝抬起', '控制下放'], t => {
+  const knee: Point = [185, 133], ankle = around(knee, 46, 88 - 85 * t);
+  return {
+    hip: [137, 128], shoulder: [123, 76], leg: [knee, ankle], shoeTilt: -85 * t,
+    arm: [[118, 105], [126, 131]], bench: [[[101, 71], [123, 141]], [[123, 141], [181, 141]]],
+    rods: [[[139, 141], [139, 187]], [[123, 187], [197, 187]], [knee, ankle]], marker: ankle,
+  };
+});
+add(['leg-curl', 'ext-lying-leg-curls'], ['屈膝勾起', '控制回落'], t => {
+  const knee: Point = [124, 121], ankle = around(knee, 46, 180 + 106 * t);
+  return {
+    hip: [168, 115], shoulder: [219, 122], headTilt: 84, leg: [knee, ankle], shoeTilt: 87 + 106 * t,
+    arm: [[225, 147], [246, 136]], bench: [[[125, 131], [169, 126]], [[169, 126], [221, 135]]],
+    rods: [[[136, 131], [136, 187]], [[210, 135], [210, 187]], [knee, ankle]], marker: ankle,
+  };
+});
+add(['leg-press', 'ext-leg-press'], ['屈膝回收', '蹬起踏板'], t => {
+  const hip: Point = [120, 148], ankle: Point = [185 - 24 * t, 88 + 24 * t];
+  return {
+    hip, shoulder: [80, 111], headTilt: -37,
+    arm: [[82, 142], [105, 154]], leg: [joint(hip, ankle, -1, 45), ankle], shoeTilt: -49,
+    bench: [[[52, 107], [113, 166]], [[113, 166], [146, 166]],
+      [[ankle[0] - 11, ankle[1] - 29], [ankle[0] + 29, ankle[1] + 11]]],
+    rods: [[[126, 184], [248, 62]], [[94, 187], [224, 187]]], marker: ankle,
+  };
+});
+
+function calf(t: number, machine: boolean): Pose {
+  const lift = 11 * t;
+  const shoulder: Point = [149 + 4 * t, 48 - lift];
+  return {
+    hip: [149 + 4 * t, 102 - lift], shoulder, leg: [[153 + 4 * t, 141 - lift], [149 + 4 * t, 181 - lift]],
+    arm: machine ? [[174, 66 - lift], [178, 37 - lift]] : [[154, 79 - lift], [158, 107 - lift]],
+    ...(machine ? {
+      rods: [[[203, 13], [203, 187]], [[143, 37 - lift], [203, 37 - lift]]] as Line[],
+      bench: [[[141, 37 - lift], [160, 37 - lift]]] as Line[],
+    } : {}), shoeTilt: 35 * t, marker: shoulder,
+  };
+}
+add(['calf-raise', 'ext-standing-calf-raises'], ['提起脚跟', '缓慢落下'], t => calf(t, true));
+add(['bw-calf-raise'], ['提起脚跟', '缓慢落下'], t => calf(t, false));
+
+function bridge(t: number, elevated: boolean): Pose {
+  const shoulder: Point = elevated ? [100, 128] : [100, 173];
+  const hip = around(shoulder, 54, elevated ? 37 - 37 * t : -21 * t);
+  const ankle: Point = [198, 181];
+  return {
+    hip, shoulder, headTilt: elevated ? -56 : -90, leg: [joint(hip, ankle, -1, 47), ankle],
+    arm: elevated ? [around(shoulder, 31, 32 - t * 43), [hip[0], hip[1] - 9]] : [[130, 180], [157, 180]],
+    ...(elevated ? {
+      bench: [[[58, 141], [101, 141]]] as Line[], rods: [[[80, 141], [80, 187]]] as Line[], load: 'plate' as const,
+    } : {}), marker: hip,
+  };
+}
+add(['hip-thrust', 'ext-barbell-hip-thrust'], ['伸髋上推', '控制下放'], t => bridge(t, true));
+add(['glute-bridge'], ['抬起髋部', '缓慢落下'], t => bridge(t, false));
+
+add(['pushup', 'ext-pushups'], ['屈肘下放', '推起身体'], t => {
+  const ankle: Point = [80, 174], hip = around(ankle, 78, -23 + t * 19);
+  const shoulder = around(hip, 55, -23 + t * 19), hand: Point = [202, 182];
+  return {
+    hip, shoulder, headTilt: 67 + t * 19, leg: [around(ankle, 39, -23 + t * 19), ankle],
+    arm: [joint(shoulder, hand, 1, 31), hand], shoeTilt: 73, marker: shoulder,
+  };
+});
+add(['plank', 'ext-plank'], ['稳定支撑', '均匀呼吸'], t => ({
+  hip: [141, 162], shoulder: [200, 151], headTilt: 79, leg: [[100, 170], [59, 176]],
+  arm: [[201, 182], [232, 182]], shoeTilt: 73, breath: t,
+}));
+add(['hanging-leg-raise', 'ext-hanging-leg-raise'], ['收腹举腿', '控制下放'], t => {
+  const hip: Point = [142, 118], knee = around(hip, 32, 90 - 90 * t);
+  const ankle = around(knee, 31, 90 - 90 * t);
+  return {
+    hip, shoulder: [142, 76], leg: [knee, ankle], shoeTilt: -90 * t,
+    arm: [[141, 47], [141, 21]], rods: [[[119, 21], [161, 21]]], marker: ankle,
+  };
+});
+add(['ab-wheel', 'ext-ab-roller'], ['向前滚出', '收回滚轮'], t => {
+  // 膝盖与滚轮接地，双臂全程伸展；轮心横坐标由臂长得出。
+  const knee: Point = [92, 181], hip = around(knee, 41, -79 + 58 * t);
+  const shoulder = around(hip, 53, -24 + 12 * t);
+  const hand: Point = [shoulder[0] + Math.sqrt(58 ** 2 - (173 - shoulder[1]) ** 2), 173];
+  const elbow: Point = [(shoulder[0] + hand[0]) / 2, (shoulder[1] + hand[1]) / 2];
+  return {
+    hip, shoulder, headTilt: 66 + t * 12, leg: [knee, [57, 169]],
+    arm: [elbow, hand], shoeTilt: 55, load: 'wheel',
+  };
+});

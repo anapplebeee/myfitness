@@ -117,3 +117,65 @@ it('兼容旧回执，不改变线上摘要，不将真实改动视作兼容差�
   delete reordered.records.tdeeAdoption;
   expect((await detectSnapshotConflict(changed, { ...args, remoteHash: await snapshotHash(reordered) })).kind).toBe('none');
 });
+
+describe.each(['file', 'snapshot'] as const)('%s · 示例与个人数据隔离', (route) => {
+  it.each([true, false])('替换与恢复均保留来源标记，重启后不反转（来源示例=%s）', async (demoMode) => {
+    const local = { ...fixture(false), demoMode: !demoMode };
+    const source = { ...fixture(false), demoMode };
+    const { store } = await open(local);
+    const preview = store.previewImportJson(JSON.stringify(buildExport(source, source.datasetId)));
+    const result = await store.commitTransfer(() => route === 'file'
+      ? store.applyImportPreview(preview, 'replace')
+      : store.applyExternalSnapshot(snapshotFor(source)));
+    expect(result.ok).toBe(true);
+    await store.init();
+    expect(store.state.demoMode).toBe(demoMode);
+    expect((await store.commitTransfer(store.restoreBackup)).ok).toBe(true);
+    await store.init();
+    expect(store.state.demoMode).toBe(!demoMode);
+  });
+});
+
+it('示例和个人日记不允许交叉合并；旧文件没有标记时不切换本机模式', async () => {
+  const local = fixture(false), source = { ...fixture(true), demoMode: true };
+  const { store } = await open(local);
+  const backup = buildExport(source, source.datasetId);
+  const preview = store.previewImportJson(JSON.stringify(backup));
+  expect(store.applyImportPreview(preview, 'merge')).toMatch(/示例/);
+  expect(store.state.water).toEqual([]);
+  const legacy = JSON.parse(JSON.stringify(backup));
+  delete legacy.records.demoMode;
+  expect((await store.commitTransfer(() => store.applyImportPreview(
+    store.previewImportJson(JSON.stringify(legacy)), 'replace',
+  ))).ok).toBe(true);
+  expect(store.state.demoMode).toBe(false);
+});
+
+it('合并体重目标后，教练、体重卡与目标面板使用同一个值；本机目标优先', async () => {
+  const local = fixture(false), source = fixture(false);
+  const { store, loadState } = await open(local);
+  for (const targetGrams of [72000, 75000]) {
+    source.bodyGoalGrams = targetGrams;
+    source.goals = [{ kind: 'bodyweight', targetGrams, startGrams: 78000, targetDate: null, createdAt: source.createdAt }];
+    const preview = store.previewImportJson(JSON.stringify(buildExport(source, source.datasetId)));
+    expect((await store.commitTransfer(() => store.applyImportPreview(preview, 'merge'))).ok).toBe(true);
+    expect(await loadState()).toMatchObject({ bodyGoalGrams: 72000, goals: [{ targetGrams: 72000 }] });
+  }
+});
+
+it('兼容未携带模式的旧个人快照，不能把示例快照误判为个人数据', async () => {
+  const local = snapshotFor(fixture(false));
+  const old = snapshotFor(fixture(false));
+  Reflect.deleteProperty(old.records, 'demoMode');
+  const remoteHash = await snapshotHash(old);
+  const compare = async (snap: typeof local) => detectSnapshotConflict(snap, {
+    localHash: await snapshotHash(snap), baseHash: null, remoteHash, localDirty: true,
+  });
+  expect((await compare(local)).kind).toBe('none');
+  expect((await compare(snapshotFor({ ...fixture(false), demoMode: true }))).kind).toBe('diverged');
+  oldRecords(old.records);
+  const oldestHash = await snapshotHash(old);
+  expect((await detectSnapshotConflict(local, {
+    localHash: await snapshotHash(local), baseHash: oldestHash, remoteHash: oldestHash, localDirty: true,
+  })).kind).toBe('none');
+});

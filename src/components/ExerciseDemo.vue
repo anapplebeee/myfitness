@@ -1,249 +1,187 @@
 <script setup lang="ts">
-/**
- * 动作演示面板：示意图 + 要领 + 器械/肌群 + 上次最佳。
- *
- * 用户反馈"训练里没有动作演示"——之前只有动作名和一个目标提示，
- * 新手不知道该怎么做。这里把要领和示意图放到训练现场，
- * 不用退出去翻动作库。
- */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
 import { lookupExercise, MUSCLES, exerciseName } from '../content/exercises';
-import { DEMO_ATTRIBUTION, demoImage } from '../content/demo';
-import { demoFrames } from '../content/demo';
-import { lastExerciseSets } from '../domain/metrics';
+import { DEMO_ATTRIBUTION, demoFrames, demoImage } from '../content/demo';
 import { EPLEY_FORMULA_TEXT } from '../domain/personal-record';
 import { volumeEligible } from '../domain/tracking';
-import { formatLoad } from '../domain/units';
 import { useBackLayer } from '../composables/useBackLayer';
 import { useLoadUnit } from '../composables/useLoadUnit';
 import { formCuesOf, hasStructuredCues } from '../domain/exercise-cues';
+import { movement } from './movement/poses';
+import { previousEffort } from './movement/previousEffort';
+import MotionPlayer from './movement/MotionPlayer.vue';
 
-const props = defineProps<{ exerciseId: string }>();
+const props = defineProps<{ exerciseId: string; restText?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
-
 useBackLayer(() => emit('close'));
 
-const def = computed(() => lookupExercise(props.exerciseId) ?? null);
+const def = computed(() => lookupExercise(props.exerciseId));
+const name = computed(() => exerciseName(props.exerciseId));
+const motion = computed(() => movement(props.exerciseId));
 const frames = computed(() => demoFrames(props.exerciseId));
-const image = computed(() => demoImage(props.exerciseId));
-
-/*
- * 两帧交替，做出"动作轨迹"的效果。
- *
- * 只在两帧都齐、且用户没有开启"减少动态效果"时启动：
- * 前庭功能敏感的人会被自动播放的闪动影响，系统偏好优先。
- */
-const frameIdx = ref(0);
-let frameTimer: number | null = null;
-
-onMounted(() => {
-  if (!frames.value) return;
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  if (reduce) return;
-  frameTimer = window.setInterval(() => {
-    frameIdx.value = frameIdx.value === 0 ? 1 : 0;
-  }, 900);
-});
-
-onBeforeUnmount(() => {
-  if (frameTimer !== null) window.clearInterval(frameTimer);
-});
-
-/** 当前显示的那一帧；没有第二帧时永远用第一帧。 */
-const shownImage = computed<string>(() => {
-  const f = frames.value;
-  // 外层已有 v-if="image"，这里的空串只为满足类型
-  if (!f) return image.value ?? '';
-  return frameIdx.value === 0 ? f[0] : f[1];
-});
-const muscle = computed(() => MUSCLES.find((m) => m.id === def.value?.group)?.label ?? '');
+const photo = ref(false);
+const photoIndex = ref(0);
+const failed = ref(false);
+const primary = computed(() => demoImage(props.exerciseId));
+const image = computed(() => frames.value?.[photoIndex.value] ?? primary.value);
+const muscle = computed(() => MUSCLES.find((m) => m.id === def.value?.group)?.label);
 const cues = computed(() => formCuesOf(def.value));
 const mistakes = computed(() => def.value?.mistakes ?? []);
-const breathing = computed(() => def.value?.breathing?.trim() ?? '');
+const breathing = computed(() => def.value?.breathing?.trim());
 const hasCues = computed(() => hasStructuredCues(def.value));
-
-const modeText = computed(() => {
-  switch (def.value?.mode) {
-    case 'reps':
-      return '自重次数';
-    case 'duration':
-      return '计时';
-    case 'distance_duration':
-      return '距离 + 时长';
-    default:
-      return '重量 × 次数';
-  }
-});
-
-/** 上次最好的一组，给"今天该打多少"一个参照。 */
 const { unit } = useLoadUnit();
-const best = computed(() => {
-  const sets = lastExerciseSets([...store.state.sessions], props.exerciseId, null);
-  if (!sets.length) return null;
-  const top = sets.reduce((a, b) => ((b.loadGrams ?? 0) > (a.loadGrams ?? 0) ? b : a));
-  if (top.loadGrams !== null && top.reps !== null) {
-    return `${formatLoad(top.loadGrams, unit.value)} × ${top.reps}`;
-  }
-  if (top.reps !== null) return `自重 × ${top.reps}`;
-  if (top.durationSeconds !== null) return `${top.durationSeconds} 秒`;
-  return null;
+const mode = computed(() => {
+  if (def.value?.load === 'assistance') return '辅助重量 × 次数';
+  if (def.value?.mode === 'duration') return '计时';
+  if (def.value?.mode === 'distance_duration') return '距离 + 时长';
+  return def.value?.mode === 'reps' ? '自重次数' : '重量 × 次数';
 });
+const previous = computed(() => previousEffort(def.value, store.state.sessions, unit.value));
+const showsEpley = computed(() => def.value?.mode === 'load_reps' && volumeEligible(def.value.load));
+const showMotion = computed(() => !!motion.value && !photo.value);
+watch(() => props.exerciseId, () => { photo.value = false; photoIndex.value = 0; });
+watch(image, () => { failed.value = false; });
 
-/** 负重且可计算外部容量的动作展示 e1RM 公式。 */
-const showsEpley = computed(() => {
-  const d = def.value;
-  return Boolean(d && d.mode === 'load_reps' && volumeEligible(d.load));
+// 仅关闭最上层，不丢训练输入和组间计时。键盘焦点不穿透到底下的完成/放弃按钮。
+const panel = ref<HTMLElement>();
+const close = ref<HTMLButtonElement>();
+let origin: HTMLElement | null;
+onMounted(() => {
+  origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  close.value?.focus({ preventScroll: true });
 });
+onBeforeUnmount(() => { if (origin?.isConnected) origin.focus({ preventScroll: true }); });
+function retainFocus(event: KeyboardEvent): void {
+  const stops = panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)');
+  if (!stops?.length) return;
+  const first = stops[0]!, last = stops[stops.length - 1]!;
+  if (document.activeElement === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
 </script>
 
 <template>
-  <div class="sheet" role="dialog" aria-modal="true" :aria-label="exerciseName(exerciseId)" @click.self="emit('close')">
-    <div class="sheet__panel demo">
+  <div class="sheet demo-layer" role="dialog" aria-modal="true" :aria-label="name"
+    @click.self="emit('close')" @keydown.esc.stop.prevent="emit('close')" @keydown.tab="retainFocus">
+    <div ref="panel" class="sheet__panel demo">
       <div class="sheet__head">
-        <div>
-          <p class="label">{{ muscle }}{{ def?.equipment ? ` · ${def.equipment}` : '' }}</p>
-          <h2 class="h2">{{ exerciseName(exerciseId) }}</h2>
+        <div class="demo__title">
+          <p class="label">{{ [muscle, def?.equipment].filter(Boolean).join(' · ') || '动作要领' }}</p>
+          <h2 class="h2">{{ name }}</h2>
         </div>
-        <button class="icon-btn" aria-label="关闭" @click="emit('close')">✕</button>
+        <span v-if="restText" class="demo__rest" role="timer">{{ restText }}</span>
+        <button ref="close" class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4L16 16M4 16L16 4"/>
+          </svg>
+        </button>
       </div>
-
-      <div v-if="image" class="demo__figure">
-          <img :src="shownImage" :alt="`${exerciseName(exerciseId)} 示意`" loading="lazy" decoding="async" />
-          <!-- 两帧都在时标一下，让用户知道这是动作轨迹不是错了 -->
-          <span v-if="frames" class="demo__frames">起 / 止</span>
+      <MotionPlayer v-if="motion && showMotion" :key="exerciseId" :motion="motion" :name="name" :exercise-id="exerciseId"/>
+      <template v-else-if="image">
+        <div class="demo__photo">
+          <img v-if="!failed" :key="image" :src="image" :alt="name + ' 姿势参考图'" decoding="async" @error="failed = true"/>
+          <p v-else class="small">参考图暂时无法加载</p>
+        </div>
+        <div v-if="frames" class="demo__photos" role="group" aria-label="参考图">
+          <button v-for="(label,i) in ['图一','图二']" :key="label" type="button"
+            :aria-pressed="photoIndex === i" @click="photoIndex = i">{{ label }}</button>
+        </div>
+      </template>
+      <p v-else class="small demo__missing">该动作暂无演示{{ hasCues ? '，可参考下方要领' : '' }}。</p>
+      <div v-if="previous || (motion && primary)" class="demo__options">
+        <span class="small">{{ previous || mode }}</span>
+        <button v-if="motion && primary" type="button" @click="photo = !photo">
+          {{ photo ? '返回动画' : '查看参考图' }}
+        </button>
       </div>
-      <div v-else class="demo__figure demo__figure--empty">
-        <span class="tiny">这个动作暂无示意图，先看下面的要领</span>
-      </div>
-
-      <div class="demo__meta">
-        <span class="chip chip--sm">{{ modeText }}</span>
-        <span v-if="best" class="chip chip--sm">上次最佳 {{ best }}</span>
-      </div>
-
-      <div class="demo__cues">
-        <p class="label">姿势要点</p>
-        <ul v-if="cues.length" class="demo__list">
-          <li v-for="(c, i) in cues" :key="'c'+i">{{ c }}</li>
-        </ul>
-        <p v-else class="small demo__nocue">这个动作还没有姿势要点。</p>
-      </div>
-
-      <div v-if="mistakes.length" class="demo__cues">
-        <p class="label">常见错误</p>
-        <ul class="demo__list">
-          <li v-for="(c, i) in mistakes" :key="'m'+i">{{ c }}</li>
-        </ul>
-      </div>
-
-      <div v-if="breathing" class="demo__cues">
-        <p class="label">呼吸</p>
-        <p class="small demo__nocue">{{ breathing }}</p>
-      </div>
-
-      <p v-if="!hasCues" class="small demo__nocue" style="margin-top: 12px">
-        这个动作没有内置要领。通用原则：全程控制、不借力、动作幅度完整；有疼痛就停。
-      </p>
-
-      <p v-if="showsEpley" class="tiny demo__formula">{{ EPLEY_FORMULA_TEXT }}</p>
-
-      <p class="tiny demo__credit">{{ DEMO_ATTRIBUTION }}</p>
-
-      <button class="btn btn--primary btn--block" style="margin-top: 14px" @click="emit('close')">知道了</button>
+      <section v-if="cues.length" class="demo__cues">
+        <h3 class="h3">姿势要点</h3>
+        <ol class="demo__list">
+          <li v-for="(c, i) in cues" :key="i"><span aria-hidden="true">{{ i+1 }}</span>{{ c }}</li>
+        </ol>
+      </section>
+      <section v-if="mistakes.length" class="demo__cues">
+        <h3 class="h3">常见错误</h3>
+        <p class="small">{{ mistakes.join('、') }}</p>
+      </section>
+      <section v-if="breathing" class="demo__cues">
+        <h3 class="h3">呼吸</h3>
+        <p class="small">{{ breathing }}</p>
+      </section>
+      <p v-if="!hasCues" class="small demo__missing">这个动作没有内置要领。请控制动作幅度，如有疼痛立即停止。</p>
+      <p v-if="showMotion" class="tiny demo__formula">图解仅作动作参考，幅度和节奏因人而异。</p>
+      <p v-if="showsEpley && previous" class="tiny demo__formula">{{ EPLEY_FORMULA_TEXT }}</p>
+      <p v-if="image && !showMotion && !failed" class="tiny demo__credit">{{ DEMO_ATTRIBUTION }}</p>
+      <button class="btn btn--primary btn--block" type="button" @click="emit('close')">知道了</button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.demo__figure {
-  position: relative;
-  margin-top: 4px;
-  border-radius: 18px;
-  overflow: hidden;
-  background: rgba(var(--ink-rgb), 0.05);
-  aspect-ratio: 3 / 2;
+/* 进场首帧若 visibility:hidden，浏览器会拒绝把焦点从“演示”移到“关闭”。
+   遮罩和面板仍按全局规则过渡；离场不改变全局时序。 */
+.demo-layer.sheet-enter-from { visibility: visible; }
+.demo { padding: 0 var(--sp-4) max(var(--sp-4),var(--workflow-safe-bottom)); }
+.demo .sheet__head {
+  align-items: center;
+  background: var(--card);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 14px 0;
+  margin-bottom: 0;
+}
+.demo__title { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.demo__title h2 { font-size: 21px; font-weight: var(--fw-bold); margin-top: 2px; }
+.demo__rest {
+  flex: none;
+  padding: 6px 9px;
+  border-radius: 9px;
+  color: var(--success-ink);
+  background: var(--success-soft);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+.demo__photo {
   display: grid;
   place-items: center;
+  aspect-ratio: 3/2;
+  background: var(--paper-card);
+  overflow: hidden;
+  border-radius: var(--radius-md);
 }
-
-.demo__figure img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+.demo__photo img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.demo__options, .demo__photos { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.demo__photos { margin-top: 8px; }
+.demo__options { min-height: 44px; border-bottom: 1px solid var(--line); }
+.demo button:not(.btn,.icon-btn) { font-size: var(--fs-label); font-weight: var(--fw-bold); min-height: 44px; }
+.demo__options button { margin-left: auto; color: var(--action-ink); }
+.demo__photos button { flex: 1; color: var(--text-2); background: var(--paper-card); border-radius: var(--radius-sm); }
+.demo__photos button[aria-pressed=true] { background: var(--action-soft); color: var(--action-ink); }
+.demo__cues { margin-top: 12px; overflow-wrap: anywhere; }
+.demo__cues h3 { margin-bottom: 8px; font-weight: var(--fw-bold); }
+.demo__list { margin: 0; padding: 0; display: grid; gap: 7px; }
+.demo__list li { display: flex; gap: 9px; align-items: baseline; font-size: var(--fs-body); line-height: 1.55; }
+.demo__list span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-bold);
+  border-radius: 50%;
+  background: var(--paper-deep);
 }
-
-.demo__figure--empty {
-  border: 1px dashed var(--line-strong);
-  background: transparent;
-  color: var(--text-3);
-}
-
-.demo__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.demo__cues {
-  margin-top: 16px;
-}
-
-.demo__list {
-  margin: 8px 0 0;
-  padding-left: 18px;
-  list-style: disc;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-
-.demo__list li {
-  list-style: disc;
-  padding-left: 2px;
-}
-
-.demo__list li::marker {
-  color: var(--text);
-}
-
-.demo__nocue {
-  margin-top: 8px;
-  color: var(--text-2);
-  line-height: 1.55;
-}
-
-.demo__formula {
-  margin-top: 14px;
-  color: var(--text-2);
-  line-height: 1.55;
-}
-
-.demo__credit {
-  margin-top: 14px;
-  color: var(--text-3);
-}
-/* 两帧切换的角标：说明这是"起止姿势"，不是加载错图 */
-.demo__frames {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--text-3);
-  background: rgba(var(--ink-rgb), 0.06);
+.demo__missing, .demo__formula, .demo__credit { margin-top: 12px; color: var(--text-3); line-height: 1.5; }
+.demo .btn--block { margin-top: 16px; }
+@media (max-width: 359px) {
+  .demo .sheet__head { gap: 6px; }
+  .demo__title h2 { font-size: 18px; }
+  .demo { padding-inline: 12px; }
 }
 </style>
-
-
-
-
-
-

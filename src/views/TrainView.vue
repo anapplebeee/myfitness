@@ -21,6 +21,7 @@ import { todayTraining } from '../domain/today';
 import { monthCells, monthLabel, monthSummary, shiftMonth, type MonthCell } from '../domain/calendar';
 import MonthCalendar from '../components/MonthCalendar.vue';
 import ExerciseDemo from '../components/ExerciseDemo.vue';
+import { movement } from '../components/movement/poses';
 import type { NavigatePayload } from '../types/nav';
 import { takeIntent } from '../composables/useNavigation';
 
@@ -744,7 +745,7 @@ function loadMoreHistory(): void {
               <span class="h3">{{ ex.name }}</span>
               <span class="tiny">{{ ex.equipment }}<template v-if="ex.cues?.length"> · {{ ex.cues.slice(0, 2).join(' / ') }}</template></span>
             </span>
-            <span class="chip chip--sm">{{ isCustomExerciseId(ex.id) ? '编辑' : '要领' }}</span>
+            <span class="chip chip--sm">{{ isCustomExerciseId(ex.id) ? '编辑' : movement(ex.id) ? '演示' : '要领' }}</span>
           </button>
           <p v-if="!filteredExercises.length" class="empty">没有匹配的动作，试试其他关键词，或新建一个自定义动作。</p>
         </div>
@@ -861,7 +862,9 @@ function loadMoreHistory(): void {
     </Transition>
 
     <!-- 动作演示 -->
-    <ExerciseDemo v-if="demoId" :exercise-id="demoId" @close="demoId = null" />
+    <Transition name="sheet">
+      <ExerciseDemo v-if="demoId" :exercise-id="demoId" @close="demoId = null" />
+    </Transition>
   </div>
 </template>
 

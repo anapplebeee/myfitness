@@ -4,12 +4,11 @@
  * 数据来自 free-exercise-db（Unlicense，可商用、可离线打包）。
  *
  * 上游每个动作给两帧：`0.jpg` 起始姿势、`1.jpg` 终点姿势。
- * 两帧交替显示就能表达动作轨迹——比单张静图有用得多，
- * 而且不用视频，包体只多 5 MB。
+ * WebP 参考图由用户手动切换，不作为连续动画。动画参见 components/movement。
  *
  * 命名约定：
- *   `<exerciseId>.jpg`   第一帧（起始）
- *   `<exerciseId>-b.jpg` 第二帧（终点，缺失时界面退回单帧）
+ *   `<exerciseId>.webp`   第一帧（起始）
+ *   `<exerciseId>-b.webp` 第二帧（终点，缺失时界面退回单帧）
  *
  * 为什么不用在线图片：这是本地优先应用，训练时经常没有网络，
  * 示意图必须在包里。
@@ -43,7 +42,7 @@ export function demoImage(exerciseId: string): string | null {
 
 /**
  * 两帧都齐时返回 [起始, 终点]，否则返回 null。
- * 调用方据此决定是否做交替动画。
+ * 调用方据此展示参考图切换控件。
  */
 export function demoFrames(exerciseId: string): [string, string] | null {
   const f = FRAMES.get(exerciseId);

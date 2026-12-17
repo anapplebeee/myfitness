@@ -119,3 +119,34 @@ test('补录非法组数不写入；修正后只保存所录组数，时长未�
     exercises: [{ exerciseId: 'bb-squat', sets: [{ reps: 8, completedAt: null }, { reps: 8, completedAt: null }] }],
   });
 });
+
+test('模板同日两次卧推时，第二段可独立加组、记组，第一段原样保留', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await resetApp(page);
+  await goTab(page, '训练');
+  await page.getByRole('button', { name: '编辑', exact: true }).first().click();
+  await page.getByRole('button', { name: '+ 添加动作' }).first().click();
+  await page.getByPlaceholder('搜索动作').fill('杠铃卧推');
+  await page.locator('.picker__item', { hasText: '杠铃卧推' }).first().click();
+  await page.getByRole('button', { name: '保存为新版本' }).click();
+  await page.getByRole('button', { name: '确认保存' }).click();
+  await page.locator('.day', { hasText: '上肢 A · 水平推拉' }).click();
+  const benches = page.locator('.live__exlist .chip', { hasText: '杠铃卧推' });
+  await expect(benches).toHaveCount(2);
+  await benches.last().click();
+  await expect(benches.last()).toHaveAttribute('aria-pressed', 'true');
+  const activeBenches = async () => (await saved(page)).sessions
+    .find(s => s.status === 'active')?.exercises.filter(e => e.exerciseId === 'bb-bench');
+  await expect.poll(async () => (await activeBenches())?.length).toBe(2);
+  const first = (await activeBenches())![0]!;
+  await page.getByRole('button', { name: '加一组', exact: true }).click();
+  const sets = page.locator('.set:not(.set--warmup)');
+  await expect(sets).toHaveCount(4);
+  await sets.first().locator('.set__input').nth(0).fill('45');
+  await sets.first().locator('.set__input').nth(1).fill('9');
+  await sets.first().locator('.set__check').click();
+  await expect.poll(async () => (await activeBenches())?.[1]?.sets.find(s => s.kind === 'work'))
+    .toMatchObject({ status: 'completed', loadGrams: 45000, reps: 9 });
+  await page.reload();
+  expect((await activeBenches())?.[0]).toEqual(first);
+});

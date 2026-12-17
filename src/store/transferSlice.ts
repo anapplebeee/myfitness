@@ -17,16 +17,20 @@ let committing = false;
  * 这四类操作都只替换顶层字段，不在原数组/档案上原地修改。
  * 因此保留旧引用便可回滚，避免再复制整份训练历史。对外只确认实际提交的那一代。
  */
-async function commitTransfer(change: () => string | null | void): Promise<TransferResult> {
+async function commitTransfer(change: () => string | null | void | (() => void)): Promise<TransferResult> {
   if (!ready.value || committing) return { ok: false, error: '本机数据正在读写，请稍后重试' };
   committing = true;
   const before = { ...state };
   const previous = generation.value;
   try {
-    const error = change();
-    if (error) return { ok: false, error };
+    const result = change();
+    if (typeof result === 'string' && result) return { ok: false, error: result };
     const submitted = generation.value;
-    if (await flush()) return { ok: true, generation: submitted };
+    if (await flush()) {
+      // 只有日记成功落盘，才执行无法随内存对象回滚的本地清理。
+      if (typeof result === 'function') result();
+      return { ok: true, generation: submitted };
+    }
     if (generation.value !== submitted) {
       // 另一路在写入期间产生了新记录，不能用旧快照抹掉它。
       return { ok: false, error: '保存失败，另有新修改尚未落盘，请重试保存或先导出' };
@@ -56,6 +60,9 @@ export const transferSlice = {
   applyImportPreview(preview: ImportPreview, mode: ImportMode): string | null {
     if (!preview.ok || !preview.envelope) return '文件未通过校验，没有写入任何数据';
     const records = preview.envelope.records;
+    if (mode === 'merge' && records.demoMode !== undefined && records.demoMode !== !!state.demoMode) {
+      return '示例数据和个人记录不能合并，请核对后选择替换';
+    }
     if (mode === 'replace' && ![records.sessions, records.weights, records.foods, records.occurrences,
       records.weekGoals, records.customTemplates].every(Array.isArray)) {
       return '文件缺少部分记录，不能替换全部本地数据，请检查备份或选择合并';
@@ -99,6 +106,7 @@ export const transferSlice = {
     records: Record<string, unknown>;
   }): string | null {
     const r = snapshot.records as Record<string, unknown>;
+    if (r.demoMode !== undefined && typeof r.demoMode !== 'boolean') return '远端示例数据标记无效，未替换本机记录';
     const backupKey = makeSyncBackupKey(Date.now());
     try {
       pruneBackups(SYNC_BACKUP_PREFIX, 2);
@@ -113,6 +121,7 @@ export const transferSlice = {
     };
     assign('datasetId', snapshot.datasetId);
     assign('createdAt', snapshot.createdAt);
+    assign('demoMode', r.demoMode);
     assign('profile', r.profile);
     assign('sessions', r.sessions);
     assign('weights', r.weights);
@@ -179,20 +188,27 @@ export const transferSlice = {
    * 现在只清业务记录：
    * - 保留：profile（身高体重性别等是设置不是记录）、提醒、饮水目标、
    *   营养目标、目标列表、数据集 ID、当前模板
-   * - 清掉：训练、体重、饮食、饮水记录、计划项、周目标、示例标记
+   * - 清掉：训练、体重、饮食、饮水记录、计划项、周目标、示例标记和示例身体参数
    */
-  wipeLocal(): void {
-    // Local-only review preferences and summaries must not outlive the diary being cleared.
-    try { localStorage.removeItem(KEYS.coachReviews + state.datasetId); } catch { /* storage unavailable */ }
+  wipeLocal(): () => void {
+    const reviewKey = KEYS.coachReviews + state.datasetId;
+    if (state.demoMode) {
+      // 和首次选择“从空白开始”一致，退出示例后不可用示例身体数据推算热量。
+      state.profile = { ...state.profile, heightCm: null, sex: null, birthYear: null, activity: null };
+    }
+    // 保留目标值；起始体重来自刚删除的日记，不能继续用来计算进度。
+    state.goals = state.goals.map(g => g.kind === 'bodyweight' ? { ...g, startGrams: null } : g);
     state.sessions = [];
     state.weights = [];
     state.foods = [];
     state.water = [];
     state.occurrences = [];
     state.weekGoals = [];
-    state.bodyGoalGrams = null;
     state.demoMode = false;
     state.onboarded = true;
     schedulePersist();
+    return () => {
+      try { localStorage.removeItem(reviewKey); } catch { /* storage unavailable */ }
+    };
   },
 };

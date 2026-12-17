@@ -9,6 +9,7 @@ MyFit is a local-first workout and nutrition log with a Chinese-language interfa
 | Feature | What you can do |
 | --- | --- |
 | Plan and log workouts | Choose or build a template. Log sets, reps, loads, time or distance. Separate warm-ups from working sets and compare with your last workout. |
+| Check a movement during a workout | The current exercise loops above your set log. All 22 exercises in the three built-in templates have offline illustrations. Pause, slow down or expand for pose-by-pose playback while your rest timer runs. Reduced motion starts paused. Other exercises may have illustrations, photos or written cues. |
 | Log food, water and body weight | Find or create foods and reuse portions. Food plans stay separate from what you actually ate. |
 | Work offline, export and restore | An installed PWA can start offline; export and restore a local JSON backup. First use and uncached assets may require a connection. |
 | Draft plans and review progress | Turn explicit training days, equipment and set counts into a draft to check. Opt into workout and nutrition recaps separately. Local rules work without a model. |

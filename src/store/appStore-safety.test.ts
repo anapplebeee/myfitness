@@ -105,3 +105,49 @@ describe('数据安全与模板执行回归', () => {
 });
 
 
+
+async function startRepeatedPress() {
+  const { store } = await import('./appStore');
+  const { defaultPlanExercise } = await import('../domain/template');
+  await store.init();
+  const template = cloneTemplate(store.templateById(store.state.activeTemplateId!)!);
+  template.version++;
+  const day = template.days[0]!;
+  day.exercises = [defaultPlanExercise('bb-bench'), defaultPlanExercise('bb-bench')];
+  expect(store.saveTemplate(template)).toBeNull();
+  const session = store.startSessionFromDay(day.id)!;
+  const [first, second] = session.exercises;
+  const firstJson = JSON.stringify(first);
+  const set = second!.sets.find(s => s.kind === 'work')!;
+  const read = () => store.findSession(session.id)!.exercises;
+  return { store, id: session.id, second: second!, firstJson, setId: set.id, read };
+}
+
+it('模板重复动作：第二段跳过、撤销、记组与更正按组定位，重启后仍在第二段', async () => {
+  const { store, id, setId, read, firstJson } = await startRepeatedPress();
+  const target = () => read()[1]!.sets.find(s => s.id === setId);
+  store.skipSet(id, 'bb-bench', setId);
+  expect(target()?.status).toBe('skipped');
+  expect(store.undoSet(id, 'bb-bench', setId)).toBeNull();
+  expect(target()?.status).toBe('planned');
+  expect(await store.completeSet(id, 'bb-bench', setId, { loadGrams: 45000, reps: 9 })).toBe(true);
+  expect(store.editSet(id, 'bb-bench', setId, { rpe: 7.5 })).toBeNull();
+  expect(store.editSet(id, 'bb-squat', setId, { reps: 10 })).toBeTruthy();
+  expect(await store.flushPending()).toBe(true);
+  await store.init();
+  expect(target()).toMatchObject({ status: 'completed', loadGrams: 45000, reps: 9, rpe: 7.5 });
+  expect(JSON.stringify(read()[0])).toBe(firstJson);
+});
+
+it('模板重复动作：第二段加组、更新热身及换动作不改变第一段', async () => {
+  const { store, id, second, firstJson, read } = await startRepeatedPress();
+  store.addSet(id, 'bb-bench', second.id);
+  expect(read()[1]!.targetSets).toBe(4);
+  expect(store.replaceWarmups(id, 'bb-bench', 95000, second.id)).toBeNull();
+  expect(read()[1]!.sets.some(s => s.kind === 'warmup')).toBe(true);
+  store.replaceExerciseInSession(id, 'bb-bench', 'bb-squat', second.id);
+  expect(read().map(ex => ex.exerciseId)).toEqual(['bb-bench', 'bb-bench', 'bb-squat']);
+  expect(read()[1]!.sets.every(s => s.status === 'skipped')).toBe(true);
+  expect(JSON.stringify(read()[0])).toBe(firstJson);
+  await store.flush();
+});

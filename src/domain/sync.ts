@@ -366,14 +366,25 @@ export async function detectSnapshotConflict(
 ): Promise<ConflictVerdict> {
   const { localHash, remoteHash, baseHash } = args;
   if (local.schemaVersion === 1 && remoteHash && localHash !== remoteHash && localHash !== baseHash) {
-    const records = { ...local.records };
+    // 老回执可能既没有 demoMode，也省略了空字段。只容许去掉 false，
+    // 绝不把明确标记为示例的一份数据与未标记的个人快照视为相同。
+    const compact = { ...local.records };
     for (const key of ['water', 'customFoods', 'customExercises'] as const) {
-      if (records[key]?.length === 0) delete records[key];
+      if (compact[key]?.length === 0) delete compact[key];
     }
-    if (records.tdeeAdoption === null) delete records.tdeeAdoption;
-    const legacy = await snapshotHash({ ...local, records });
-    if (legacy === remoteHash || legacy === baseHash) {
-      return detectConflict({ ...args, localHash: legacy, localDirty: legacy !== baseHash });
+    if (compact.tdeeAdoption === null) delete compact.tdeeAdoption;
+    const variants = Object.keys(compact).length === Object.keys(local.records).length ? [] : [compact];
+    if (local.records.demoMode === false) {
+      for (const records of [local.records, ...variants]) {
+        const { demoMode: _flag, ...unmarked } = records;
+        variants.push(unmarked);
+      }
+    }
+    for (const records of variants) {
+      const legacy = await snapshotHash({ ...local, records });
+      if (legacy === remoteHash || legacy === baseHash) {
+        return detectConflict({ ...args, localHash: legacy, localDirty: legacy !== baseHash });
+      }
     }
   }
   return detectConflict(args);

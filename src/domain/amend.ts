@@ -217,6 +217,16 @@ export interface SetEditIssue {
   message: string;
 }
 
+/** 同一训练日可以重复某个动作。组 ID 决定它属于哪一段，不能只取第一个同名动作。 */
+export function locateSessionSet(session: Session, exerciseId: string, setId: string) {
+  for (const exercise of session.exercises) {
+    if (exercise.exerciseId !== exerciseId) continue;
+    const set = exercise.sets.find(s => s.id === setId);
+    if (set) return { exercise, set };
+  }
+  return null;
+}
+
 /**
  * 更正单组数据；已删除或已放弃场次不允许编辑。
  *
@@ -234,10 +244,9 @@ export function updateSet(
 ): { session?: Session; issue?: string } {
   if (session.deletedAt) return { issue: '这场训练已删除，先恢复再编辑' };
   if (session.status === 'discarded') return { issue: '这场训练已放弃，不能编辑' };
-  const ex = session.exercises.find((e) => e.exerciseId === exerciseId);
-  if (!ex) return { issue: '找不到该动作' };
-  const set = ex.sets.find((s) => s.id === setId);
-  if (!set) return { issue: '找不到该组' };
+  const found = locateSessionSet(session, exerciseId, setId);
+  if (!found) return { issue: session.exercises.some(e => e.exerciseId === exerciseId) ? '找不到该组' : '找不到该动作' };
+  const { exercise: ex, set } = found;
 
   if (patch.loadGrams !== undefined && patch.loadGrams !== null) {
     if (!Number.isFinite(patch.loadGrams) || patch.loadGrams < 0) return { issue: '重量不合法' };

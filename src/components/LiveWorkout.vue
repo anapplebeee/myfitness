@@ -22,6 +22,8 @@ import { armRestNotification, disarmRestNotification, ensureRestNotifyPermission
 import { useLoadUnit } from '../composables/useLoadUnit';
 import { useToast } from '../composables/useToast';
 import ExerciseDemo from './ExerciseDemo.vue';
+import { movement } from './movement/poses';
+import MotionPlayer from './movement/MotionPlayer.vue';
 import { setSummary, validateSetForExercise } from '../domain/tracking';
 import { diffSessions, previousComparableSession, summarizeSession } from '../domain/goals';
 import type { SetRecord } from '../domain/types';
@@ -195,8 +197,10 @@ const planExercise = computed(() => {
   const ex = activeExercise.value;
   if (!current?.templateId || !current.dayId || !ex) return null;
   const day = store.templateById(current.templateId)?.days.find((d) => d.id === current.dayId);
-  // 换动作会改变 order，不能把被替换动作的负荷和提示显示给新动作。
-  return day?.exercises.find((item) => item.exerciseId === ex.exerciseId) ?? null;
+  // 换动作会改变 order；同一天可能有多个卧推段，按本动作出现的次序核对计划。
+  const same = (item: { exerciseId: string }) => item.exerciseId === ex.exerciseId;
+  const ordinal = current.exercises.slice(0, activeExIndex.value).filter(same).length;
+  return day?.exercises.filter(same)[ordinal] ?? null;
 });
 
 const activeDef = computed(() => (activeExercise.value ? lookupExercise(activeExercise.value.exerciseId) : undefined));
@@ -258,7 +262,7 @@ function refreshWarmups(): void {
     push('先填第一组的工作重量，再生成热身', 'error');
     return;
   }
-  const error = store.replaceWarmups(props.sessionId, ex.exerciseId, grams);
+  const error = store.replaceWarmups(props.sessionId, ex.exerciseId, grams, ex.id);
   if (error) {
     push(error, 'error');
     return;
@@ -323,6 +327,9 @@ const pickerKeyword = ref('');
 const pickerMode = ref<'library' | 'swap'>('library');
 const customOpen = ref(false);
 const library = computed(() => mergeExercises(store.state.customExercises ?? []));
+const activeMovement = computed(() => activeExercise.value && movement(activeExercise.value.exerciseId));
+const covered = computed(() => !!demoId.value || showPicker.value || customOpen.value ||
+  finishing.value || confirmDiscard.value || moreOpen.value || session.value?.status !== 'active');
 
 function onCustomSaved(exercise: Exercise): void {
   customOpen.value = false;
@@ -397,11 +404,7 @@ function openSwapPicker(): void {
  */
 const pickerResults = computed(() => {
   /*
-   * 本场已有的动作不再出现在选择器里。
-   *
-   * 选中本场已有的动作会生成一条 exerciseId 重复的新条目，
-   * 而 completeSet/addSet 都按 exerciseId 找条目 —— 总会命中旧的那条，
-   * 新条目里的组永远保存不了，用户只会看到"本组尚未保存，请重试"。
+   * 临时添加仍过滤已有动作，避免误加。模板中有意安排的重复动作按各自的实例记组。
    */
   const inSession = new Set(
     (store.findSession(props.sessionId)?.exercises ?? []).map((x) => x.exerciseId),
@@ -565,7 +568,7 @@ function syncRestPersist(): void {
 function addSet(): void {
   const ex = activeExercise.value;
   if (!ex) return;
-  store.addSet(props.sessionId, ex.exerciseId);
+  store.addSet(props.sessionId, ex.exerciseId, ex.id);
 }
 
 function skip(setId: string): void {
@@ -722,7 +725,7 @@ function pickExercise(exerciseId: string): void {
     const at = list.findIndex((x) => x.exerciseId === exerciseId);
     if (at >= 0) activeExIndex.value = at;
   } else if (ex) {
-    store.replaceExerciseInSession(props.sessionId, ex.exerciseId, exerciseId);
+    store.replaceExerciseInSession(props.sessionId, ex.exerciseId, exerciseId, ex.id);
     // 新动作插在原动作之后，自动切过去，否则用户看到的是已跳过的旧动作
     const list = store.findSession(props.sessionId)?.exercises ?? [];
     const at = list.findIndex((x) => x.exerciseId === exerciseId);
@@ -787,8 +790,23 @@ function pickExercise(exerciseId: string): void {
           </p>
           <h2>{{ exerciseName(activeExercise.exerciseId) }}</h2>
         </div>
-        <button class="btn btn--ghost btn--sm live__swap" type="button" :disabled="saving" @click="openSwapPicker">换动作</button>
+        <div class="live__exercise-actions">
+          <button type="button" class="btn btn--sm demo-btn" data-testid="live-demo" aria-haspopup="dialog"
+            @click="demoId = activeExercise.exerciseId">
+            <svg v-if="activeMovement && setCounts.pending" width="15" height="15" viewBox="0 0 16 16" fill="none"
+              stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 2h5v5M14 2L9 7M7 14H2V9M2 14l5-5"/>
+            </svg>
+            {{ activeMovement ? setCounts.pending ? '放大' : '演示' : '要领' }}
+          </button>
+          <button class="btn btn--ghost btn--sm live__swap" type="button" :disabled="saving" @click="openSwapPicker">换动作</button>
+        </div>
       </div>
+
+      <!-- 仅当前仍有待录组的动作自动播放；按本场实例切换，避免复用上一个动作的播放头。 -->
+      <MotionPlayer v-if="activeMovement && setCounts.pending" :key="activeExercise.id"
+        inline :motion="activeMovement" :name="exerciseName(activeExercise.exerciseId)"
+        :exercise-id="activeExercise.exerciseId" :suspended="covered" />
 
       <div class="live__brief">
         <p class="live__target">{{ targetHint(activeExercise) }}</p>
@@ -853,7 +871,6 @@ function pickExercise(exerciseId: string): void {
           :disabled="saving || !canToggleActiveSuperset"
           @click="toggleSuperset"
         >超级组</button>
-        <button class="btn btn--ghost btn--sm demo-btn" @click="demoId = activeExercise!.exerciseId">要领</button>
       </div>
       <p v-if="workLoadEdited && warmupEditable && warmupSets.length" class="small live__warm-hint">工作重量已改，可更新热身组。</p>
 
@@ -1109,7 +1126,11 @@ function pickExercise(exerciseId: string): void {
     </Transition>
 
     <!-- 动作演示 -->
-    <ExerciseDemo v-if="demoId" :exercise-id="demoId" @close="demoId = null" />
+    <Transition name="sheet">
+      <ExerciseDemo v-if="demoId" :exercise-id="demoId"
+        :rest-text="rest.running.value ? '休息 ' + formatRest(rest.remaining.value) : rest.finished.value ? '休息结束' : ''"
+        @close="demoId = null" />
+    </Transition>
   </div>
 </template>
 
@@ -1148,6 +1169,11 @@ function pickExercise(exerciseId: string): void {
   scroll-margin-top: 94px;
 }
 .live__position { font-size: var(--fs-caption); color: var(--text-2); }
+.live__name { gap: 6px; flex-wrap: wrap; }
+.live__name > :first-child { flex: 1 1 92px; min-width: 0; }
+.live__exercise-actions { display: flex; gap: 4px; flex: none; }
+.live__exercise-actions .btn { min-height: 44px; padding-inline: 10px; }
+.live__exercise-actions .demo-btn { gap: 3px; background: var(--action-soft); color: var(--action-ink); }
 .live__name h2 {
   font-size: 23px;
   line-height: 1.3;
@@ -1212,6 +1238,8 @@ function pickExercise(exerciseId: string): void {
 .picker__section { margin: 8px 0 4px; }
 @media (max-width: 359px) {
   .live__panel { padding: var(--sp-3); }
+  .live__name h2 { font-size: 20px; }
+  .live__exercise-actions .btn { padding-inline: 7px; }
   .live__tools .btn, .live__swap { padding-inline: 9px; }
   .live__title .small { font-size: var(--fs-micro); }
 }

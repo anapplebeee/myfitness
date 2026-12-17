@@ -8,6 +8,7 @@ import {
   buildBackfill,
   changeSessionDate,
   liveSessions,
+  locateSessionSet,
   restoreTombstone,
   skipRemainingSets,
   tombstone,
@@ -28,6 +29,13 @@ import {
   planOccurrenceForDay,
   resolveTemplate,
 } from './runtime';
+
+/** 老调用只传动作库 ID 时，只接受唯一命中，避免改到另一个同名动作。 */
+function exerciseBlock(session: Session, exerciseId: string, blockId?: string): SessionExercise | undefined {
+  if (blockId !== undefined) return session.exercises.find(e => e.id === blockId && e.exerciseId === exerciseId);
+  const matches = session.exercises.filter(e => e.exerciseId === exerciseId);
+  return matches.length === 1 ? matches[0] : undefined;
+}
 
 export const sessionSlice = {
   /**
@@ -177,10 +185,10 @@ export const sessionSlice = {
    * - 旧动作未录的组转为 skipped
    * - 新增一个动作项承载新动作，从空组开始，不继承负荷
    */
-  replaceExerciseInSession(sessionId: string, exerciseId: string, nextExerciseId: string): void {
+  replaceExerciseInSession(sessionId: string, exerciseId: string, nextExerciseId: string, blockId?: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s) return;
-    const target = s.exercises.find((x) => x.exerciseId === exerciseId);
+    const target = exerciseBlock(s, exerciseId, blockId);
     if (!target) return;
 
     // 旧动作：保留完成组，其余标 skipped
@@ -224,10 +232,12 @@ export const sessionSlice = {
     schedulePersist();
   },
 
-  removeExerciseFromSession(sessionId: string, exerciseId: string): void {
+  removeExerciseFromSession(sessionId: string, exerciseId: string, blockId?: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s) return;
-    s.exercises = pruneSupersets(s.exercises.filter((x) => x.exerciseId !== exerciseId));
+    const target = exerciseBlock(s, exerciseId, blockId);
+    if (!target) return;
+    s.exercises = pruneSupersets(s.exercises.filter((x) => x.id !== target.id));
     s.exercises.forEach((x, i) => {
       x.order = i;
     });
@@ -251,9 +261,7 @@ export const sessionSlice = {
   async completeSet(sessionId: string, exerciseId: string, setId: string, patch: Partial<SetRecord>): Promise<boolean> {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s || s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) return false;
-    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
-    if (!ex) return false;
-    const set = ex.sets.find((x) => x.id === setId);
+    const set = locateSessionSet(s, exerciseId, setId)?.set;
     if (!set || set.status !== 'planned') return false;
     const before = { ...set };
     Object.assign(set, patch, { status: 'completed', completedAt: new Date().toISOString() });
@@ -298,8 +306,7 @@ export const sessionSlice = {
   skipSet(sessionId: string, exerciseId: string, setId: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s || s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) return;
-    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
-    const set = ex?.sets.find((x) => x.id === setId);
+    const set = locateSessionSet(s, exerciseId, setId)?.set;
     if (!set || set.status !== 'planned') return;
     set.status = 'skipped';
     schedulePersist();
@@ -317,8 +324,7 @@ export const sessionSlice = {
     if (!s) return '找不到这场训练';
     if (s.deletedAt) return '这场训练已删除，先恢复再继续';
     if (s.status !== 'active' && s.status !== 'paused') return '训练已结束，请到历史里修改';
-    const ex = s.exercises.find((x) => x.exerciseId === exerciseId);
-    const set = ex?.sets.find((x) => x.id === setId);
+    const set = locateSessionSet(s, exerciseId, setId)?.set;
     if (!set) return '找不到这一组';
     if (set.status === 'planned') return null;
     set.status = 'planned';
@@ -329,9 +335,10 @@ export const sessionSlice = {
     return null;
   },
 
-  addSet(sessionId: string, exerciseId: string): void {
+  addSet(sessionId: string, exerciseId: string, blockId?: string): void {
     const s = state.sessions.find((x) => x.id === sessionId);
-    const ex = s?.exercises.find((x) => x.exerciseId === exerciseId);
+    if (!s) return;
+    const ex = exerciseBlock(s, exerciseId, blockId);
     if (!ex) return;
     const last = ex.sets[ex.sets.length - 1];
     ex.sets.push({
@@ -404,10 +411,10 @@ export const sessionSlice = {
    * 哑铃/器械动作都没有热身。这里给用户一个显式入口：用当前第一组工作重量
    * 生成/更新尚未开始的热身组，已开始的热身组不允许覆盖。
    */
-  replaceWarmups(sessionId: string, exerciseId: string, workingGrams: number): string | null {
+  replaceWarmups(sessionId: string, exerciseId: string, workingGrams: number, blockId?: string): string | null {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s) return '找不到这场训练';
-    const ex = s.exercises.find((e) => e.exerciseId === exerciseId);
+    const ex = exerciseBlock(s, exerciseId, blockId);
     if (!ex) return '找不到这个动作';
     if (ex.sets.some((st) => st.kind === 'warmup' && st.status === 'completed')) {
       return '已有完成的热身组，不能重新生成';
