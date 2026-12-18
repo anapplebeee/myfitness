@@ -67,6 +67,77 @@ describe('数据安全与模板执行回归', () => {
     expect(JSON.parse(data.get(KEY)!).sessions.find((s: { id: string }) => s.id === session.id).exercises[0].sets[0].status).toBe('completed');
     expect(store.saveError.value).toBeNull();
   });
+  it('整项记录拒绝混入其他动作和无效重量；失败整批回滚，成功保留原记录并只设一次休息', async () => {
+    vi.setSystemTime(new Date('2026-12-17T02:00:00Z'));
+    const { store } = await import('./appStore'); await store.init();
+    const tpl = store.templateById(store.state.activeTemplateId!)!;
+    const session = store.startSessionFromDay(tpl.days[0]!.id)!;
+    const [ex, other] = session.exercises;
+    const work = ex!.sets.filter(set => set.kind === 'work');
+    expect(work.length).toBeGreaterThan(2);
+    expect(await store.completeSet(session.id, ex!.exerciseId, work[0]!.id, { loadGrams: 42000, reps: 5 })).toBe(true);
+    const pending = work.slice(1);
+    const action = { kind: 'complete' as const, rows: pending.map((set, i) => ({
+      id: set.id, values: { loadGrams: 43000 + i * 1000, reps: 6 + i },
+    })) };
+    const read = () => JSON.stringify(store.findSession(session.id));
+    const before = read();
+    const beforeDisk = data.get(KEY);
+    const otherBefore = JSON.stringify(other);
+    expect((await store.resolveExerciseWork(session.id, ex!.id, {
+      kind: 'complete',
+      rows: [{ ...action.rows[0]!, id: other!.sets[0]!.id }, ...action.rows.slice(1)],
+    })).ok).toBe(false);
+    expect((await store.resolveExerciseWork(session.id, ex!.id, {
+      kind: 'complete',
+      rows: [{ ...action.rows[0]!, values: { loadGrams: NaN, reps: 8 } }, ...action.rows.slice(1)],
+    })).ok).toBe(false);
+    expect(read()).toBe(before);
+    failWrites = true;
+    vi.setSystemTime(new Date('2026-12-17T02:01:00Z'));
+    expect((await store.resolveExerciseWork(session.id, ex!.id, action)).ok).toBe(false);
+    expect(read()).toBe(before);
+    expect(data.get(KEY)).toBe(beforeDisk);
+    failWrites = false;
+    const first = store.resolveExerciseWork(session.id, ex!.id, action);
+    const duplicate = store.resolveExerciseWork(session.id, ex!.id, action);
+    expect((await duplicate).ok).toBe(false);
+    expect(await first).toEqual({ ok: true, count: pending.length });
+    expect(JSON.stringify(other)).toBe(otherBefore);
+    expect(work[0]).toMatchObject({ status: 'completed', loadGrams: 42000, reps: 5 });
+    expect(pending.map(({ loadGrams, reps }) => ({ loadGrams, reps }))).toEqual(action.rows.map(row => row.values));
+    expect(new Set(pending.map(set => set.completedAt)).size).toBe(1);
+    const deadline = new Date(Date.now() + ex!.restSeconds * 1000).toISOString();
+    expect(store.findSession(session.id)?.restEndsAt).toBe(deadline);
+    await store.init();
+    expect(store.findSession(session.id)).toMatchObject({ status: 'active', restEndsAt: deadline });
+  });
+
+  it('超级组按动作记录不补同组别的动作；明确跳过缺项未变成完成或新休息', async () => {
+    const { store } = await import('./appStore'); await store.init();
+    const tpl = store.templateById(store.state.activeTemplateId!)!;
+    const session = store.startSessionFromDay(tpl.days[0]!.id)!;
+    const [ex, other] = session.exercises;
+    store.toggleSessionSuperset(session.id, ex!.id);
+    const active = store.findSession(session.id)!;
+    const lead = active.exercises[0]!, partner = active.exercises[1]!;
+    expect(lead.supersetId).toBeTruthy();
+    expect(lead.supersetId).toBe(partner.supersetId);
+    const rows = lead.sets.filter(set => set.kind === 'work').map(set => ({ id: set.id, values: { loadGrams: 41000, reps: 8 } }));
+    expect(await store.resolveExerciseWork(session.id, lead.id, { kind: 'complete', rows }))
+      .toEqual({ ok: true, count: rows.length });
+    expect(active.restEndsAt).toBeNull();
+    expect(partner.sets.every(set => set.status === 'planned')).toBe(true);
+    const setIds = partner.sets.filter(set => set.kind === 'work').map(set => set.id);
+    expect(await store.resolveExerciseWork(session.id, partner.id, { kind: 'skip', setIds }))
+      .toEqual({ ok: true, count: setIds.length });
+    expect(partner.sets.filter(set => set.kind === 'work').every(set => set.status === 'skipped' && set.completedAt === null))
+      .toBe(true);
+    expect(active.status).toBe('active');
+    expect(active.restEndsAt).toBeNull();
+    expect(other!.id).toBe(partner.id);
+  });
+
   it('结束失败保持活动会话，恢复存储后可以再次结束', async () => {
     const { store } = await import('./appStore'); await store.init();
     const tpl = store.templateById(store.state.activeTemplateId!)!;

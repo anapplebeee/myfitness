@@ -199,6 +199,7 @@ function advance(event: KeyboardEvent): void {
           </button>
         </template>
       </div>
+      <slot v-if="row.current" name="after-current" />
     </template>
     <button class="addset" type="button" :disabled="saving" @click="$emit('add')">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

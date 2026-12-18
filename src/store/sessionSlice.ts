@@ -20,7 +20,7 @@ import { creditedSessionForOccurrence } from '../domain/week';
 import { allocateSupersetId, pruneSupersets, restSecondsAfterSet, shouldStartRestAfterSet, toggleSupersetWithNeighbor } from '../domain/supersets';
 import { mondayOf } from '../domain/plan';
 import { defaultPlanExercise, isPlaceholderDay } from '../domain/template';
-import { workSetDefaults } from '../domain/tracking';
+import { validateSetForExercise, workSetDefaults } from '../domain/tracking';
 import { guidanceHistory } from '../domain/load-guidance';
 import {
   state,
@@ -43,6 +43,11 @@ function exerciseBlock(session: Session, exerciseId: string, blockId?: string): 
 function recentSets(sessionId: string, exerciseId: string) {
   return lastExerciseSets(guidanceHistory(state.sessions), exerciseId, sessionId);
 }
+
+type WorkSetValues = Pick<SetRecord, 'loadGrams' | 'reps' | 'durationSeconds' | 'distanceMeters'>;
+export type ExerciseWorkAction =
+  | { kind: 'complete'; rows: readonly { id: string; values: Partial<WorkSetValues> }[] }
+  | { kind: 'skip'; setIds: readonly string[] };
 
 export const sessionSlice = {
   /**
@@ -279,6 +284,60 @@ export const sessionSlice = {
     s.restEndsAt = beforeRest;
     Object.assign(set, before);
     return false;
+  },
+
+  /** Finish only this block's pending work. Validate the entire reviewed batch before touching a set. */
+  async resolveExerciseWork(
+    sessionId: string, blockId: string, action: ExerciseWorkAction,
+  ): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+    const fail = (error: string) => ({ ok: false as const, error });
+    const s = state.sessions.find(item => item.id === sessionId);
+    if (!s || s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) {
+      return fail('这场训练已结束或已变更，未记录任何组。');
+    }
+    const ex = s.exercises.find(block => block.id === blockId);
+    if (!ex) return fail('找不到当前动作，未记录任何组。');
+    const pending = ex.sets.filter(set => set.kind !== 'warmup' && set.status === 'planned');
+    const ids = action.kind === 'complete' ? action.rows.map(row => row.id) : action.setIds;
+    const expected = new Set(ids);
+    if (!pending.length || pending.length !== ids.length || expected.size !== ids.length
+        || pending.some(set => !expected.has(set.id))) {
+      return fail('本动作的待录组已变化，请重新核对。');
+    }
+
+    const next = new Map<string, WorkSetValues>();
+    if (action.kind === 'complete') {
+      const exercise = lookupExercise(ex.exerciseId);
+      if (!exercise) return fail('不了解该动作的计量方式，未记录任何组。');
+      for (const row of action.rows) {
+        // Do not take fields like kind, completion, or rpe from a UI patch.
+        const values = workSetDefaults(exercise, row.values);
+        if (!validateSetForExercise(exercise, { ...pending[0]!, ...values }).ok) {
+          return fail('有工作组缺少有效数据，未记录任何组。');
+        }
+        next.set(row.id, values);
+      }
+    }
+
+    const before = pending.map(set => ({ ...set }));
+    const beforeRest = s.restEndsAt;
+    const now = Date.now();
+    if (action.kind === 'complete') {
+      const completedAt = new Date(now).toISOString();
+      for (const set of pending) Object.assign(set, next.get(set.id), { status: 'completed', completedAt });
+      const last = pending.at(-1)!;
+      const seconds = shouldStartRestAfterSet(s.exercises, ex.exerciseId, last.id)
+        ? restSecondsAfterSet(s.exercises, ex.exerciseId, last.id) : 0;
+      s.restEndsAt = seconds > 0 ? new Date(now + seconds * 1000).toISOString() : null;
+    } else {
+      // Explicit skips are not training facts, do not start another rest timer.
+      for (const set of pending) set.status = 'skipped';
+    }
+    schedulePersist();
+    if (await flush()) return { ok: true, count: pending.length };
+    for (const [index, set] of pending.entries()) Object.assign(set, before[index]);
+    s.restEndsAt = beforeRest;
+    return fail('未能保存，本动作的待录组保持原样，请重试。');
   },
 
   discardSession(sessionId: string, emptyOnly = false): string | null {

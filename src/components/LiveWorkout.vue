@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { ExerciseWorkAction } from '../store/sessionSlice';
 import { store } from '../store/appStore';
 import LiveRestBar from './LiveRestBar.vue';
 import LiveExerciseRail from './LiveExerciseRail.vue';
@@ -369,6 +370,14 @@ function toggleSuperset(): void {
   store.toggleSessionSuperset(props.sessionId, ex.id);
 }
 
+function restoreSavedRest(): void {
+  rest.stop();
+  rest.restore(Date.parse(session.value?.restEndsAt ?? ''));
+  const deadline = rest.endsAtMs();
+  if (deadline !== null) void armRestNotification(deadline);
+  else void disarmRestNotification();
+}
+
 function applyPairRest(set: SetRecord, from: 'complete' | 'skip'): 'rest' | 'advance' | 'none' {
   const ex = activeExercise.value;
   const list = session.value?.exercises ?? [];
@@ -381,15 +390,12 @@ function applyPairRest(set: SetRecord, from: 'complete' | 'skip'): 'rest' | 'adv
   if (startRest) {
     if (from === 'complete') {
       // Completion already committed the exact timestamp along with the set.
-      rest.stop();
-      rest.restore(Date.parse(session.value?.restEndsAt ?? ''));
+      restoreSavedRest();
     } else {
       rest.start(restSecondsAfterSet(list, ex.exerciseId, set.id));
       syncRestPersist();
+      void armRestNotification(rest.endsAtMs());
     }
-    const deadline = rest.endsAtMs();
-    if (deadline !== null) void armRestNotification(deadline);
-    else void disarmRestNotification();
     const next = nextExerciseIndexAfterSet(list, activeExIndex.value);
     if (next !== activeExIndex.value) activeExIndex.value = next;
     return 'rest';
@@ -486,27 +492,41 @@ const plateHint = computed(() => {
 });
 
 
-const quickSet = computed(() => {
-  const work = activeExercise.value?.sets.filter(s => s.kind !== 'warmup') ?? [];
-  const number = work.findIndex(s => s.status === 'planned');
-  const set = work[number];
-  return set ? { set, number: number + 1 } : null;
-});
-const quickRecord = computed(() => {
-  const ex = activeExercise.value, def = activeDef.value, item = quickSet.value;
-  if (!ex || !def || !item) return null;
-  const draft = draftFor(ex.exerciseId, item.set);
-  const patch = parseSetDraft(draft, def.mode, unit.value);
-  if (!patch || !validateSetForExercise(def, { ...item.set, ...patch }).ok) return null;
+function workPreview(set: SetRecord) {
+  const ex = activeExercise.value, def = activeDef.value;
+  if (!ex || !def) return null;
+  const draft = draftFor(ex.exerciseId, set);
+  const values = parseSetDraft(draft, def.mode, unit.value);
+  if (!values || !validateSetForExercise(def, { ...set, ...values }).ok) return null;
   const loadLabel = def.load === 'assistance' ? '辅助 ' : def.load === 'perImplement' ? '单只 ' :
     def.load === 'added' ? '额外 ' : '';
+  let label: string;
   switch (def.mode) {
-    case 'duration': return draft.duration + ' 秒';
-    case 'distance_duration': return draft.distance + ' 米 · ' + draft.duration + ' 秒';
-    case 'reps': return draft.reps + ' 次';
-    case 'load_reps': return loadLabel + draft.load + ' ' + unit.value + ' × ' + draft.reps + ' 次';
+    case 'duration': label = draft.duration + ' 秒'; break;
+    case 'distance_duration': label = draft.distance + ' 米 · ' + draft.duration + ' 秒'; break;
+    case 'reps': label = draft.reps + ' 次'; break;
+    case 'load_reps': label = loadLabel + draft.load + ' ' + unit.value + ' × ' + draft.reps + ' 次'; break;
   }
+  return { values, label };
+}
+const pendingWork = computed(() => {
+  const work = activeExercise.value?.sets.filter(set => set.kind !== 'warmup') ?? [];
+  return work.flatMap((set, i) => set.status === 'planned'
+    ? [{ set, number: i + 1, preview: workPreview(set) }] : []);
 });
+const quickSet = computed(() => pendingWork.value[0] ?? null);
+const quickRecord = computed(() => quickSet.value?.preview?.label ?? null);
+const workBatches = computed(() => {
+  const groups = new Map<string, number[]>();
+  for (const row of pendingWork.value) {
+    const label = row.preview?.label ?? '数据未填完整';
+    const group = groups.get(label) ?? [];
+    groups.set(label, group);
+    group.push(row.number);
+  }
+  return [...groups].map(([label, numbers]) => ({ label, numbers: numbers.join('、') }));
+});
+const missingWork = computed(() => pendingWork.value.some(row => !row.preview));
 let lastQuickTap = -Infinity;
 async function recordCurrent(): Promise<void> {
   if (saving.value || !quickSet.value) return;
@@ -520,6 +540,27 @@ async function recordCurrent(): Promise<void> {
   }
   lastQuickTap = now;
   await complete(quickSet.value.set);
+}
+
+async function finishExercise(kind: ExerciseWorkAction['kind']): Promise<void> {
+  const ex = activeExercise.value;
+  const rows = pendingWork.value;
+  if (!ex || !rows.length || saving.value || performance.now() - lastQuickTap < 650) return;
+  if (kind === 'complete' && (rows.length < 2 || rows.some(row => !row.preview))) return;
+  lastQuickTap = performance.now();
+  const action: ExerciseWorkAction = kind === 'complete'
+    ? { kind, rows: rows.map(row => ({ id: row.set.id, values: row.preview!.values })) }
+    : { kind, setIds: rows.map(row => row.set.id) };
+  saving.value = true;
+  const result = await store.resolveExerciseWork(props.sessionId, ex.id, action);
+  saving.value = false;
+  if (!result.ok) { push(result.error, 'error'); return; }
+  if (kind === 'complete') {
+    void ensureRestNotifyPermission();
+    restoreSavedRest();
+  }
+  push(kind === 'complete' ? '已记录本动作的 ' + result.count + ' 组，训练尚未结束'
+    : '跳过本动作 ' + result.count + ' 组，未计作完成', 'success');
 }
 
 function modeLabel(mode: string): string {
@@ -935,7 +976,25 @@ function pickExercise(exerciseId: string): void {
         @skip="skip"
         @rpe="setRpe"
         @add="addSet"
-      />
+      >
+        <template #after-current>
+          <div v-if="pendingWork.length > 1 || missingWork" class="quick-exercise" role="group" aria-label="当前动作可一起记录的剩余组">
+            <p class="label">当前动作 · 剩余 {{ pendingWork.length }} 个工作组</p>
+            <ul class="quick-exercise__values">
+              <li v-for="item in workBatches" :key="item.label">第 {{ item.numbers }} 组：{{ item.label }}</li>
+            </ul>
+            <p class="tiny">{{ missingWork ? '缺少实录数值。可先补齐，或明确跳过，不计完成。' : '做完后可按以上数值一次记录，不结束整场。' }}</p>
+            <button v-if="!missingWork && pendingWork.length > 1" type="button" class="btn btn--action"
+              data-testid="finish-exercise" :disabled="saving" @click="finishExercise('complete')">
+              完成当前动作 · 记录剩余 {{ pendingWork.length }} 组
+            </button>
+            <button v-else-if="missingWork" type="button" class="btn btn--ghost"
+              data-testid="skip-exercise" :disabled="saving" @click="finishExercise('skip')">
+              跳过本动作剩余 {{ pendingWork.length }} 组
+            </button>
+          </div>
+        </template>
+      </LiveSetTable>
 
       <div class="live__counts">
         <p class="small">已完成 {{ setCounts.done }} · 跳过 {{ setCounts.skipped }} · 待录 {{ setCounts.pending }}</p>
@@ -1263,6 +1322,9 @@ function pickExercise(exerciseId: string): void {
 .live__exercise-actions .btn { min-height: 44px; padding-inline: 10px; }
 .quick-record { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-md); }
 .quick-record .btn { min-height:44px; }
+.quick-exercise { display:grid; gap:6px; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-md); min-width:0; }
+.quick-exercise__values { margin:0; padding-inline-start:18px; font-size:var(--fs-body); }
+.quick-exercise .btn { justify-self:start; white-space:normal; text-align:start; }
 .live__cues { padding: 12px; border:1px solid var(--line); border-radius:var(--radius-md); }
 .live__cues ul { margin: 6px 0 0; padding-inline-start: 18px; font-size:var(--fs-body); }
 .live__exercise-actions .demo-btn { gap: 3px; background: var(--action-soft); color: var(--action-ink); }
