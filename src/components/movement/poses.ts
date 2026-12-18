@@ -20,6 +20,8 @@ export type Pose = {
   bench?: Line[];
   rods?: Line[];
   cable?: Line;
+  extraCables?: Line[];
+  grip?: number;
   // 有固定支点的动作，例如引体，轨迹跟踪身体而非手。
   marker?: Point;
   breath?: number;
@@ -279,7 +281,7 @@ add(['bulgarian-split-squat'], ['屈膝下放', '前脚推起'], t => {
 });
 
 // Standing high-cable pull; the hands finish near the face, not at the abdomen.
-add(['face-pull'], ['拉向面部', '控制还原'], t => {
+add(['face-pull', 'ext-face-pull'], ['拉向面部', '控制还原'], t => {
   const anchor: Point = [258, 61];
   const hand: Point = [219 - 53 * t, 62 - 11 * t];
   const elbow: Point = [184 - 40 * t, 59 + 11 * Math.sin(Math.PI * t)];
@@ -339,3 +341,133 @@ add(['walking-lunge'], ['前腿承重，后腿跟进', '换腿迈步'], fraction
     arm: [elbow, around(elbow, 25, 88)], load: 'dumbbell', marker: hip,
   };
 }, true);
+
+// Machine pads move with the knees while the pelvis stays on the seat.
+add(['hip-abduction'], ['双膝向外打开', '缓慢合拢'], t => {
+  const knee: Point = [179 + 28 * t, 146 - 6 * t], ankle: Point = [181 + 24 * t, 177];
+  return {
+    front: true, hip: [160, 118], shoulder: [160, 69], leg: [knee, ankle],
+    arm: [[187, 103], [192, 123]], bench: [[[124, 130], [196, 130]], [[knee[0] + 8, knee[1] - 10], [knee[0] + 8, knee[1] + 9]], [[312 - knee[0], knee[1] - 10], [312 - knee[0], knee[1] + 9]]],
+    rods: [[[160, 132], [160, 186]]], marker: knee,
+  };
+});
+
+add(['cable-fly', 'ext-cable-crossover'], ['双臂向胸前合拢', '控制打开'], t => {
+  const shoulder: Point = [160, 57], hip: Point = [160, 105];
+  const hand: Point = [231 - 65 * t, 78 + 10 * t];
+  const elbow: Point = [211 - 30 * t, 69 + 10 * t];
+  return {
+    front: true, shoulder, hip, leg: [[181, 147], [187, 183]], arm: [elbow, hand],
+    cable: [[254, 54], hand], extraCables: [[[66, 54], [320 - hand[0], hand[1]]]],
+    rods: [[[254, 37], [254, 185]], [[66, 37], [66, 185]]],
+  };
+});
+
+function dip(t: number, chest: boolean): Pose {
+  const hand: Point = [162, 100], shoulder: Point = [157 + t * (chest ? 19 : 8), 47 + 37 * t];
+  const hip = around(shoulder, 48, 90 + (chest ? 18 : 5) * t);
+  return {
+    hip, shoulder, headTilt: t * (chest ? 18 : 5), leg: [[hip[0] + 10, hip[1] + 26], [hip[0] - 14, hip[1] + 38]],
+    arm: [joint(shoulder, hand, 1, 28), hand],
+    rods: [[[123, 100], [199, 100]], [[126, 103], [126, 186]], [[192, 103], [192, 186]]],
+    marker: shoulder,
+  };
+}
+add(['dip', 'ext-dips-chest-version'], ['屈肘下放', '推起身体'], t => dip(t, true));
+add(['ext-dips-triceps-version'], ['贴身屈肘', '伸肘推起'], t => dip(t, false));
+
+function shrug(t: number, load: Gear): Pose {
+  const shoulder: Point = [148, 57 - t * 10];
+  return { ...standing, shoulder, arm: [[153, shoulder[1] + 31], [155, shoulder[1] + 60]], load, marker: shoulder };
+}
+add(['shrug'], ['肩向上提起', '缓缓沉肩'], t => shrug(t, 'dumbbell'));
+add(['ext-barbell-shrug'], ['肩向上提起', '缓缓沉肩'], t => shrug(t, 'plate'));
+
+add(['cable-lateral'], ['向一侧抬臂', '控制回到身侧'], t => {
+  const shoulder: Point = [160, 55], elbow = around([177, 55], 29, 76 - 76 * t);
+  const hand = around(elbow, 26, 69 - 69 * t);
+  return {
+    front: true, shoulder, hip: [160, 104], leg: [[175, 144], [183, 181]],
+    arm: [elbow, hand], farArm: [[137, 84], [134, 112]], cable: [[83, 162], hand],
+    rods: [[[81, 131], [81, 187]], [[65, 187], [95, 187]]],
+  };
+});
+
+add(['rear-delt-fly', 'ext-reverse-flyes'], ['向外展开双臂', '控制回落'], t => {
+  const wing = Math.sin(t * Math.PI / 2), drift = Math.cos(t * Math.PI / 2);
+  const shoulder: Point = [175, 82], hip: Point = [132, 110];
+  const elbow: Point = [183 + 20 * wing, 111 - 32 * wing];
+  const hand: Point = [188 + 38 * wing, 119 + 22 * drift - 37 * wing];
+  const farArm: Line = [[172 - 30 * wing, 106 - 36 * wing], [176 - 52 * wing, 114 + 14 * drift - 50 * wing]];
+  return {
+    hip, shoulder, headTilt: 54, leg: [[149, 143], [145, 181]], arm: [elbow, hand], farArm, load: 'pair',
+  };
+});
+
+add(['hammer-curl', 'ext-hammer-curls'], ['保持中立握法弯举', '控制下放'], t => ({
+  ...curl(t, 'dumbbell'), grip: 76 - 137 * t,
+}));
+
+add(['skull-crusher'], ['固定上臂屈肘', '伸肘抬起'], t => {
+  const shoulder: Point = [111, 122], elbow: Point = [104, 90];
+  return {
+    shoulder, hip: [164, 122], headTilt: -90, arm: [elbow, around(elbow, 32, -90 - 98 * t)], load: 'plate',
+    leg: [[197, 143], [201, 181]], bench: [[[78, 138], [183, 138]]],
+    rods: [[[94, 142], [94, 187]], [[168, 142], [168, 187]]],
+  };
+});
+
+add(['overhead-triceps', 'ext-standing-dumbbell-triceps-extension'], ['固定上臂屈肘', '伸肘上举'], t => {
+  const elbow: Point = [150, 36], hand = around(elbow, 25, -82 - 146 * t);
+  return {
+    ...standing, arm: [elbow, hand], farArm: [[145, 38], hand],
+    load: 'dumbbell', grip: 90 - 146 * t,
+  };
+});
+
+add(['cable-crunch', 'ext-cable-crunch'], ['卷起上身', '缓慢伸展'], t => {
+  const hip: Point = [133 - 4 * t, 140], knee: Point = [154, 179], shoulder = around(hip, 50, -67 + 63 * t);
+  const hand: Point = [shoulder[0] + 9, shoulder[1] - 12 + 22 * t];
+  return {
+    hip, shoulder, headTilt: 16 + t * 64, leg: [knee, [117, 181]], shoeTilt: 32,
+    arm: [[shoulder[0] + 23, shoulder[1] + 17], hand], cable: [[246, 46], hand],
+    rods: [[[248, 35], [248, 187]]], marker: shoulder,
+  };
+});
+
+add(['incline-walk'], ['前脚落地', '交替迈步'], fraction => {
+  const u = (fraction % 1 + 1) % 1;
+  const ankleAt = (v: number): Point => {
+    const a = 2 * Math.PI * v, x = 159 - 25 * Math.cos(a);
+    const ground = 176 - (x - 159) * .17;
+    return [x, ground - 19 * Math.max(0, Math.sin(a)) ** 2];
+  };
+  const ankle = ankleAt(u), rear = ankleAt(u + .5);
+  const hip: Point = [154, 112 - 2 * Math.cos(4 * Math.PI * u)], shoulder = around(hip, 51, -80);
+  const armAt = (v: number): Line => {
+    const elbow = around(shoulder, 28, 90 + 23 * Math.cos(2 * Math.PI * v));
+    return [elbow, around(elbow, 25, 16 + 36 * Math.cos(2 * Math.PI * v))];
+  };
+  return {
+    hip, shoulder, leg: [joint(hip, ankle, -1, 37), ankle], farLeg: [joint(hip, rear, -1, 37), rear],
+    arm: armAt(u + .5), farArm: armAt(u), shoeTilt: -10,
+    rods: [[[95, 188], [224, 165]], [[224, 165], [243, 86]], [[224, 86], [256, 86]]], marker: ankle,
+  };
+}, true);
+
+add(['rower', 'ext-rowing-stationary'], ['蹬踏板、再拉手柄', '先伸臂、再屈膝回位'], t => {
+  // Sequential drive: leg extension precedes the arm pull; recovery runs in reverse.
+  const ease = (u: number) => u * u * (3 - 2 * u);
+  const legDrive = ease(Math.min(t / .65, 1));
+  const pull = ease(Math.max(0, (t - .54) / .46));
+  const hip: Point = [152 - 46 * legDrive, 137], shoulder = around(hip, 49, -68 - 34 * pull);
+  const hand: Point = [shoulder[0] + 57 - 34 * pull, shoulder[1] + 6 + 17 * pull];
+  const arm: Line = [joint(shoulder, hand, 1, 29), hand];
+  const foot: Point = [221, 158];
+  return {
+    hip, shoulder, leg: [joint(hip, foot, -1, 59), foot], shoeTilt: -46,
+    arm, farArm: [[arm[0][0] + 4, arm[0][1] - 3], hand], cable: [hand, [252, 106]], load: 'handle',
+    bench: [[[hip[0] - 13, 148], [hip[0] + 13, 148]], [[218, 142], [233, 163]]],
+    rods: [[[76, 158], [229, 158]], [[86, 159], [86, 183]], [[240, 158], [250, 106]]], marker: hip,
+  };
+});

@@ -55,6 +55,7 @@ const hand = computed(() => p.value.arm[1]);
       <path :d="'M'+a+'L'+b" stroke="#9caba7" stroke-width="3" transform="translate(0 -4)"/>
     </g>
     <path v-if="p.cable" :d="'M'+p.cable[0]+'L'+p.cable[1]" stroke="#c4d4ce" stroke-width="2"/>
+    <path v-for="([from, to], i) in p.extraCables" :key="'extraCable' + i" :d="'M' + from + 'L' + to" stroke="#c4d4ce" stroke-width="2"/>
     <polyline v-if="track" :points="track" fill="none" stroke="#d2f961" stroke-width="2" stroke-dasharray="2 5"/>
     <g v-for="part in limbs" :key="Number(part.back)">
       <!-- 远侧肢体、躯干、近侧肢体依次分层。 -->
@@ -89,6 +90,11 @@ const hand = computed(() => p.value.arm[1]);
       <path :d="limb(part.elbow,part.wrist,5,3.6)" :fill="part.skin"/>
       <circle :cx="part.wrist[0]" :cy="part.wrist[1]" r="5" :fill="part.skin"/>
       <path :d="limb(part.start,around(part.start,8,direction(part.start,part.elbow)),8,7.6)" fill="#a0c834"/>
+      <g v-if="p.load === 'pair'" :transform="place(part.wrist)">
+        <path d="M-10 0H10" stroke="#cbd4d5" stroke-width="3"/>
+        <path d="M-8 -6V6 M8 -6V6" stroke="#a5bcc0" stroke-width="5.5"/>
+        <path d="M-8 -4V4 M8 -4V4" stroke="#334950" stroke-width="3"/>
+      </g>
     </g>
     <g v-if="p.breath !== undefined" :transform="place(p.shoulder)">
       <circle :r="14 + 10 * p.breath" fill="none" stroke="#d5ff5f" stroke-width="1.6" :opacity="1 - .55 * p.breath"/>
@@ -100,18 +106,17 @@ const hand = computed(() => p.value.arm[1]);
         <path d="M106 -13V13 M214 -13V13" stroke="#536c70" stroke-width="6"/>
       </g>
     </g>
-    <g v-if="p.load === 'pair'">
-      <g v-for="x in [hand[0],320-hand[0]]" :key="x" :transform="place([x,hand[1]])">
-        <path d="M-10 0H10" stroke="#cbd4d5" stroke-width="3"/>
-        <path d="M-8 -6V6 M8 -6V6" stroke="#a5bcc0" stroke-width="5.5"/>
-        <path d="M-8 -4V4 M8 -4V4" stroke="#334950" stroke-width="3"/>
+    <g v-if="p.load && p.load !== 'pair' && p.load !== 'bar' && !p.front" :transform="place(hand, p.grip)">
+      <g v-if="p.grip !== undefined && p.load === 'dumbbell'">
+        <path d="M-11 0H11" stroke="#cbd4d5" stroke-width="3"/>
+        <path d="M-9 -7V7 M9 -7V7" stroke="#9aafb2" stroke-width="6"/>
       </g>
-    </g>
-    <g v-else-if="p.load && p.load !== 'bar' && !p.front" :transform="place(hand)">
+      <template v-else>
       <circle :r="p.load === 'plate' || p.load === 'wheel' ? 15 : p.load === 'dumbbell' ? 9 : 5"
         fill="#203135" stroke="#a4bcc2" stroke-width="2.3"/>
       <path v-if="p.load === 'plate'" d="M-10 0A10 10 0 0 1 0 -10 M10 0A10 10 0 0 1 0 10" stroke="#627c83" fill="none" stroke-width="2"/>
       <circle r="3" fill="#e2f2ed"/>
+      </template>
     </g>
   </svg>
 </template>

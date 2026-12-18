@@ -166,11 +166,11 @@ onBeforeUnmount(() => {
   align-items: center;
   margin: 8px 0 6px;
   border-radius: 16px;
-  height: 134px;
+  min-height: 134px;
   background: radial-gradient(ellipse at 28% 67%, #35473c 0, #141b1a 66%);
 }
-.motion--inline .motion__stage { grid-row: 1/3; height: 100%; min-width: 0; background: transparent; }
-.motion--inline .motion__stage svg { height: 100%; max-height: none; }
+.motion--inline .motion__stage { grid-row: 1/3; align-self: stretch; min-width: 0; background: transparent; }
+.motion--inline .motion__stage svg { position: absolute; inset: 0; height: 100%; max-height: none; }
 .motion__now { padding: 4px 14px 0 0; min-width: 0; }
 .motion__now p { display: flex; justify-content: space-between; font-size: var(--fs-caption); line-height: 18px; color: #c1cec8; }
 .motion__now span { color: var(--lime); font: bold var(--fs-micro)/18px var(--mono); }
@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
 .motion--inline .motion__speed { background: #ffffff14; padding-inline: 10px; }
 .motion--inline .motion__speed[aria-pressed=true] { background: #c9f53f24; }
 @media (max-height: 740px), (max-width: 359px) {
-  .motion--inline { height: 110px; margin-block: 4px; }
+  .motion--inline { min-height: 110px; margin-block: 4px; }
   .motion__now { padding: 0 10px 0 0; }
   .motion__now strong { font-size: var(--fs-h3); margin-top: 1px; }
   .motion__now p { font-size: var(--fs-micro); }

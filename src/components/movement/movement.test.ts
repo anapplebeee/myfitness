@@ -5,6 +5,7 @@ import { movement } from './poses';
 import { previousEffort } from './previousEffort';
 
 // 只模拟兼容指纹命中；不把历史样本标识或用户记录写入测试。
+// Only exercise IDs, not user records, enter this coverage check.
 vi.mock('../../domain/legacy-reference', () => ({ isLegacyReference: (id: string) => id === 'legacy-fixture' }));
 
 describe('训练动作图解', () => {
@@ -17,6 +18,48 @@ describe('训练动作图解', () => {
       expect(movement(id)).toBeUndefined();
     }
   });
+  it('内置库全部有动画；只有动作相同的历史 ID 明确复用', () => {
+    expect(EXERCISES.filter(ex => !ex.id.startsWith('ext-') && !movement(ex.id)).map(ex => ex.id)).toEqual([]);
+    expect(movement('ext-standing-dumbbell-triceps-extension')).toBe(movement('overhead-triceps'));
+    expect(movement('ext-rowing-stationary')).toBe(movement('rower'));
+    expect(movement('ext-dips-triceps-version')).not.toBe(movement('dip'));
+    expect(movement('ext-running-treadmill')).toBeUndefined();
+  });
+  it('外展、双杠、仰卧与过顶臂屈伸、走步、划船机保留各自动作特征', () => {
+    const abduction = movement('hip-abduction')!, dip = movement('dip')!;
+    const skull = movement('skull-crusher')!, overhead = movement('overhead-triceps')!;
+    const walk = movement('incline-walk')!, rower = movement('rower')!;
+    expect(abduction.at(1).leg[0][0]).toBeGreaterThan(abduction.at(0).leg[0][0]);
+    expect(dip.at(0).arm[1]).toEqual(dip.at(1).arm[1]);
+    expect(dip.at(1).shoulder[1]).toBeGreaterThan(dip.at(0).shoulder[1]);
+    for (const demo of [skull, overhead]) {
+      expect(demo.at(0).arm[0]).toEqual(demo.at(1).arm[0]);
+      expect(demo.at(0).arm[1]).not.toEqual(demo.at(1).arm[1]);
+    }
+    expect(skull.at(0).bench).toBeDefined();
+    expect(overhead.at(0).bench).toBeUndefined();
+    expect(walk.at(0)).toEqual(walk.at(1));
+    expect(walk.at(.25).leg[1][1]).toBeLessThan(walk.at(.25).farLeg![1][1]);
+    expect(walk.at(.75).leg[1][1]).toBeGreaterThan(walk.at(.75).farLeg![1][1]);
+    expect(rower.at(0).leg[1]).toEqual(rower.at(1).leg[1]);
+    for (const t of [0, .25, .5, .75, 1]) {
+      const pose = rower.at(t);
+      const reach = Math.hypot(pose.arm[1][0] - pose.shoulder[0], pose.arm[1][1] - pose.shoulder[1]);
+      if (t <= .5) expect(reach).toBeGreaterThan(57);
+      if (t === 1) expect(reach).toBeLessThan(35);
+      expect(pose.farArm?.[1]).toEqual(pose.arm[1]);
+    }
+    expect(rower.at(.65).hip).toEqual(rower.at(1).hip);
+    expect(rower.at(.65).arm[1]).not.toEqual(rower.at(1).arm[1]);
+  });
+  it('快走时同侧手脚反向摆动，双哑铃跟随两只手而非镜像假设', () => {
+    const walk = movement('incline-walk')!;
+    const a = walk.at(0), b = walk.at(.5);
+    expect((b.arm[1][0] - a.arm[1][0]) * (b.leg[1][0] - a.leg[1][0])).toBeLessThan(0);
+    const fly = movement('rear-delt-fly')!.at(1);
+    expect(fly.load).toBe('pair');
+    expect(fly.farArm![1][1]).not.toBe(fly.arm[1][1]);
+  });
   it('每个演示的运动范围可用，与起始姿势连续，兼顾静态支撑', () => {
     expect(EXERCISES.filter(ex => movement(ex.id)).length).toBeGreaterThanOrEqual(30);
     for (const id of EXERCISE_BY_ID.keys()) {
@@ -25,7 +68,8 @@ describe('训练动作图解', () => {
       const frames = Array.from({ length: 21 }, (_, i) => demo.at(i / 20));
       expect(new Set(frames.map(p => JSON.stringify(p))).size, id).toBe(demo.fullCycle ? 20 : 21);
       for (const pose of frames) {
-        for (const [x, y] of [pose.hip, pose.shoulder, ...pose.arm, ...pose.leg]) {
+        for (const [x, y] of [pose.hip, pose.shoulder, ...pose.arm, ...pose.leg,
+          ...pose.farArm ?? [], ...pose.farLeg ?? [], ...(pose.cable ?? []), ...(pose.extraCables ?? []).flat()]) {
           expect(x > 0 && x < 320 && y > 0 && y < 208, id).toBe(true);
         }
       }

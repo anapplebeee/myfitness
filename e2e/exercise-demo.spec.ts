@@ -165,6 +165,38 @@ test('四分化中的五个动作现场自动播放，切换后遵循减少动�
   await page.clock.runFor(700);
   expect(await svg.innerHTML()).toBe(paused);
 });
+test('原来无动画的常用动作切换后立即在线循环，支持窄屏', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 690 });
+  await start(page);
+  const player = page.locator('[data-inline-movement]');
+  for (const [name, id] of [
+    ['双杠臂屈伸', 'dip'], ['锤式弯举', 'hammer-curl'],
+    ['过顶臂屈伸', 'overhead-triceps'], ['坡度快走', 'incline-walk'], ['划船机', 'rower'],
+  ] as const) {
+    await page.getByTestId('live-add-exercise').tap();
+    await page.getByPlaceholder('搜索动作，如 平板 / 快走').fill(name);
+    await page.locator('.picker__item', { has: page.getByText(name, { exact: true }) }).tap();
+    await expect(player).toHaveAttribute('data-inline-movement', id);
+    const svg = player.getByRole('img', { name: name + ' 动作轨迹示意', exact: true });
+    await expect(svg).toBeInViewport();
+    const before = await svg.innerHTML();
+    await expect.poll(() => svg.innerHTML()).not.toBe(before);
+    await expect(page.getByTestId('live-demo')).toHaveText('放大');
+    if (id === 'rower') {
+      // 长提示会折行；即使文案和控件同时存在也不能被卡片底边裁掉。
+      await player.getByRole('button', { name: '暂停循环' }).tap();
+      const visibleControls = await player.evaluate(el => {
+        const card = el.getBoundingClientRect();
+        return [...el.querySelectorAll('button')].every(b => {
+          const r = b.getBoundingClientRect();
+          return r.height >= 44 && r.width >= 44 && r.bottom <= card.bottom - 2 && r.right <= card.right;
+        });
+      });
+      expect(visibleControls).toBe(true);
+    }
+    expect(await player.evaluate(el => el.scrollWidth > el.clientWidth + 1)).toBe(false);
+  }
+});
 test('自定义动作即使名称含深蹲也不冒用内置动画，能关掉要领并继续记录', async ({ page }) => {
   await start(page);
   await page.getByTestId('live-add-exercise').tap();
