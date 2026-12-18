@@ -48,7 +48,7 @@ const { push } = useToast();
 
 // 返回键/边缘返回：先关本场录制（会话保持未结束，可继续），
 // 而不是把用户带回别的页面、让他以为训练丢了。
-useBackLayer(() => emit('close'));
+useBackLayer(() => { if (!saving.value) emit('close'); });
 
 onMounted(() => {
   setImmersive(true);
@@ -357,16 +357,24 @@ function applyPairRest(set: SetRecord, from: 'complete' | 'skip'): 'rest' | 'adv
       ? shouldStartRestAfterSet(list, ex.exerciseId, set.id)
       : inGroup && shouldStartRestAfterSet(list, ex.exerciseId, set.id);
   if (startRest) {
-    rest.start(restSecondsAfterSet(list, ex.exerciseId, set.id));
-    void armRestNotification(rest.endsAtMs());
-    syncRestPersist();
+    if (from === 'complete') {
+      // Completion already committed the exact timestamp along with the set.
+      rest.stop();
+      rest.restore(Date.parse(session.value?.restEndsAt ?? ''));
+    } else {
+      rest.start(restSecondsAfterSet(list, ex.exerciseId, set.id));
+      syncRestPersist();
+    }
+    const deadline = rest.endsAtMs();
+    if (deadline !== null) void armRestNotification(deadline);
+    else void disarmRestNotification();
     const next = nextExerciseIndexAfterSet(list, activeExIndex.value);
     if (next !== activeExIndex.value) activeExIndex.value = next;
     return 'rest';
   }
   if (inGroup && set.kind !== 'warmup') {
     rest.stop();
-    syncRestPersist();
+    if (from === 'skip') syncRestPersist();
     void disarmRestNotification();
     const next = nextExerciseIndexAfterSet(list, activeExIndex.value);
     if (next !== activeExIndex.value) activeExIndex.value = next;
@@ -814,6 +822,10 @@ function pickExercise(exerciseId: string): void {
       <MotionPlayer v-if="activeMovement && setCounts.pending" :key="activeExercise.id"
         inline :motion="activeMovement" :name="exerciseName(activeExercise.exerciseId)"
         :exercise-id="activeExercise.exerciseId" :suspended="covered" />
+      <aside v-else-if="setCounts.pending && activeDef?.cues?.length" class="live__cues" aria-label="动作参考 · 图文提示">
+        <p class="label">动作参考 · 暂无循环动画</p>
+        <ul><li v-for="cue in activeDef.cues" :key="cue">{{ cue }}</li></ul>
+      </aside>
 
       <div class="live__brief">
         <p class="live__target">{{ targetHint(activeExercise) }}</p>
@@ -1181,6 +1193,8 @@ function pickExercise(exerciseId: string): void {
 .live__name > :first-child { flex: 1 1 92px; min-width: 0; }
 .live__exercise-actions { display: flex; gap: 4px; flex: none; }
 .live__exercise-actions .btn { min-height: 44px; padding-inline: 10px; }
+.live__cues { padding: 12px; border:1px solid var(--line); border-radius:var(--radius-md); }
+.live__cues ul { margin: 6px 0 0; padding-inline-start: 18px; font-size:var(--fs-body); }
 .live__exercise-actions .demo-btn { gap: 3px; background: var(--action-soft); color: var(--action-ink); }
 .live__name h2 {
   font-size: 23px;

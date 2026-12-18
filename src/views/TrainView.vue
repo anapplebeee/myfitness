@@ -607,6 +607,7 @@ function loadMoreHistory(): void {
           <p class="small">
             {{ store.state.activeTemplateId === highlightedTemplate.id ? '新安排已生效，历史记录未改动。' : '这是新增模板，原来的训练安排还没改。' }}
           </p>
+          <p class="small template__sub">{{ highlightedTemplate.subtitle }}</p>
           <ul class="template-arrival__days">
             <li v-for="{ day, label } in highlightedDays" :key="day.id" class="small">{{ label }} · {{ day.title }} · {{ day.exercises.length }} 个动作</li>
           </ul>
@@ -1092,7 +1093,7 @@ function loadMoreHistory(): void {
 .resume__body .small { color: rgba(var(--inv-rgb), .8); }
 .resume__go { color: var(--action); font-size: var(--fs-body); }
 
-.template__sub { margin-bottom: 12px; }
+.template__sub { margin-bottom: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .day {
   display: flex;

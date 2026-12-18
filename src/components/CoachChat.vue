@@ -38,10 +38,10 @@ const chooseTargets = ref(false);
 const proposal = useCoachProposal({
   isCurrent: current, staleMessage,
   commit: command => command.kind === 'training'
-    ? confirmPlan(command.basis, command.plan, command.id, command.constraints)
+    ? confirmPlan(command.basis, command.plan, command.id, command.constraints, command.manualImport)
     : confirmTargets(command.basis, command.target, true),
 });
-const { plan, target, planConstraints, basis, checking, saving, accepted, receipt, savedTemplateId } = proposal;
+const { plan, target, planConstraints, manualImport, basis, checking, saving, accepted, receipt, savedTemplateId } = proposal;
 const importing = ref(false);
 const pasted = ref('');
 const feed = ref<HTMLElement>();
@@ -110,7 +110,7 @@ function showResult(reply: CoachReply, user: string, engine: Source, origin: Bas
   if (reply.kind === 'training' || reply.kind === 'nutrition') {
     clearDraft();
     if (reply.kind === 'training') {
-      proposal.offer({ kind: 'training', basis: origin, plan: reply, id: store.newId('tpl_ai'), constraints: constraints.value });
+      proposal.offer({ kind: 'training', basis: origin, plan: reply, id: store.newId('tpl_ai'), constraints: constraints.value, manualImport: engine === 'import' });
     } else {
       const estimate = estimateTargets(reply.basis);
       if (!estimate.ok) error.value = estimate.error;
@@ -168,7 +168,7 @@ async function send(engine: Source = chatSource.value) {
   }
   const runner = engine === 'custom' ? props.external : props.run;
   if (!runner) return;
-  const result = isPaste ? parseCoachReply(pasted.value, props.area, store.state.profile, { training: constraints.value })
+  const result = isPaste ? parseCoachReply(pasted.value, props.area, store.state.profile, { training: constraints.value, manualImport: true })
     : engine === 'rule' ? useCoachRules(questionText, props.area, store.state, previous, request)
     : await runner(origin, conversationRequest(
       store.state, origin.date, nutrition
@@ -316,7 +316,7 @@ function destination() {
       </form>
     </template>
 
-    <CoachPlanReview v-else-if="plan && planConstraints" v-model="plan" :constraints="planConstraints" :saving="saving" @save="save" @close="backToChat" />
+    <CoachPlanReview v-else-if="plan && planConstraints" v-model="plan" :constraints="planConstraints" :manual-import="manualImport" :saving="saving" @save="save" @close="backToChat" />
     <article v-else-if="target" class="targets">
       <h3 class="h3">核对每日目标</h3>
       <NutritionScopeCheck v-model="accepted" />

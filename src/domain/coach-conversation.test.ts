@@ -57,6 +57,62 @@ describe('本机教练契约', () => {
     expect(parseCoachReply('x'.repeat(16001), 'training', profile).ok).toBe(false);
   });
 
+  it('仅本机导入能保存参考负重、动作备注和计划说明，拒绝跨口径', () => {
+    const profile = state().profile;
+    profile.equipment = 'gym';
+    const m = template.days[0]!.movements[0]!;
+    const payload = (movement: Record<string, unknown>) => ({
+      ...template, text: '这是我的计划说明',
+      days: [{ weekday: 2, name: '周二', movements: [{ ...m, ...movement }] }],
+    });
+    const parse = (value: unknown) => parseCoachReply(JSON.stringify(value), 'training', profile, { manualImport: true });
+    const imported = payload({ id: 'assisted-pullup', loadGrams: 42000, loadKind: 'assistance', note: '辅助配重，不是额外负重' });
+    const valid = parse(imported);
+    expect(valid.ok && valid.reply.kind === 'training').toBe(true);
+    if (!valid.ok || valid.reply.kind !== 'training') throw new Error('expected imported draft');
+    const saved = newCoachTemplate(valid.reply, profile, 'tpl_ai_manual', {}, true)!;
+    expect(saved.subtitle).toBe(imported.text);
+    expect(saved.days[0]!.exercises[0]).toMatchObject({ prescribedLoadGrams: 42000, loadNote: '辅助配重，不是额外负重' });
+    expect(newCoachTemplate(valid.reply, profile, 'tpl_ai_model')).toBeNull();
+    expect(parseCoachReply(JSON.stringify(imported), 'training', profile).ok).toBe(false);
+    for (const bad of [
+      { id: 'assisted-pullup', loadGrams: 0, loadKind: 'assistance' },
+      { id: 'assisted-pullup', loadGrams: 42000, loadKind: 'totalExternal' },
+      { id: 'assisted-pullup', loadGrams: 42000.5, loadKind: 'assistance' },
+      { id: 'assisted-pullup', loadGrams: 42000 },
+      { id: 'db-shoulder-press', loadGrams: 12500, loadKind: 'perImplement' },
+      { id: 'pushup', loadGrams: 2000, loadKind: 'totalExternal' },
+      { note: 'a'.repeat(161) },
+    ]) expect(parse(payload(bad)).ok).toBe(false);
+    expect(parse(payload({ note: '单只 12.5 kg，仅备注' })).ok).toBe(true);
+  });
+
+  it('只在手工导入提示具体的动作 ID、周日编码和超出组数', () => {
+    const profile = state().profile;
+    profile.equipment = 'gym';
+    const m = template.days[0]!.movements[0]!;
+    const parse = (d: Record<string, unknown>) => parseCoachReply(
+      JSON.stringify({ ...template, days: [{ ...template.days[0], ...d }] }), 'training', profile, { manualImport: true },
+    );
+    expect(parse({ weekday: 0 })).toMatchObject({ ok: false, error: expect.stringContaining('周日是 7') });
+    expect(parse({ movements: [{ ...m, id: 'bench_press' }] })).toMatchObject({
+      ok: false, error: expect.stringContaining('bench_press'),
+    });
+    const moves = ['bb-bench','lat-pulldown','db-shoulder-press','seated-row','lateral-raise'].map((id, i) => ({
+      ...m, id, sets: i === 0 ? 6 : 5,
+    }));
+    expect(parse({ movements: moves })).toMatchObject({ ok: false, error: expect.stringContaining('26 组，单日最多 24 组') });
+  });
+
+  it('不能按肌群分化时追问，不把腿背安排默默替换成相同通用动作', () => {
+    for (const text of ['周二练腿，周六练背，自重训练', '周二胸，周六腿', '只练上肢，自重训练']) {
+      expect(useCoachRules(text, 'training', state())).toMatchObject({
+        ok: true, reply: { kind: 'question', text: expect.stringContaining('按日期分配肌群') },
+      });
+    }
+    expect(useCoachRules('周二和周六，自重训练', 'training', state())).toMatchObject({ ok: true, reply: { kind: 'training' } });
+  });
+
   it('活动模板调整为独立草稿，不修改原计划和训练；上下文无原文或身份字段', () => {
     const s = state();
     const t = newCoachTemplate(template, s.profile, 'tpl_ai_x')!;

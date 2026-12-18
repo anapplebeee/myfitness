@@ -17,7 +17,7 @@ import {
   type BackfillInput,
 } from '../domain/amend';
 import { creditedSessionForOccurrence } from '../domain/week';
-import { allocateSupersetId, pruneSupersets, toggleSupersetWithNeighbor } from '../domain/supersets';
+import { allocateSupersetId, pruneSupersets, restSecondsAfterSet, shouldStartRestAfterSet, toggleSupersetWithNeighbor } from '../domain/supersets';
 import { mondayOf } from '../domain/plan';
 import { isPlaceholderDay } from '../domain/template';
 import {
@@ -265,9 +265,16 @@ export const sessionSlice = {
     const set = locateSessionSet(s, exerciseId, setId)?.set;
     if (!set || set.status !== 'planned') return false;
     const before = { ...set };
-    Object.assign(set, patch, { status: 'completed', completedAt: new Date().toISOString() });
+    const beforeRest = s.restEndsAt;
+    const now = Date.now();
+    Object.assign(set, patch, { status: 'completed', completedAt: new Date(now).toISOString() });
+    const seconds = shouldStartRestAfterSet(s.exercises, exerciseId, setId)
+      ? restSecondsAfterSet(s.exercises, exerciseId, setId) : 0;
+    // The record and its deadline are one durable change, even on instant navigation or reload.
+    s.restEndsAt = seconds > 0 ? new Date(now + seconds * 1000).toISOString() : null;
     schedulePersist();
     if (await flush()) return true;
+    s.restEndsAt = beforeRest;
     Object.assign(set, before);
     return false;
   },

@@ -19,7 +19,7 @@ const visible = ref(!document.hidden);
 const inView = ref(true);
 const returning = computed(() => fraction.value >= 0.5);
 const phase = computed(() => props.motion.phases[returning.value ? 1 : 0]);
-const pose = computed(() => props.motion.at((1 - Math.cos(fraction.value * 2 * Math.PI)) / 2));
+const pose = computed(() => props.motion.at(props.motion.fullCycle ? fraction.value : (1 - Math.cos(fraction.value * 2 * Math.PI)) / 2));
 const track = computed(() => {
   if (props.motion.at(0).breath !== undefined) return '';
   return Array.from({ length: 21 }, (_, i) => {

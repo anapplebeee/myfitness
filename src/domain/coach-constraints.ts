@@ -50,6 +50,9 @@ export function parseTrainingRequest(
   input: string, prior: TrainingConstraints = {}, sourceDays: readonly number[] = [],
 ): TrainingRequest {
   let text = input.normalize('NFKC').replace(/\s+/g, '');
+  if (/(?:练|训练|主练|重点练|只练|侧重|锻炼)(?:胸|背|腿|肩|臀|核心|上肢|下肢|二头|三头|手臂)|(?:胸|背|腿|肩|臀|核心|上肢|下肢|二头|三头|手臂)(?:部)?(?:训练|日|课)|(?:周|星期)[一二三四五六日天1-7](?:的)?(?:胸|背|腿|肩|臀|核心|上肢|下肢|二头|三头|手臂)/.test(text)) {
+    return clarify('暂不能保证按日期分配肌群，不会替你生成通用计划。请导入逐日动作清单，或只指定训练日和器材生成通用训练。');
+  }
   if (specialSituation.test(text)) return clarify('教练不能评估特殊身体情况。请先向专业人员确认，再选择合适的安排。');
   if (/分钟|秒钟|秒|半小时|小时|钟头|时长/.test(text)) {
     return clarify('目前不能核对对话里的训练时长限制。可以按明确的训练日和组数出草稿，或在训练页手动安排。');

@@ -13,7 +13,7 @@ describe('训练动作图解', () => {
     expect(planned.size).toBeGreaterThanOrEqual(22);
     expect([...planned].filter(id => !movement(id))).toEqual([]);
     expect(movement('ext-barbell-squat')).toBe(movement('bb-squat'));
-    for (const id of ['custom-ex-bb-bench', '卧推', 'assisted-pullup', 'ext-seated-leg-curl', '__proto__']) {
+    for (const id of ['custom-ex-bb-bench', '卧推', 'ext-seated-leg-curl', '__proto__']) {
       expect(movement(id)).toBeUndefined();
     }
   });
@@ -23,7 +23,7 @@ describe('训练动作图解', () => {
       const demo = movement(id);
       if (!demo) continue;
       const frames = Array.from({ length: 21 }, (_, i) => demo.at(i / 20));
-      expect(new Set(frames.map(p => JSON.stringify(p))).size, id).toBe(21);
+      expect(new Set(frames.map(p => JSON.stringify(p))).size, id).toBe(demo.fullCycle ? 20 : 21);
       for (const pose of frames) {
         for (const [x, y] of [pose.hip, pose.shoulder, ...pose.arm, ...pose.leg]) {
           expect(x > 0 && x < 320 && y > 0 && y < 208, id).toBe(true);
@@ -52,6 +52,31 @@ describe('训练动作图解', () => {
     const plank = movement('plank')!;
     expect(plank.at(1)).toEqual({ ...plank.at(0), breath: 1 });
   });
+  it('保加利亚分腿蹲锁定两个不同高度的脚支点，面拉终点在面部', () => {
+    const split = movement('bulgarian-split-squat')!, face = movement('face-pull')!;
+    expect(split.at(0).leg[1]).toEqual(split.at(1).leg[1]);
+    expect(split.at(0).farLeg?.[1]).toEqual(split.at(1).farLeg?.[1]);
+    expect(split.at(1).farLeg![1][1]).toBeLessThan(split.at(1).leg[1][1]);
+    expect(split.at(1).hip[1]).toBeGreaterThan(split.at(0).hip[1]);
+    expect(face.at(1).cable?.[1]).toEqual(face.at(0).cable?.[1]);
+    expect(face.at(1).arm[1][0]).toBeLessThan(face.at(0).arm[1][0]);
+    expect(face.at(1).arm[1][1]).toBeLessThan(face.at(1).hip[1]);
+    expect(face.at(1).arm).not.toEqual(movement('seated-row')!.at(1).arm);
+  });
+  it('哈克轨道、辅助引体固定握点，以及弓步走交替迈步都有独立几何', () => {
+    const hack = movement('hack-squat')!, assisted = movement('assisted-pullup')!, walk = movement('walking-lunge')!;
+    expect(hack.at(0).leg[1]).toEqual(hack.at(1).leg[1]);
+    expect(hack.at(1).hip[1]).toBeGreaterThan(hack.at(0).hip[1]);
+    expect(hack.at(1).bench?.[0]).not.toEqual(hack.at(0).bench?.[0]);
+    expect(assisted.at(0).arm[1]).toEqual(assisted.at(1).arm[1]);
+    expect(assisted.at(1).bench![0]![0][1]).toBeLessThan(assisted.at(0).bench![0]![0][1]);
+    expect(assisted.at(1).bench![0]![0][1] - assisted.at(1).leg[0][1]).toBe(7);
+    expect(walk.fullCycle).toBe(true);
+    expect(walk.at(.32).farLeg![1][1]).toBeLessThan(walk.at(.32).leg[1][1]);
+    expect(walk.at(.82).leg[1][1]).toBeLessThan(walk.at(.82).farLeg![1][1]);
+    expect(walk.at(0)).toEqual(walk.at(1));
+  });
+
   it('健腹轮跪姿保持膝盖固定、轮心等高、手臂伸展；硬拉差异不混淆', () => {
     const wheel = movement('ab-wheel')!;
     for (const t of [0, .25, .5, .75, 1]) {

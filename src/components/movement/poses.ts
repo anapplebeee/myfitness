@@ -24,10 +24,10 @@ export type Pose = {
   marker?: Point;
   breath?: number;
 };
-type Motion = { phases: [string, string]; at: (t: number) => Pose };
+type Motion = { phases: [string, string]; at: (t: number) => Pose; fullCycle?: true };
 const library = new Map<string, Motion>();
-function add(ids: string[], phases: Motion['phases'], at: Motion['at']): void {
-  const motion = { phases, at };
+function add(ids: string[], phases: Motion['phases'], at: Motion['at'], fullCycle?: true): void {
+  const motion = { phases, at, fullCycle };
   for (const id of ids) library.set(id, motion);
 }
 export const movement = (exerciseId: string) => library.get(exerciseId);
@@ -264,3 +264,78 @@ add(['ab-wheel', 'ext-ab-roller'], ['向前滚出', '收回滚轮'], t => {
     arm: [elbow, hand], shoeTilt: 55, load: 'wheel',
   };
 });
+
+// Front foot and elevated rear foot remain on their supports throughout. Not a bilateral squat.
+add(['bulgarian-split-squat'], ['屈膝下放', '前脚推起'], t => {
+  const frontAnkle: Point = [176, 180], rearAnkle: Point = [82, 135];
+  const hip: Point = [145 - 5 * t, 106 + 29 * t];
+  const shoulder = around(hip, 52, -84 + 10 * t);
+  const elbow = around(shoulder, 26, 85), hand = around(elbow, 26, 86);
+  return {
+    hip, shoulder, leg: [joint(hip, frontAnkle, -1, 43), frontAnkle],
+    farLeg: [joint(hip, rearAnkle, -1, 42), rearAnkle], arm: [elbow, hand],
+    load: 'dumbbell', bench: [[[60, 141], [101, 141]]], rods: [[[70, 142], [70, 188]], [[97, 142], [97, 188]]],
+  };
+});
+
+// Standing high-cable pull; the hands finish near the face, not at the abdomen.
+add(['face-pull'], ['拉向面部', '控制还原'], t => {
+  const anchor: Point = [258, 61];
+  const hand: Point = [219 - 53 * t, 62 - 11 * t];
+  const elbow: Point = [184 - 40 * t, 59 + 11 * Math.sin(Math.PI * t)];
+  return {
+    ...standing, arm: [elbow, hand], cable: [hand, anchor],
+    rods: [[[259, 38], [259, 188]]], load: 'handle',
+  };
+});
+
+
+// The back pad slides on a straight rail, while the feet stay on the inclined platform.
+add(['hack-squat'], ['沿轨道下放', '蹬踏板起身'], t => {
+  const ankle: Point = [188, 178];
+  const hip: Point = [147 + 17 * t, 107 + 32 * t];
+  const shoulder: Point = [hip[0] - 25, hip[1] - 49];
+  const hand: Point = [shoulder[0] + 13, shoulder[1] - 6];
+  return {
+    hip, shoulder, leg: [joint(hip, ankle, -1, 44), ankle], shoeTilt: -13,
+    arm: [[shoulder[0] + 24, shoulder[1] + 18], hand],
+    bench: [[[shoulder[0] - 10, shoulder[1] + 2], [hip[0] - 10, hip[1] + 2]], [[174, 188], [218, 177]]],
+    rods: [[[87, 24], [170, 184]], [[72, 187], [218, 187]]], marker: hip,
+  };
+});
+
+// Assisted pull-up: fixed grip, moving knee pad, and support explicitly different from a free hang.
+add(['assisted-pullup'], ['沉肩上拉', '随辅助垫缓慢下放'], t => {
+  const hand: Point = [154, 34];
+  const shoulder: Point = [145, 101 - 48 * t];
+  const hip: Point = [145, shoulder[1] + 48];
+  const knee: Point = [168, hip[1] + 22];
+  const ankle: Point = [134, knee[1] + 4];
+  return {
+    hip, shoulder, leg: [knee, ankle], farLeg: [[knee[0] - 8, knee[1] - 3], [ankle[0] - 8, ankle[1] - 3]],
+    arm: [joint(shoulder, hand, -1, 36), hand],
+    bench: [[[135, knee[1] + 7], [177, knee[1] + 7]]],
+    rods: [[[108, 34], [198, 34]], [[109, 36], [109, 188]], [[110, knee[1] + 9], [138, knee[1] + 9]]],
+    marker: hip,
+  };
+});
+
+// A full two-step cycle, not a stationary lunge played backwards. Camera follows the hips.
+add(['walking-lunge'], ['前腿承重，后腿跟进', '换腿迈步'], fraction => {
+  const phase = (fraction % 1 + 1) % 1 * 2;
+  const u = phase % 1;
+  const lerp = (a: number, b: number, v: number) => a + (b - a) * v;
+  const front: Point = [lerp(184, 109, u), 182];
+  const swing = Math.min(1, Math.max(0, (u - .25) / .72));
+  const rear: Point = [lerp(109, 184, swing), 182 - 18 * Math.sin(swing * Math.PI)];
+  const depth = u < .33 ? Math.sin(u / .33 * Math.PI) : 0;
+  const hip: Point = [146, 109 + 22 * depth];
+  const shoulder = around(hip, 51, -82 + 8 * depth);
+  const leg: Line = [joint(hip, front, -1, 43), front];
+  const stepping: Line = [joint(hip, rear, -1, 43), rear];
+  const elbow = around(shoulder, 25, 88);
+  return {
+    hip, shoulder, leg: phase < 1 ? leg : stepping, farLeg: phase < 1 ? stepping : leg,
+    arm: [elbow, around(elbow, 25, 88)], load: 'dumbbell', marker: hip,
+  };
+}, true);

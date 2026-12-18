@@ -5,7 +5,7 @@ import type { CoachBasis } from '../domain/coach-protocol';
 import type { NutritionPreview } from '../store/coach-write';
 
 export type CoachProposal =
-  | { kind: 'training'; basis: CoachBasis; plan: TrainingReply; constraints: TrainingConstraints; id: string }
+  | { kind: 'training'; basis: CoachBasis; plan: TrainingReply; constraints: TrainingConstraints; id: string; manualImport?: boolean }
   | { kind: 'nutrition'; basis: CoachBasis; target: NutritionPreview };
 type SavedReceipt = { ok: true; message: string; templateId?: string };
 type Receipt = SavedReceipt | { ok: false; error: string };
@@ -49,6 +49,7 @@ export function useCoachProposal(ops: {
       }
     },
   });
+  const manualImport = computed(() => item.value?.kind === 'training' && item.value.manualImport === true);
   const target = computed(() => item.value?.kind === 'nutrition' ? item.value.target : undefined);
   const planConstraints = computed(() => item.value?.kind === 'training' ? item.value.constraints : undefined);
 
@@ -96,5 +97,5 @@ export function useCoachProposal(ops: {
     return result;
   }
 
-  return { plan, target, planConstraints, basis, checking, saving, receipt, savedTemplateId, accepted, clear, offer, refineConstraints, review, back, confirm };
+  return { plan, target, planConstraints, manualImport, basis, checking, saving, receipt, savedTemplateId, accepted, clear, offer, refineConstraints, review, back, confirm };
 }

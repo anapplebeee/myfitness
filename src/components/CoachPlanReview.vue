@@ -1,25 +1,51 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { exerciseName } from '../content/exercises';
-import { activePlan, coachingCatalog, parseCoachReply, unitFor, WEEK, type TrainingReply } from '../domain/coach-conversation';
+import { activePlan, coachingCatalog, parseCoachReply, referenceLoadKind, REFERENCE_LOAD_LABEL, unitFor, WEEK, type Movement, type TrainingReply } from '../domain/coach-conversation';
 import { describeConstraints, type TrainingConstraints } from '../domain/coach-constraints';
 import { store } from '../store/appStore';
 
 const draft = defineModel<TrainingReply>({ required: true });
-const props = defineProps<{ saving: boolean; constraints: TrainingConstraints }>();
+const props = defineProps<{ saving: boolean; constraints: TrainingConstraints; manualImport?: boolean }>();
 defineEmits<{ save: []; close: [] }>();
 const active = computed(() => activePlan(store.state));
 const editing = ref(false);
 const catalog = computed(() => coachingCatalog(store.state.profile, props.constraints));
 const limits = computed(() => describeConstraints(props.constraints));
 const validation = computed(() => parseCoachReply(JSON.stringify(draft.value), 'training', store.state.profile,
-  { training: props.constraints }));
+  { training: props.constraints, manualImport: props.manualImport }));
 const slots = computed(() => draft.value.days.map(d => d.weekday).sort().map(s => WEEK[s - 1]).join('、'));
 const current = computed(() => active.value?.days.map(d => d.slot).sort().map(s => WEEK[s]).join('、'));
 const draftSets = computed(() => draft.value.days.reduce((sum, day) =>
   sum + day.movements.reduce((n, move) => n + move.sets, 0), 0));
 const activeSets = computed(() => active.value?.days.filter(d => !d.placeholder).reduce((sum, day) =>
   sum + day.exercises.reduce((n, move) => n + (move.skip ? 0 : move.sets), 0), 0));
+function replaceMovement(m: Movement, id: string) {
+  if (m.id === id) return;
+  m.id = id;
+  // A reference for one exercise must never be carried to a different one.
+  delete m.loadGrams;
+  delete m.loadKind;
+  delete m.note;
+}
+function changeReferenceLoad(m: Movement, raw: string) {
+  const kind = referenceLoadKind(m.id);
+  if (raw.trim() && kind) {
+    m.loadGrams = /^\d+(?:\.\d{0,3})?$/.test(raw) ? Math.round(Number(raw) * 1000) : Number.NaN;
+    m.loadKind = kind;
+  } else {
+    delete m.loadGrams;
+    delete m.loadKind;
+  }
+}
+function changeNote(m: Movement, note: string) {
+  if (note.trim()) m.note = note;
+  else delete m.note;
+}
+function loadLabel(m: Movement) {
+  const kind = referenceLoadKind(m.id);
+  return kind ? REFERENCE_LOAD_LABEL[kind] : '';
+}
 function alternatives(id: string) {
   return catalog.value.filter(e => unitFor(e.id) === unitFor(id));
 }
@@ -43,6 +69,10 @@ function alternatives(id: string) {
         <b>{{ activeSets !== undefined ? activeSets + ' → ' : '' }}{{ draftSets }} 组</b>
       </template>
     </div>
+    <label v-if="manualImport && editing">计划说明（不用于计算重量）
+      <textarea v-model="draft.text" class="input" rows="2" maxlength="480"></textarea>
+    </label>
+    <p v-else-if="manualImport" class="small imported-note">{{ draft.text }}</p>
     <p v-if="limits" class="tiny" aria-label="待保存计划约束">已识别：{{ limits }}。调整限制请返回对话。</p>
     <div v-for="(day, index) in draft.days" :key="index" class="plan-day">
       <div class="line">
@@ -58,7 +88,7 @@ function alternatives(id: string) {
       <div v-for="(m, i) in day.movements" :key="i" class="exercise">
         <template v-if="editing">
           <div class="line">
-            <select v-model="m.id" :aria-label="day.name + ' 动作 ' + (i+1)">
+            <select :value="m.id" @change="replaceMovement(m, ($event.target as HTMLSelectElement).value)" :aria-label="day.name + ' 动作 ' + (i+1)">
               <option v-for="ex in alternatives(m.id)" :key="ex.id" :value="ex.id">{{ ex.name }}</option>
             </select>
             <button v-if="day.movements.length > 1" class="text-action" :aria-label="'移除' + exerciseName(m.id)"
@@ -70,6 +100,16 @@ function alternatives(id: string) {
             <label>最多{{ unitFor(m.id) }}<input v-model.number="m.high" inputmode="numeric" type="number" min="1" max="100" /></label>
             <label>休息秒<input v-model.number="m.rest" inputmode="numeric" type="number" min="15" max="300" /></label>
           </div>
+          <div v-if="manualImport" class="edit-reference">
+            <label v-if="loadLabel(m)">{{ loadLabel(m) }}（kg）
+              <input type="number" inputmode="decimal" min="0" max="1000" step="0.001"
+                :value="m.loadGrams === undefined ? '' : m.loadGrams / 1000"
+                @input="changeReferenceLoad(m, ($event.target as HTMLInputElement).value)" />
+            </label>
+            <label>动作备注
+              <input type="text" maxlength="160" :value="m.note ?? ''" @input="changeNote(m, ($event.target as HTMLInputElement).value)" />
+            </label>
+          </div>
         </template>
         <template v-else>
           <div class="line">
@@ -77,10 +117,12 @@ function alternatives(id: string) {
             <span class="measure">{{ m.sets }} × {{ m.low }}{{ m.low !== m.high ? '–' + m.high : '' }} {{ unitFor(m.id) }}</span>
           </div>
           <small>组间休息 {{ m.rest }} 秒</small>
+          <p v-if="m.loadGrams !== undefined" class="small">参考{{ loadLabel(m) }} {{ m.loadGrams / 1000 }} kg</p>
+          <p v-if="m.note" class="small imported-note">{{ m.note }}</p>
         </template>
       </div>
     </div>
-    <p class="tiny">只添加未启用的每周模板，不替换原计划或更改历史。请核对动作与器材，草稿不含负重或伤病评估。</p>
+    <p class="tiny">只添加未启用的每周模板，不替换原计划或更改历史。请核对动作与器材。{{ manualImport ? '只有明确的动作参考重量才会预填，已有同动作实录优先；计划说明不参与计算。' : 'AI 草稿不会提供负重或伤病评估。' }}</p>
     <p v-if="!validation.ok" class="tiny issue" role="alert">{{ validation.error }}</p>
     <button type="button" class="btn btn--action" :disabled="saving || !validation.ok || editing" @click="$emit('save')">
       {{ saving ? '正在保存…' : '保存为新计划' }}
@@ -105,6 +147,8 @@ function alternatives(id: string) {
 .measure, small { flex:none; font-variant-numeric:tabular-nums; }
 small, label { font-size:12px; color:var(--text-3); }
 .measure { font-weight:650; }
+.edit-reference { display:grid; gap:6px; margin-top:8px; }
+.imported-note { white-space:pre-wrap; overflow-wrap:anywhere; }
 .edit-fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin-top:8px; }
 select, input { width:100%; min-width:0; min-height:40px; padding:6px; border:1px solid var(--line-strong); border-radius:10px; color:var(--text); background:var(--paper); font-size:16px; }
 label input { display:block; margin-top:4px; text-align:center; appearance:textfield; }

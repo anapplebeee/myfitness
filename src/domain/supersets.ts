@@ -70,7 +70,7 @@ export function closedWorkRounds(ex: { sets: readonly SetRecord[] }): number {
  * - 超级组中：只有这一轮（每个动作各一组）都结束后才休息。
  */
 export function shouldStartRestAfterSet(exercises: readonly SetBearing[], exerciseId: string, setId: string): boolean {
-  const ex = exercises.find((item) => item.exerciseId === exerciseId);
+  const ex = exercises.find((item) => item.exerciseId === exerciseId && item.sets.some(set => set.id === setId));
   const set = ex?.sets.find((item) => item.id === setId);
   if (!ex || !set) return false;
   if (set.kind === 'warmup') return true;
@@ -82,7 +82,7 @@ export function shouldStartRestAfterSet(exercises: readonly SetBearing[], exerci
 
 /** 成对休息取组内最大 restSeconds；独立动作用自己的 restSeconds。 */
 export function restSecondsAfterSet(exercises: readonly SetBearing[], exerciseId: string, setId: string): number {
-  const ex = exercises.find((item) => item.exerciseId === exerciseId);
+  const ex = exercises.find((item) => item.exerciseId === exerciseId && item.sets.some(set => set.id === setId));
   if (!ex) return 0;
   const members = shouldStartRestAfterSet(exercises, exerciseId, setId)
     ? supersetMembers(exercises, ex.supersetId)

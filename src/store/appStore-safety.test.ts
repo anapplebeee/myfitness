@@ -59,9 +59,11 @@ describe('数据安全与模板执行回归', () => {
     const ex = session.exercises[0]!; const set = ex.sets[0]!;
     failWrites = true;
     expect(await store.completeSet(session.id, ex.exerciseId, set.id, { loadGrams: 60000, reps: 8 })).toBe(false);
+    expect(store.findSession(session.id)?.restEndsAt).toBeNull();
     expect(set.status).toBe('planned'); expect(store.saveError.value).toContain('保存失败');
     failWrites = false;
     expect(await store.completeSet(session.id, ex.exerciseId, set.id, { loadGrams: 60000, reps: 8 })).toBe(true);
+    expect(store.findSession(session.id)?.restEndsAt).not.toBeNull();
     expect(JSON.parse(data.get(KEY)!).sessions.find((s: { id: string }) => s.id === session.id).exercises[0].sets[0].status).toBe('completed');
     expect(store.saveError.value).toBeNull();
   });

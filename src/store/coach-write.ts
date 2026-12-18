@@ -45,9 +45,9 @@ async function confirmed(basis: Basis, change: () => string | null | void, messa
   } catch { return failure('未能确认本机保存，请检查存储空间并重试。'); }
 }
 
-export async function confirmPlan(basis: Basis, draft: TrainingReply, id: string, constraints: TrainingConstraints): Promise<Result> {
+export async function confirmPlan(basis: Basis, draft: TrainingReply, id: string, constraints: TrainingConstraints, manualImport = false): Promise<Result> {
   // Freeze the exact edit the user confirmed; do not read a mutable form after await.
-  const next = newCoachTemplate(draft, store.state.profile, id, constraints);
+  const next = newCoachTemplate(draft, store.state.profile, id, constraints, manualImport);
   if (!next || !id.startsWith('tpl_ai_')) return Promise.resolve(failure('草稿不完整，请核对后重试。'));
   const result = await confirmed(basis, () => {
     const signature = scheduleSignature(next);

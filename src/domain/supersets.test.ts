@@ -55,6 +55,20 @@ function ex(
   };
 }
 
+it('同名分段只按本次组 ID 取休息时间，不误用另一个动作段', () => {
+  const work = (id: string): SetRecord => ({
+    id, status: 'completed', kind: 'work', loadGrams: 9000, reps: 6,
+    durationSeconds: null, distanceMeters: null, rpe: null, completedAt: null,
+  });
+  const blocks = [
+    { exerciseId: 'bb-bench', restSeconds: 90, sets: [work('one')] },
+    { exerciseId: 'bb-bench', restSeconds: 150, sets: [work('two')] },
+  ];
+  expect(shouldStartRestAfterSet(blocks, 'bb-bench', 'two')).toBe(true);
+  expect(restSecondsAfterSet(blocks, 'bb-bench', 'two')).toBe(150);
+  expect(restSecondsAfterSet(blocks, 'bb-bench', 'missing')).toBe(0);
+});
+
 describe('超级组标记', () => {
   it('分配的编号带前缀且互不重复', () => {
     const a = allocateSupersetId();

@@ -59,7 +59,7 @@ test('训练中暂停、分步、半速和返回不丢草稿、不停休息计�
   const draft = page.getByLabel('杠铃卧推 第 2 组 重量（kg）', { exact: true });
   await draft.fill('45');
   await expect(page.locator('.rest__time')).toBeVisible();
-  // 保存工作组与写入其后的休息时间是两次持久化，等第二次完成再拍基准。
+  // 等待工作组和休息截止时间共同落盘，再比较演示操作前后的记录。
   await expect.poll(async () => (await readState(page))?.sessions).toMatchObject([{
     status: 'active', restEndsAt: expect.any(String),
   }]);
@@ -142,6 +142,29 @@ test('减少动态效果时默认静止，偏好变更会暂停；参考图可�
   expect(await slider.inputValue()).toBe(position);
 });
 
+test('四分化中的五个动作现场自动播放，切换后遵循减少动效', async ({ page }) => {
+  await start(page);
+  const svg = page.locator('[data-inline-movement]').getByRole('img');
+  const actions = [
+    ['面拉', 'face-pull'], ['保加利亚分腿蹲', 'bulgarian-split-squat'],
+    ['哈克深蹲', 'hack-squat'], ['辅助引体向上', 'assisted-pullup'], ['弓步走', 'walking-lunge'],
+  ] as const;
+  for (const [name, id] of actions) {
+    await page.getByTestId('live-add-exercise').tap();
+    await page.getByPlaceholder('搜索动作，如 平板 / 快走').fill(name);
+    await page.locator('.picker__item', { has: page.getByText(name, { exact: true }) }).tap();
+    await expect(page.locator('[data-inline-movement]')).toHaveAttribute('data-inline-movement', id);
+    await expect(svg).toHaveAccessibleName(name + ' 动作轨迹示意');
+    await expect(svg).toBeInViewport();
+    const before = await svg.innerHTML();
+    await expect.poll(() => svg.innerHTML()).not.toBe(before);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(button(page, '播放循环')).toBeVisible();
+  const paused = await svg.innerHTML();
+  await page.clock.runFor(700);
+  expect(await svg.innerHTML()).toBe(paused);
+});
 test('自定义动作即使名称含深蹲也不冒用内置动画，能关掉要领并继续记录', async ({ page }) => {
   await start(page);
   await page.getByTestId('live-add-exercise').tap();

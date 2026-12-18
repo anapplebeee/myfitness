@@ -6,9 +6,22 @@ import type { CoachRequest, Intent, NutritionContext, PlanRow, TrainingContext, 
 import { isReviewAction, nutritionFacts, trainingFacts, type ReviewAction } from './coach-review';
 import { validateTemplate } from './template';
 import { addDays } from './units';
-import type { AppState, Profile } from './types';
+import type { AppState, LoadConvention, Profile } from './types';
 
-export interface Movement { id: string; sets: number; low: number; high: number; rest: number }
+type ReferenceLoadKind = Exclude<LoadConvention, 'bodyweight'>;
+export const REFERENCE_LOAD_LABEL: Record<ReferenceLoadKind, string> = {
+  totalExternal: '外部总重量', perImplement: '单只重量', added: '额外负重', assistance: '辅助配重',
+};
+export interface Movement {
+  id: string; sets: number; low: number; high: number; rest: number;
+  loadGrams?: number;
+  loadKind?: ReferenceLoadKind;
+  note?: string;
+}
+export function referenceLoadKind(id: string): ReferenceLoadKind | undefined {
+  const exercise = EXERCISE_BY_ID.get(id);
+  return exercise?.mode === 'load_reps' && exercise.load !== 'bodyweight' ? exercise.load : undefined;
+}
 export interface CoachDay { name: string; weekday: number; movements: Movement[] }
 export interface TrainingReply { kind: 'training'; title: string; text: string; days: CoachDay[] }
 export interface NutritionReply { kind: 'nutrition'; text: string; basis: 'formula' | 'protein' }
@@ -18,7 +31,7 @@ export type Parsed = { ok: true; reply: CoachReply } | { ok: false; error: strin
 const invalid = (error: string): Parsed => ({ ok: false, error });
 const badFormat = () => invalid('回复格式不完整，未修改任何计划。可补充要求后重试。');
 export { WEEK } from './coach-constraints';
-export interface ReplyGuard { training?: TrainingConstraints; proteinOnly?: boolean; review?: readonly ReviewAction[] }
+export interface ReplyGuard { training?: TrainingConstraints; proteinOnly?: boolean; review?: readonly ReviewAction[]; manualImport?: boolean }
 
 function exact(v: unknown, keys: string[]): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v) &&
@@ -122,16 +135,29 @@ export function parseCoachReply(raw: string, intent: Intent, profile: Profile, g
   const slots = new Set<number>();
   const days: CoachDay[] = [];
   for (const d of o.days) {
-    if (!exact(d, ['weekday','name','movements']) || !word(d.name, 24) || !int(d.weekday, 1, 7) ||
+    if (!exact(d, ['weekday','name','movements']) || !word(d.name, 24) ||
         !Array.isArray(d.movements) || !int(d.movements.length, 1, 8)) return badFormat();
+    if (!int(d.weekday, 1, 7)) {
+      return invalid(guard.manualImport ? '「' + d.name + '」的 weekday 必须是 1–7（周日是 7）。' : '训练日必须在周一到周日之间。');
+    }
     if (slots.has(d.weekday)) return invalid('同一周的训练日有重复，请重新调整。');
     slots.add(d.weekday);
     const seen = new Set<string>();
     const movements: Movement[] = [];
     let totalSets = 0;
     for (const item of d.movements) {
-      if (!exact(item, ['id','sets','low','high','rest']) || !word(item.id, 96)) return badFormat();
-      if (!allowed.has(item.id)) return invalid('计划包含不在可选动作库内的动作，请核对器材后重试。');
+      const fields = ['id','sets','low','high','rest'];
+      if (guard.manualImport && item && typeof item === 'object') {
+        for (const key of ['loadGrams','loadKind','note']) if (Object.hasOwn(item, key)) fields.push(key);
+      }
+      if (!exact(item, fields) || !word(item.id, 96)) return badFormat();
+      if (!allowed.has(item.id)) {
+        if (!guard.manualImport) return invalid('计划包含不在可选动作库内的动作，请核对器材后重试。');
+        const exercise = EXERCISE_BY_ID.get(item.id);
+        return invalid(exercise
+          ? '「' + d.name + '」的「' + exercise.name + '」不在当前档案的可选动作库内，请核对器材。'
+          : '「' + d.name + '」中的动作 ID「' + item.id + '」不在可选动作库内，请使用应用的动作 ID。');
+      }
       if (seen.has(item.id)) return invalid('同一天出现重复动作，请重新调整。');
       seen.add(item.id);
       const seconds = unitFor(item.id) === '秒';
@@ -139,10 +165,24 @@ export function parseCoachReply(raw: string, intent: Intent, profile: Profile, g
           !int(item.high, item.low, seconds ? 100 : 30) || !int(item.rest, 15, 300)) {
         return invalid('请核对组数、次数、计时或休息。范围超出时不会导入。');
       }
+      const movement: Movement = { id: item.id, sets: item.sets, low: item.low, high: item.high, rest: item.rest };
+      if (fields.includes('loadGrams') || fields.includes('loadKind')) {
+        const kind = referenceLoadKind(item.id);
+        if (!kind || item.loadKind !== kind || !int(item.loadGrams, kind === 'assistance' ? 1 : 0, 1_000_000)) {
+          return invalid('请核对参考重量的克数和动作口径。如不能换算，请仅填写动作备注。');
+        }
+        Object.assign(movement, { loadGrams: item.loadGrams, loadKind: kind });
+      }
+      if (fields.includes('note')) {
+        if (!word(item.note, 160)) return invalid('动作备注应为 1–160 个字符。');
+        movement.note = item.note.trim();
+      }
       totalSets += item.sets;
-      movements.push({ id: item.id, sets: item.sets, low: item.low, high: item.high, rest: item.rest });
+      movements.push(movement);
     }
-    if (totalSets > 24) return invalid('单日总组数超出草稿限制，请减少后再试。');
+    if (totalSets > 24) return invalid(guard.manualImport
+      ? '「' + d.name + '」计划 ' + totalSets + ' 组，单日最多 24 组，请减少后再试。'
+      : '单日总组数超出草稿限制，请减少后再试。');
     days.push({ weekday: d.weekday, name: d.name.trim(), movements });
   }
   const reply: TrainingReply = { kind: 'training', title: o.title.trim(), text: o.text.trim(), days };
@@ -151,20 +191,22 @@ export function parseCoachReply(raw: string, intent: Intent, profile: Profile, g
 }
 
 /** IDs, equipment, metadata and split fields are app-owned, not instructions from a provider. */
-export function newCoachTemplate(reply: TrainingReply, profile: Profile, id: string, constraints?: TrainingConstraints): Template | null {
-  const result = parseCoachReply(JSON.stringify(reply), 'training', profile, { training: constraints });
+export function newCoachTemplate(reply: TrainingReply, profile: Profile, id: string, constraints?: TrainingConstraints, manualImport = false): Template | null {
+  const result = parseCoachReply(JSON.stringify(reply), 'training', profile, { training: constraints, manualImport });
   if (!result.ok || result.reply.kind !== 'training') return null;
   const draft = result.reply;
   const next: Template = {
     id, title: draft.title, level: profile.experience === 'beginner' ? 'beginner' : 'intermediate',
     equipment: profile.equipment, version: 1, daysPerWeek: draft.days.length,
-    subtitle: '来自教练对话，启用前请核对训练日、器材与动作。',
+    subtitle: manualImport ? draft.text : '来自教练对话，启用前请核对训练日、器材与动作。',
     progression: '按实际训练记录调整，不自动加重。',
     days: [...draft.days].sort((a, b) => a.weekday - b.weekday).map((d, i) => ({
       id: id + '-d' + i, slot: d.weekday - 1, title: d.name,
       exercises: d.movements.map(item => ({
         exerciseId: item.id, sets: item.sets, repMin: item.low, repMax: item.high,
         restSeconds: item.rest, incrementGrams: 2500,
+        ...(item.loadGrams !== undefined ? { prescribedLoadGrams: item.loadGrams } : {}),
+        ...(item.note ? { loadNote: item.note } : {}),
         ...(unitFor(item.id) === '秒' ? { prescribedDurationSeconds: item.low } : {}),
       })),
     })),
@@ -174,5 +216,5 @@ export function newCoachTemplate(reply: TrainingReply, profile: Profile, id: str
 
 export function scheduleSignature(t: Template): string {
   return JSON.stringify([...t.days].sort((a, b) => a.slot - b.slot).map(d =>
-    [d.slot, d.exercises.map(e => [e.exerciseId, e.sets, e.repMin, e.repMax, e.restSeconds])]));
+    [d.slot, d.exercises.map(e => [e.exerciseId, e.sets, e.repMin, e.repMax, e.restSeconds, e.prescribedLoadGrams ?? null, e.loadNote ?? null])]));
 }
