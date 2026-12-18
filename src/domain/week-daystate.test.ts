@@ -2,7 +2,7 @@
  * dayState / dayStatesForWeek 补充测试。
  *
  * 这两个函数驱动日历视图，优先级链很长
- * （done > in_progress > partial > missed > scheduled > excused > rest），
+ * （done > in_progress / unfinished > partial > missed > scheduled > excused > rest），
  * 现有 week.test.ts 未覆盖，这里按优先级逐级验证。
  */
 
@@ -86,20 +86,21 @@ describe('补充 · dayState 优先级链', () => {
     expect(cell.doneCount).toBe(1);
   });
 
-  it('有活跃会话 → in_progress', () => {
+  it('同日期的活跃会话 → in_progress，并在跨日后变为未结束', () => {
     const occs = [occ('o1', 1)];
     const sessions = [session('s1', 1, { status: 'active' })];
     const r = resultFor(occs, sessions, goal(1, 1));
-    const cell = dayState('2026-10-20', occs, sessions, r, TODAY);
-    expect(cell.primary).toBe('in_progress');
-    expect(cell.inProgress).toBe(true);
+    expect(dayState('2026-10-20', occs, sessions, r, '2026-10-20')).toMatchObject({ primary: 'in_progress', inProgress: true });
+    expect(dayState('2026-10-20', occs, sessions, r, TODAY)).toMatchObject({ primary: 'unfinished', inProgress: false, doneCount: 0 });
+    expect(dayState('2026-10-20', occs, sessions, r, '2026-10-19')).toMatchObject({ primary: 'unfinished', inProgress: false, doneCount: 0 });
   });
 
-  it('有暂停会话 → in_progress', () => {
+  it('以前暂停的场次仍未结束，不显示为现在进行中', () => {
     const occs = [occ('o1', 1)];
     const sessions = [session('s1', 1, { status: 'paused' })];
     const r = resultFor(occs, sessions, goal(1, 1));
-    expect(dayState('2026-10-20', occs, sessions, r, TODAY).primary).toBe('in_progress');
+    expect(dayState('2026-10-20', occs, sessions, r, '2026-10-20').primary).toBe('in_progress');
+    expect(dayState('2026-10-20', occs, sessions, r, TODAY).primary).toBe('unfinished');
   });
 
   it('放弃的场次 → partial', () => {
@@ -174,14 +175,15 @@ describe('补充 · dayState 优先级链', () => {
     expect(dayState('2026-10-20', occs, sessions, r, TODAY).primary).toBe('done');
   });
 
-  it('in_progress 优先于 partial', () => {
+  it('当前训练或跨日草稿优先于已放弃的同日训练', () => {
     const occs = [occ('o1', 1)];
     const sessions = [
       session('s1', 1, { status: 'active' }),
       session('s2', 1, { status: 'discarded' }),
     ];
     const r = resultFor(occs, sessions, goal(1, 1));
-    expect(dayState('2026-10-20', occs, sessions, r, TODAY).primary).toBe('in_progress');
+    expect(dayState('2026-10-20', occs, sessions, r, '2026-10-20').primary).toBe('in_progress');
+    expect(dayState('2026-10-20', occs, sessions, r, TODAY).primary).toBe('unfinished');
   });
 });
 

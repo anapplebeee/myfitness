@@ -30,6 +30,11 @@ export type CoachReply = { kind: 'question' | 'answer'; text: string } | Trainin
 export type Parsed = { ok: true; reply: CoachReply } | { ok: false; error: string };
 const invalid = (error: string): Parsed => ({ ok: false, error });
 const badFormat = () => invalid('回复格式不完整，未修改任何计划。可补充要求后重试。');
+// 只兼容确认是同一动作的历史/用户粘贴 ID；模型输出仍须使用规范 ID。
+const manualExerciseIds = new Map([
+  ['bulgarian', 'bulgarian-split-squat'],
+  ['bulgarian_split_squat', 'bulgarian-split-squat'],
+]);
 export { WEEK } from './coach-constraints';
 export interface ReplyGuard { training?: TrainingConstraints; proteinOnly?: boolean; review?: readonly ReviewAction[]; manualImport?: boolean }
 
@@ -151,23 +156,24 @@ export function parseCoachReply(raw: string, intent: Intent, profile: Profile, g
         for (const key of ['loadGrams','loadKind','note']) if (Object.hasOwn(item, key)) fields.push(key);
       }
       if (!exact(item, fields) || !word(item.id, 96)) return badFormat();
-      if (!allowed.has(item.id)) {
+      const id = guard.manualImport ? manualExerciseIds.get(item.id) ?? item.id : item.id;
+      if (!allowed.has(id)) {
         if (!guard.manualImport) return invalid('计划包含不在可选动作库内的动作，请核对器材后重试。');
-        const exercise = EXERCISE_BY_ID.get(item.id);
+        const exercise = EXERCISE_BY_ID.get(id);
         return invalid(exercise
           ? '「' + d.name + '」的「' + exercise.name + '」不在当前档案的可选动作库内，请核对器材。'
           : '「' + d.name + '」中的动作 ID「' + item.id + '」不在可选动作库内，请使用应用的动作 ID。');
       }
-      if (seen.has(item.id)) return invalid('同一天出现重复动作，请重新调整。');
-      seen.add(item.id);
-      const seconds = unitFor(item.id) === '秒';
+      if (seen.has(id)) return invalid('同一天出现重复动作，请重新调整。');
+      seen.add(id);
+      const seconds = unitFor(id) === '秒';
       if (!int(item.sets, 1, 6) || !int(item.low, seconds ? 10 : 1, seconds ? 100 : 30) ||
           !int(item.high, item.low, seconds ? 100 : 30) || !int(item.rest, 15, 300)) {
         return invalid('请核对组数、次数、计时或休息。范围超出时不会导入。');
       }
-      const movement: Movement = { id: item.id, sets: item.sets, low: item.low, high: item.high, rest: item.rest };
+      const movement: Movement = { id, sets: item.sets, low: item.low, high: item.high, rest: item.rest };
       if (fields.includes('loadGrams') || fields.includes('loadKind')) {
-        const kind = referenceLoadKind(item.id);
+        const kind = referenceLoadKind(id);
         if (!kind || item.loadKind !== kind || !int(item.loadGrams, kind === 'assistance' ? 1 : 0, 1_000_000)) {
           return invalid('请核对参考重量的克数和动作口径。如不能换算，请仅填写动作备注。');
         }

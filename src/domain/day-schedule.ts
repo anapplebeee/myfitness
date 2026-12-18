@@ -27,7 +27,8 @@ export function daySchedule(
   const weekStart = mondayOf(date);
   const sessions = state.sessions.filter(s => s.businessDate === date && isHistoryRecord(s));
   const workout = activeSession(state.sessions, today);
-  const live = workout?.businessDate === date ? workout : null;
+  const live = date === today ? workout : activeSession(state.sessions, date);
+  const canResume = !!live && (!workout || workout.id === live.id);
   // 先显示仍可执行的项目，模板替换留下的取消项仍可看，但不冒充当天的新课。
   const formal = state.occurrences.filter(o => o.scheduledDate === date)
     .sort((a, b) => Number(b.disposition === 'scheduled') - Number(a.disposition === 'scheduled'));
@@ -41,7 +42,7 @@ export function daySchedule(
     .filter(o => o.scheduledDate === date) : [];
 
   return {
-    date, today, weekStart, sessions, live, ahead: canPreview,
+    date, today, weekStart, sessions, live, canResume, ahead: canPreview,
     empty: date < today ? '当日没有计划或训练记录' : canPreview ? '按当前模板预计休息' :
       weekExists ? '休息日 · 没有计划安排' :
       template === null ? '未启用训练计划' : '这天尚未排期',
@@ -50,7 +51,7 @@ export function daySchedule(
       const day = template && o.planVersionId === `${template.id}@v${template.version}`
         ? template.days.find(d => `${template.id}-${d.id}` === o.slotId) : undefined;
       const stateLabel = o.disposition === 'cancelled' ? '已取消' : o.disposition === 'excused' ? '已豁免' :
-        completed ? '已完成' : live?.occurrenceId === o.id ? '进行中' :
+        completed ? '已完成' : live?.occurrenceId === o.id ? (date === today ? '进行中' : '未结束') :
         canPreview ? '模板预览' : date < today ? '未完成' : '待训练';
       const moves = day
         ? day.exercises.map(e => exerciseName(e.exerciseId) + (e.skip ? '（计划跳过）' : ''))

@@ -43,7 +43,7 @@ import { defaultPlanExercise } from '../domain/template';
 import { computeWeek } from '../domain/week';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 
-const props = defineProps<{ sessionId: string }>();
+const props = defineProps<{ sessionId: string; today: string }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'finished'): void }>();
 
 const { push } = useToast();
@@ -864,6 +864,7 @@ function pickExercise(exerciseId: string): void {
           <span v-if="completion.plannedWorkSets" data-testid="live-work-sets"> · 工作组 {{ completion.text }}</span>
         </p>
         <h1 class="h2">{{ session.title }}</h1>
+        <p v-if="session.businessDate !== today" class="small">本场仍记在 {{ shortDate(session.businessDate) }}</p>
       </div>
       <div class="live__head-right">
         <strong class="mono">{{ formatDuration(elapsed) }}</strong>

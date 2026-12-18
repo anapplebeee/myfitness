@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { completeOnboardingViaUi, expectReady, goTab, readState } from './helpers';
+import { completeOnboardingViaUi, expectReady, goSeg, goTab, readState } from './helpers';
 
 // 每条用例使用独立浏览器上下文，从真正的首启进入。固定上海日期，不依赖运行当天有课。
 async function fromBlank(page: Page, date: string): Promise<void> {
@@ -36,7 +36,7 @@ test('首启的力量目标使用动作库的 ID，选择卧推后能关联训�
   }));
 });
 
-test('从计划直开，热身不覆盖负荷，恢复到正确工作组，隔天不重开', async ({ page }) => {
+test('从计划直开，热身不覆盖负荷，隔天从历史恢复正确的工作组', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fromBlank(page, '2026-12-07'); // 周一
   await expect(page.locator('.hero__title')).toHaveText('上肢 A · 水平推拉');
@@ -67,9 +67,13 @@ test('从计划直开，热身不覆盖负荷，恢复到正确工作组，隔�
   await page.clock.setFixedTime(new Date('2026-12-08T10:00:00+08:00'));
   await page.reload();
   await expectReady(page);
-  await expect(page.locator('.hero__title')).toHaveText('上肢 A · 水平推拉');
-  await expect(page.locator('.hero__eyebrow')).toContainText('12月7日');
-  await page.getByTestId('today-hero-primary').click();
+  await expect(page.locator('.hero__title')).toHaveText('下肢 A · 蹲主导');
+  await expect(page.getByTestId('today-hero-primary')).toHaveText('开始训练');
+  await goTab(page, '训练');
+  await goSeg(page, '历史');
+  await page.getByTestId('older-workout-drafts').getByRole('button', { name: /上肢 A · 水平推拉/ }).click();
+  await page.getByRole('button', { name: '继续这场训练', exact: true }).click();
+  await expect(page.locator('.live__title')).toContainText('12月7日');
   await expect(page.locator('.set.is-current')).toHaveAttribute('aria-label', '第 2 组');
   expect((await readState(page))?.sessions).toHaveLength(1);
 });

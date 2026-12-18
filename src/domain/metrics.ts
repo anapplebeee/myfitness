@@ -126,18 +126,17 @@ export function sessionsOn(sessions: Session[], date: string): Session[] {
   return sessions.filter((s) => s.businessDate === date);
 }
 
-/** 默认按输入顺序。恢复训练时优先今日，跨天则保留原业务日期，选最近未结束的场次。 */
-export function activeSession(sessions: readonly Session[], today?: string): Session | null {
-  let current: Session | null = null;
-  let other: Session | null = null;
+export function isUnfinishedSession(session: Session): boolean {
+  return !session.deletedAt && (session.status === 'active' || session.status === 'paused');
+}
+
+/** 只取指定业务日的未结束场次；历史草稿不得占用今日入口。 */
+export function activeSession(sessions: readonly Session[], date: string): Session | null {
+  let latest: Session | null = null;
   for (const s of sessions) {
-    if (s.deletedAt || (s.status !== 'active' && s.status !== 'paused')) continue;
-    if (today === undefined) return s;
-    if (s.businessDate === today) {
-      if (!current || s.startedAt > current.startedAt) current = s;
-    } else if (!other || s.startedAt > other.startedAt) other = s;
+    if (s.businessDate === date && isUnfinishedSession(s) && (!latest || s.startedAt > latest.startedAt)) latest = s;
   }
-  return current ?? other;
+  return latest;
 }
 
 /** e1RM：Epley，仅适用于 1–10 次外部负荷工作组。 */

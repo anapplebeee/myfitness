@@ -16,6 +16,7 @@ const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '�
 const TONE: Record<MonthCell['primary'], string> = {
   done: 'is-done',
   in_progress: 'is-live',
+  unfinished: 'is-partial',
   partial: 'is-partial',
   excused: 'is-excused',
   missed: 'is-missed',
@@ -26,6 +27,7 @@ const TONE: Record<MonthCell['primary'], string> = {
 const PRIMARY_LABEL: Record<MonthCell['primary'], string> = {
   done: '已完成',
   in_progress: '进行中',
+  unfinished: '未结束',
   partial: '部分完成',
   excused: '已豁免',
   missed: '未完成',

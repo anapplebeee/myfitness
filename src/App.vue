@@ -144,6 +144,7 @@ onMounted(async () => {
   uninstallNative = installNativeAppLifecycle({
     back: requestBack,
     resume() {
+      syncDayStamp();
       void surface?.resume();
       void resumeReminders();
     },
@@ -157,6 +158,7 @@ onMounted(async () => {
    * 只在真正跨天时换 key，平时不影响缓存命中。
    */
   document.addEventListener('visibilitychange', syncDayStamp);
+  window.addEventListener('pageshow', syncDayStamp);
   dayTimer = window.setInterval(syncDayStamp, 60_000);
 
   await store.init();
@@ -169,6 +171,7 @@ onUnmounted(() => {
   window.removeEventListener('hashchange', onHashChange);
   motionPreference?.removeEventListener?.('change', syncMotionPreference);
   document.removeEventListener('visibilitychange', syncDayStamp);
+  window.removeEventListener('pageshow', syncDayStamp);
   if (dayTimer) window.clearInterval(dayTimer);
   uninstallNative?.();
 });
@@ -590,6 +593,7 @@ useTabSwipe({
             v-else-if="liveSessionId"
             key="overlay-live"
             :session-id="liveSessionId"
+            :today="dayStamp"
             @close="liveSessionId = null"
             @finished="liveSessionId = null"
           />

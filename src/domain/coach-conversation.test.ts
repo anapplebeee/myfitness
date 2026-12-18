@@ -104,6 +104,21 @@ describe('本机教练契约', () => {
     expect(parse({ movements: moves })).toMatchObject({ ok: false, error: expect.stringContaining('26 组，单日最多 24 组') });
   });
 
+  it('只手工导入两个确认的保加利亚分腿蹲别名，重复检查用规范 ID', () => {
+    const profile = { ...state().profile, equipment: 'gym' as const };
+    const first = template.days[0]!;
+    const withId = (id: string) => ({ ...first.movements[0]!, id });
+    const parse = (ids: string[], manualImport: boolean) => parseCoachReply(JSON.stringify({
+      ...template, days: [{ ...first, movements: ids.map(withId) }],
+    }), 'training', profile, { manualImport });
+    for (const alias of ['bulgarian', 'bulgarian_split_squat']) {
+      expect(parse([alias], true)).toMatchObject({ ok: true, reply: { days: [{ movements: [{ id: 'bulgarian-split-squat' }] }] } });
+      expect(parse([alias], false).ok).toBe(false);
+      expect(parse([alias, 'bulgarian-split-squat'], true)).toMatchObject({ ok: false, error: expect.stringContaining('重复') });
+    }
+    expect(parse(['romanian_split_squat'], true).ok).toBe(false);
+  });
+
   it('不能按肌群分化时追问，不把腿背安排默默替换成相同通用动作', () => {
     for (const text of ['周二练腿，周六练背，自重训练', '周二胸，周六腿', '只练上肢，自重训练']) {
       expect(useCoachRules(text, 'training', state())).toMatchObject({

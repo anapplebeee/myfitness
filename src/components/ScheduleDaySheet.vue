@@ -44,7 +44,10 @@ const emit = defineEmits<{
             class="btn btn--ghost btn--sm" @click="emit('manage', item.occurrence)">管理安排</button>
         </div>
       </article>
-      <button v-if="schedule.live" class="btn btn--action btn--block" @click="emit('resume', schedule.live.id)">继续「{{ schedule.live.title }}」</button>
+      <template v-if="schedule.live">
+        <button v-if="schedule.canResume" class="btn btn--action btn--block" @click="emit('resume', schedule.live.id)">继续「{{ schedule.live.title }}」</button>
+        <button v-else class="btn btn--ghost btn--block" @click="emit('session', schedule.live.id)">查看未结束的「{{ schedule.live.title }}」</button>
+      </template>
       <div v-if="schedule.sessions.some(s => !schedule.items.some(i => i.completed?.id === s.id))" class="schedule__records">
         <p class="label">当天实录</p>
         <template v-for="session of schedule.sessions" :key="session.id">

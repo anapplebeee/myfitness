@@ -31,14 +31,25 @@ describe('训练日程的预览、实录和排期分离', () => {
     expect(JSON.stringify(state)).toBe(original);
   });
 
-  it('真实周当前日期有开练入口；跨日未结束或未来时只能查看，不伪造记录', () => {
+  it('今天可开始，旧草稿只按日期恢复，同日有未结束训练时挡住旧草稿恢复', () => {
     const state = when();
     state.occurrences = buildOccurrences({ template, fromWeekStart: today, weeks: 1, today, idFactory: () => 'o' });
     expect(daySchedule(today, today, state, template).items[0]?.startDayId).toBe(template.days[0]?.id);
     state.sessions = [{ ...sessions('paused', false), businessDate: '2026-12-13' }];
+    expect(daySchedule(today, today, state, template).items[0]?.startDayId).toBe(template.days[0]?.id);
+    expect(daySchedule('2026-12-13', today, state, template)).toMatchObject({ live: { status: 'paused' }, canResume: true });
+    state.sessions.push({ ...sessions('active'), id: 'today-session' });
+    expect(daySchedule('2026-12-13', today, state, template)).toMatchObject({ live: { status: 'paused' }, canResume: false });
     expect(daySchedule(today, today, state, template).items[0]?.startDayId).toBeUndefined();
     const next = daySchedule('2026-12-15', today, state, template);
     expect(next.items[0]).toMatchObject({ stateLabel: '待训练', startDayId: undefined });
+  });
+
+  it('换到更早的本地日期仍保存原始业务日期，不把已有草稿当今天的训练', () => {
+    const state = when();
+    state.sessions = [{ ...sessions('active'), businessDate: '2026-12-15' }];
+    expect(daySchedule(today, today, state, template).live).toBeNull();
+    expect(daySchedule('2026-12-15', today, state, template).live?.businessDate).toBe('2026-12-15');
   });
 
   it('不为模板未生效、过期、无模板、已有正式周的空日生成新安排', () => {

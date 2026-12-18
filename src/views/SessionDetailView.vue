@@ -7,6 +7,7 @@ import { businessDate, formatDuration, formatLoad, formatVolume, shortDate, week
 import {
   completedWorkingSets,
   isValidCompleted,
+  isUnfinishedSession,
   lastExerciseSets,
   plannedSetCount,
   sessionVolumeGrams,
@@ -16,6 +17,7 @@ import { setSummary } from '../domain/tracking';
 import { computeWeek } from '../domain/week';
 import { mondayOf } from '../domain/plan';
 import { useToast } from '../composables/useToast';
+import { startLive } from '../composables/useOverlay';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 import { buildShareCardData } from '../domain/share-card';
 import { shareCard } from '../lib/share-card-canvas';
@@ -83,6 +85,13 @@ function saveNote(value: string): void {
   push('备注已保存', 'success');
 }
 const isDeleted = computed(() => Boolean(session.value?.deletedAt));
+const isDraft = computed(() => !!session.value && isUnfinishedSession(session.value));
+function resumeDraft(): void {
+  if (!isDraft.value || !session.value) return;
+  const error = store.reopenSession(session.value.id);
+  if (error) push(error, 'error');
+  else startLive(session.value.id);
+}
 const isSelfReported = computed(() => session.value?.completionBasis === 'selfReported');
 const volume = computed(() => (session.value ? sessionVolumeGrams(session.value) : 0));
 const pending = computed(() => (session.value ? pendingSetCount(session.value) : 0));
@@ -283,7 +292,8 @@ function lastHint(exerciseId: string): string {
       </div>
     </section>
     <div class="row gap-8 wrap">
-      <button class="btn btn--ghost btn--sm" @click="openDateSheet">更正日期</button>
+      <button v-if="isDraft" class="btn btn--action btn--sm" @click="resumeDraft">继续这场训练</button>
+      <button v-else class="btn btn--ghost btn--sm" @click="openDateSheet">更正日期</button>
       <!--
         已删除的场次不给分享入口：分享出去等于把用户主动删掉的记录又传播一次。
         未完成的场次也不给，卡片上的数字会很难看且没有意义。

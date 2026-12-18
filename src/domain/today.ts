@@ -34,7 +34,7 @@ export interface TodayTraining {
   occurrence: PlannedOccurrence | null;
   /** state === 'moved' 时的目标日期。 */
   movedTo: string | null;
-  /** 今天完成或仍可恢复的训练（未结束时可跨日）。 */
+  /** 属于今天的已完成或未结束训练；旧草稿仅从历史/日期入口恢复。 */
   session: Session | null;
   /** 今天还剩几项计划没做。 */
   openCount: number;

@@ -264,6 +264,7 @@ function isSatisfied(o: PlannedOccurrence): boolean {
 const stateTone: Record<DayCell['primary'], string> = {
   done: 'is-done',
   in_progress: 'is-live',
+  unfinished: 'is-partial',
   partial: 'is-partial',
   excused: 'is-excused',
   missed: 'is-missed',
@@ -274,6 +275,7 @@ const stateTone: Record<DayCell['primary'], string> = {
 const stateLabel: Record<DayCell['primary'], string> = {
   done: '完成',
   in_progress: '进行中',
+  unfinished: '未结束',
   partial: '未完成',
   excused: '豁免',
   missed: '未达标',
@@ -333,6 +335,8 @@ function openRecord(id: string): void {
 }
 
 function resumeDay(id: string): void {
+  const error = store.reopenSession(id);
+  if (error) { push(error, 'error'); return; }
   dayDetail.value = null;
   liveSessionId.value = id;
 }

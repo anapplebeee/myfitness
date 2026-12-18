@@ -15,7 +15,7 @@ defineExpose({
 const description = useId();
 const stateNames: Record<DayState, string> = {
   rest: '休息', scheduled: '待练', in_progress: '进行中', done: '已练',
-  missed: '未练', excused: '已豁免', partial: '未完成',
+  missed: '未练', excused: '已豁免', partial: '未完成', unfinished: '未结束',
 };
 const notes = computed(() => props.days
   .filter((day) => day.missedNote)
@@ -116,7 +116,7 @@ const notes = computed(() => props.days
 .week__status { line-height: 1.25; }
 .is-done { background: var(--success-soft); color: var(--success-ink); }
 .is-in_progress, .is-scheduled { background: rgba(var(--ink-rgb), .045); color: var(--text); }
-.is-missed { color: var(--clay); }
+.is-missed, .is-unfinished { color: var(--clay); }
 .is-today { color: var(--text-inverse); background: var(--surface-ink); box-shadow: inset 0 0 0 1px var(--action); }
 .is-today time, .is-today .week__status { color: var(--action); }
 .week__progress { height: 5px; background: rgba(var(--ink-rgb), .08); }

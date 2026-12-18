@@ -66,9 +66,9 @@ export const sessionSlice = {
     const day = tpl?.days.find((d) => d.id === dayId);
     if (!tpl || !day) return null;
     if (isPlaceholderDay(day)) return null;
-    // 双击或跨日返回不能再生成第二场；由调用方展示恢复入口。
-    if (activeSession(state.sessions)) return null;
     const today = businessDate();
+    // 同日避免重复开场；以前日期的草稿不占用今天。
+    if (activeSession(state.sessions, today)) return null;
     const candidate = planOccurrenceForDay(state, tpl.id, day.id, today);
     // 已经被别的场次满足的项目不再绑定，否则两场训练会抢同一个计划项
     const taken = candidate && creditedSessionForOccurrence(state.sessions, candidate.id);
@@ -157,7 +157,7 @@ export const sessionSlice = {
 
   createSession(session: Session): Session {
     if (!session.deletedAt && (session.status === 'active' || session.status === 'paused')) {
-      const existing = activeSession(state.sessions, businessDate());
+      const existing = activeSession(state.sessions, session.businessDate);
       if (existing) return existing;
     }
     return createSessionRecord(session);
@@ -375,8 +375,11 @@ export const sessionSlice = {
     const s = state.sessions.find((x) => x.id === sessionId);
     if (!s) return '找不到这场训练';
     if (s.deletedAt) return '这场训练已删除，先恢复再继续';
+    const today = businessDate();
+    const blocker = [activeSession(state.sessions, today), activeSession(state.sessions, s.businessDate)]
+      .some(live => live && live.id !== s.id);
+    if (blocker) return '请先结束正在进行的训练';
     if (s.status === 'active' || s.status === 'paused') return null;
-    if (activeSession(state.sessions)) return '请先结束正在进行的训练';
     s.status = 'active';
     s.endedAt = null;
     schedulePersist();

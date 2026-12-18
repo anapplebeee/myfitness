@@ -175,19 +175,23 @@ describe('补充 · sessionsOn / activeSession', () => {
   });
 
   it('activeSession 取活跃或暂停场次', () => {
-    expect(activeSession(list)).toBeNull();
+    expect(activeSession(list, '2026-10-02')).toBeNull();
     const withActive = [...list, session({ id: 'd', businessDate: '2026-10-03', status: 'active' })];
-    expect(activeSession(withActive)?.id).toBe('d');
+    expect(activeSession(withActive, '2026-10-03')?.id).toBe('d');
     const withPaused = [session({ id: 'e', businessDate: '2026-10-03', status: 'paused' })];
-    expect(activeSession(withPaused)?.id).toBe('e');
+    expect(activeSession(withPaused, '2026-10-03')?.id).toBe('e');
   });
 
-  it('activeSession 有多个时取第一个', () => {
+  it('activeSession 只匹配指定日期，同日多个取最近开始的未结束场次', () => {
     const many = [
       session({ id: 'p', businessDate: '2026-10-03', status: 'paused' }),
       session({ id: 'q', businessDate: '2026-10-04', status: 'active' }),
     ];
-    expect(activeSession(many)?.id).toBe('p');
+    expect(activeSession(many, '2026-10-02')).toBeNull();
+    expect(activeSession(many, '2026-10-03')?.id).toBe('p');
+    const later = session({ id: 'new', businessDate: '2026-10-03', startedAt: '2026-10-03T23:50:00Z', status: 'active' });
+    expect(activeSession([...many, later], '2026-10-03')?.id).toBe('new');
+    expect(activeSession([...many, { ...later, deletedAt: later.startedAt }], '2026-10-03')?.id).toBe('p');
   });
 });
 

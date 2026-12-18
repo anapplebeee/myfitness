@@ -11,7 +11,7 @@ import { isPlaceholderDay, startBlockReason } from '../domain/template';
 import { isCustomExerciseId } from '../domain/custom-exercises';
 import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
 import { businessDate, formatDuration, formatVolume, shortDate, weekdayLabel, addDays } from '../domain/units';
-import { hasSessionRecords, isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
+import { hasSessionRecords, isUnfinishedSession, isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
 import { liveSessionId, openSession, openTemplateEditor } from '../composables/useOverlay';
 import { useSheetBack } from '../composables/useBackLayer';
 import { useToast } from '../composables/useToast';
@@ -96,6 +96,7 @@ const countedHistory = computed(() => history.value.filter(isValidCompleted));
  * 已经练完/已经顺延的，不要再摆一个"开始"让人重复开一场。
  */
 const today = businessDate();
+const olderDrafts = computed(() => sessions.value.filter(s => s.businessDate !== today && isUnfinishedSession(s)));
 const weekResult = computed(() => {
   const weekStart = mondayOf(today);
   return computeWeek({
@@ -340,6 +341,12 @@ const orderedDays = computed(() => {
   if (idx > 0) days.unshift(...days.splice(idx, 1));
   return days;
 });
+
+function resumeCalendarDraft(id: string): void {
+  const error = store.reopenSession(id);
+  if (error) push(error, 'error');
+  else liveSessionId.value = id;
+}
 
 function resume(): void {
   if (active.value) liveSessionId.value = active.value.id;
@@ -723,8 +730,15 @@ function loadMoreHistory(): void {
           </div>
         </section>
 
-        <!-- 空状态：没有记录时显示 0 次与空列表，会让用户以为坏了 -->
-        <div v-if="!history.length" class="card history__blank">
+        <section v-if="olderDrafts.length" class="card history__list" data-testid="older-workout-drafts" aria-label="其他日期未结束的训练">
+          <div class="card__title h3">其他日期未结束的训练</div>
+          <button v-for="s in olderDrafts" :key="s.id" class="list__row history__row history__btn" @click="openSession(s.id)">
+            <span class="recent__body"><span class="h3">{{ s.title }}</span><span class="tiny">{{ shortDate(s.businessDate) }} · 工作组 {{ completionSummary(s).text }}</span></span>
+            <span class="chip chip--sm">未结束</span>
+          </button>
+        </section>
+        <!-- 草稿不会计入完成记录。 -->
+        <div v-if="!history.length && !olderDrafts.length" class="card history__blank">
           <p class="label">还没有训练记录</p>
           <p class="h2" style="margin-top: 8px">第一次训练完成后，这里会有东西</p>
           <p class="small" style="margin-top: 8px">
@@ -735,7 +749,7 @@ function loadMoreHistory(): void {
           </button>
         </div>
 
-        <template v-else>
+        <template v-if="history.length">
         <div class="card card--ink history__summary">
           <p class="label">累计</p>
           <div class="row gap-28">
@@ -942,7 +956,7 @@ function loadMoreHistory(): void {
       <ScheduleDaySheet v-if="selectedDay" :schedule="selectedDay"
         @close="selectedDate = null" @week="inspectWeek"
         @session="(id) => fromCalendar(() => openSession(id))"
-        @resume="(id) => fromCalendar(() => { liveSessionId = id })"
+        @resume="(id) => fromCalendar(() => resumeCalendarDraft(id))"
         @start="(id) => fromCalendar(() => startFromTemplate(id))" />
     </Transition>
     <Transition name="sheet">

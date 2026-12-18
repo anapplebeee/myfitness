@@ -10,7 +10,7 @@
 
 import type { Session } from './types';
 import { addDays, businessDate, weekStartOf } from './units';
-import { isValidCompleted } from './metrics';
+import { isUnfinishedSession, isValidCompleted } from './metrics';
 
 export type Disposition = 'scheduled' | 'excused' | 'cancelled';
 
@@ -397,6 +397,7 @@ export function postpone(
 export type DayState =
   | 'done'
   | 'in_progress'
+  | 'unfinished'
   | 'partial'
   | 'excused'
   | 'missed'
@@ -417,7 +418,7 @@ export interface DayCell {
   missedNote: string | null;
 }
 
-/** 日历状态：主显示 done > in_progress > partial > missed > scheduled > excused > rest。 */
+/** 日历状态：完成优先；只有当天的草稿显示为进行中，其他日期标为未结束。 */
 export function dayState(
   date: string,
   occurrences: PlannedOccurrence[],
@@ -430,7 +431,8 @@ export function dayState(
   const daySessions = sessions.filter((s) => s.businessDate === date && !s.deletedAt);
 
   const validDone = daySessions.filter(isValidCompletedSession);
-  const live = daySessions.filter((s) => s.status === 'active' || s.status === 'paused');
+  const unfinished = daySessions.some(isUnfinishedSession);
+  const inProgress = date === today && unfinished;
   const partial = daySessions.some(
     (s) =>
       s.status === 'discarded' ||
@@ -450,7 +452,7 @@ export function dayState(
 
   let primary: DayState;
   if (validDone.length > 0) primary = 'done';
-  else if (live.length > 0) primary = 'in_progress';
+  else if (unfinished) primary = inProgress ? 'in_progress' : 'unfinished';
   else if (partial) primary = 'partial';
   else if (missedHere.length > 0) primary = 'missed';
   else if (openScheduled.length > 0 && date >= today) primary = 'scheduled';
@@ -465,7 +467,7 @@ export function dayState(
     openCount: openScheduled.length,
     excusedCount: excused.length,
     movedCount,
-    inProgress: live.length > 0,
+    inProgress,
     missedCount,
     missedNote: primary === 'done' && missedCount > 0 ? `另有 ${missedCount} 项未完成` : null,
   };
