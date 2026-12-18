@@ -25,7 +25,7 @@ import ExerciseDemo from './ExerciseDemo.vue';
 import ExerciseSheet from './ExerciseSheet.vue';
 import { movement } from './movement/poses';
 import MotionPlayer from './movement/MotionPlayer.vue';
-import { setSummary, validateSetForExercise } from '../domain/tracking';
+import { setSummary, validateSetForExercise, workSetDefaults } from '../domain/tracking';
 import { diffSessions, previousComparableSession, summarizeSession } from '../domain/goals';
 import type { SetRecord } from '../domain/types';
 import {
@@ -38,6 +38,7 @@ import {
 } from '../domain/supersets';
 import { setImmersive } from '../composables/useImmersive';
 import { mondayOf } from '../domain/plan';
+import { defaultPlanExercise } from '../domain/template';
 import { computeWeek } from '../domain/week';
 import { useBackLayer, useSheetBack } from '../composables/useBackLayer';
 
@@ -287,7 +288,28 @@ function draftKey(exId: string, setId: string): string {
 
 function draftFor(exId: string, set: SetRecord): DraftSet {
   const key = draftKey(exId, set.id);
-  return drafts.value[key] ??= draftFromSet(set, unit.value);
+  if (drafts.value[key]) return drafts.value[key]!;
+  const ex = activeExercise.value;
+  if (!ex || ex.exerciseId !== exId || set.kind === 'warmup' || set.status !== 'planned') {
+    return drafts.value[key] = draftFromSet(set, unit.value);
+  }
+  // Recover meaningful defaults for plans saved by previous builds, too.
+  const work = ex.sets.filter(s => s.kind !== 'warmup');
+  const index = work.findIndex(s => s.id === set.id);
+  const previous = work.slice(0, Math.max(0, index)).reverse().find(s => s.status === 'completed')
+    ?? lastWorkSets.value[index] ?? lastWorkSets.value.at(-1);
+  const plan = planExercise.value;
+  const defaults = workSetDefaults(activeDef.value, previous, {
+    loadGrams: plan?.prescribedLoadGrams, reps: ex.repMin,
+    durationSeconds: plan?.prescribedDurationSeconds ?? (ex.repMin > 1 ? ex.repMin : null),
+  });
+  return drafts.value[key] = draftFromSet({
+    ...set,
+    loadGrams: set.loadGrams ?? defaults.loadGrams,
+    reps: set.reps ?? defaults.reps,
+    durationSeconds: set.durationSeconds ?? defaults.durationSeconds,
+    distanceMeters: set.distanceMeters ?? defaults.distanceMeters,
+  }, unit.value);
 }
 
 function switchUnit(next: 'kg' | 'lb'): void {
@@ -463,6 +485,42 @@ const plateHint = computed(() => {
   return { perSide: formatPlates(r.perSide), exact: r.exact, achieved: r.achievedGrams };
 });
 
+
+const quickSet = computed(() => {
+  const work = activeExercise.value?.sets.filter(s => s.kind !== 'warmup') ?? [];
+  const number = work.findIndex(s => s.status === 'planned');
+  const set = work[number];
+  return set ? { set, number: number + 1 } : null;
+});
+const quickRecord = computed(() => {
+  const ex = activeExercise.value, def = activeDef.value, item = quickSet.value;
+  if (!ex || !def || !item) return null;
+  const draft = draftFor(ex.exerciseId, item.set);
+  const patch = parseSetDraft(draft, def.mode, unit.value);
+  if (!patch || !validateSetForExercise(def, { ...item.set, ...patch }).ok) return null;
+  const loadLabel = def.load === 'assistance' ? '辅助 ' : def.load === 'perImplement' ? '单只 ' :
+    def.load === 'added' ? '额外 ' : '';
+  switch (def.mode) {
+    case 'duration': return draft.duration + ' 秒';
+    case 'distance_duration': return draft.distance + ' 米 · ' + draft.duration + ' 秒';
+    case 'reps': return draft.reps + ' 次';
+    case 'load_reps': return loadLabel + draft.load + ' ' + unit.value + ' × ' + draft.reps + ' 次';
+  }
+});
+let lastQuickTap = -Infinity;
+async function recordCurrent(): Promise<void> {
+  if (saving.value || !quickSet.value) return;
+  // The next set can appear immediately under the pointer; a double tap is one intent.
+  const now = performance.now();
+  if (now - lastQuickTap < 650) return;
+  if (!quickRecord.value) {
+    const fields = Array.from(panel.value?.querySelectorAll<HTMLInputElement>('.set.is-current input') ?? []);
+    (fields.find(field => !field.value.trim()) ?? fields[0])?.focus();
+    return;
+  }
+  lastQuickTap = now;
+  await complete(quickSet.value.set);
+}
 
 function modeLabel(mode: string): string {
   return mode === 'load_reps' ? '负重' : mode === 'reps' ? '次数' : mode === 'duration' ? '计时' : '距离';
@@ -712,15 +770,16 @@ function pickExercise(exerciseId: string): void {
   const swapping = pickerMode.value === 'swap' && Boolean(ex);
   if (!swapping) {
     const def = lookupExercise(exerciseId);
+    const plan = defaultPlanExercise(exerciseId);
+    const history = lastExerciseSets(guidanceHistory(store.state.sessions), exerciseId, props.sessionId);
     // 必须带出可录入的组：空数组会让本动作一个输入框都没有
-    const sets = Array.from({ length: 3 }, () => ({
+    const sets = Array.from({ length: plan.sets }, (_, index) => ({
       id: store.newId('set'),
       kind: 'work' as const,
       status: 'planned' as const,
-      loadGrams: null,
-      reps: null,
-      durationSeconds: null,
-      distanceMeters: null,
+      ...workSetDefaults(def, history[index] ?? history.at(-1), {
+        reps: plan.repMin, durationSeconds: def?.mode === 'duration' ? plan.repMin : null,
+      }),
       rpe: null,
       completedAt: null,
     }));
@@ -728,12 +787,11 @@ function pickExercise(exerciseId: string): void {
       id: store.newId('se'),
       exerciseId,
       order: 0,
-      targetSets: 3,
-      // 计时/距离类不该显示"8–12 次"
-      repMin: def?.mode === 'load_reps' || def?.mode === 'reps' ? 8 : 1,
-      repMax: def?.mode === 'load_reps' || def?.mode === 'reps' ? 12 : 1,
-      restSeconds: 90,
-      incrementGrams: 2500,
+      targetSets: plan.sets,
+      repMin: def?.mode === 'distance_duration' ? 1 : plan.repMin,
+      repMax: def?.mode === 'distance_duration' ? 1 : plan.repMax,
+      restSeconds: plan.restSeconds,
+      incrementGrams: plan.incrementGrams,
       sets,
     });
     const list = store.findSession(props.sessionId)?.exercises ?? [];
@@ -850,6 +908,16 @@ function pickExercise(exerciseId: string): void {
           <span v-if="!plateHint.exact" class="live__plates-warn"> · 实际 {{ formatLoad(plateHint.achieved, unit) }}</span>
         </p>
       </div>
+      <section v-if="quickSet" class="quick-record" aria-label="当前工作组快捷记录">
+        <div>
+          <p class="label">第 {{ quickSet.number }} 组 · 待记录</p>
+          <strong v-if="quickRecord">{{ quickRecord }}</strong>
+          <span v-else class="small">按实际完成补填本组</span>
+        </div>
+        <button type="button" class="btn btn--action" data-testid="quick-record" :disabled="saving" @click="recordCurrent">
+          {{ saving ? '保存中…' : quickRecord ? '记录第 ' + quickSet.number + ' 组' : '填写当前组' }}
+        </button>
+      </section>
       <div class="live__work-head">
         <p>逐组记录</p>
         <span v-if="setCounts.pending">高亮 · 当前待录组</span>
@@ -1193,6 +1261,8 @@ function pickExercise(exerciseId: string): void {
 .live__name > :first-child { flex: 1 1 92px; min-width: 0; }
 .live__exercise-actions { display: flex; gap: 4px; flex: none; }
 .live__exercise-actions .btn { min-height: 44px; padding-inline: 10px; }
+.quick-record { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-md); }
+.quick-record .btn { min-height:44px; }
 .live__cues { padding: 12px; border:1px solid var(--line); border-radius:var(--radius-md); }
 .live__cues ul { margin: 6px 0 0; padding-inline-start: 18px; font-size:var(--fs-body); }
 .live__exercise-actions .demo-btn { gap: 3px; background: var(--action-soft); color: var(--action-ink); }

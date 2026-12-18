@@ -63,7 +63,7 @@ function session(exercises: SessionExercise[]): Session {
 }
 
 describe('replaceExerciseInSession', () => {
-  it('保留已完成组在原动作上，未录组标为跳过，新动作从空负荷开始且插在后面', () => {
+  it('保留已完成组在原动作上，未录旧组标为跳过，等价新动作带原计划次数但不继承旧动作的负荷', () => {
     const current = session([
       exercise({
         id: 'se_squat',
@@ -119,7 +119,8 @@ describe('replaceExerciseInSession', () => {
     expect(next.targetSets).toBe(3);
     expect(next.sets).toHaveLength(3);
     expect(next.sets.every((item) => item.status === 'planned')).toBe(true);
-    expect(next.sets.every((item) => item.loadGrams === null && item.reps === null)).toBe(true);
+    expect(next.sets.map(({ loadGrams, reps, completedAt }) => ({ loadGrams, reps, completedAt })))
+      .toEqual(Array.from({ length: 3 }, () => ({ loadGrams: null, reps: oldSquat.repMin, completedAt: null })));
 
     expect(stored!.exercises[2]!.id).toBe('se_rdl');
     expect(TEMPLATE_BY_ID.get('upper-lower-4') && JSON.stringify(TEMPLATE_BY_ID.get('upper-lower-4'))).toBe(

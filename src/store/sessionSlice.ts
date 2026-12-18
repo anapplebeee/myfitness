@@ -2,7 +2,7 @@
 import type { Session, SessionExercise, SetRecord } from '../domain/types';
 import { buildWarmup } from '../domain/warmup';
 import { businessDate } from '../domain/units';
-import { activeSession, hasSessionRecords, lastExerciseSetsById } from '../domain/metrics';
+import { activeSession, hasSessionRecords, lastExerciseSets, lastExerciseSetsById } from '../domain/metrics';
 import { lookupExercise } from '../content/exercises';
 import {
   buildBackfill,
@@ -19,7 +19,9 @@ import {
 import { creditedSessionForOccurrence } from '../domain/week';
 import { allocateSupersetId, pruneSupersets, restSecondsAfterSet, shouldStartRestAfterSet, toggleSupersetWithNeighbor } from '../domain/supersets';
 import { mondayOf } from '../domain/plan';
-import { isPlaceholderDay } from '../domain/template';
+import { defaultPlanExercise, isPlaceholderDay } from '../domain/template';
+import { workSetDefaults } from '../domain/tracking';
+import { guidanceHistory } from '../domain/load-guidance';
 import {
   state,
   schedulePersist,
@@ -36,6 +38,10 @@ function exerciseBlock(session: Session, exerciseId: string, blockId?: string): 
   if (blockId !== undefined) return session.exercises.find(e => e.id === blockId && e.exerciseId === exerciseId);
   const matches = session.exercises.filter(e => e.exerciseId === exerciseId);
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+function recentSets(sessionId: string, exerciseId: string) {
+  return lastExerciseSets(guidanceHistory(state.sessions), exerciseId, sessionId);
 }
 
 export const sessionSlice = {
@@ -62,7 +68,7 @@ export const sessionSlice = {
     // 已经被别的场次满足的项目不再绑定，否则两场训练会抢同一个计划项
     const taken = candidate && creditedSessionForOccurrence(state.sessions, candidate.id);
     const bound = taken ? null : candidate;
-    const history = lastExerciseSetsById(state.sessions, day.exercises.map((ex) => ex.exerciseId), null);
+    const history = lastExerciseSetsById(guidanceHistory(state.sessions), day.exercises.map((ex) => ex.exerciseId), null);
     const session = createSessionRecord({
       id: nextId('s'),
       templateId: tpl.id,
@@ -79,7 +85,6 @@ export const sessionSlice = {
         // 用上次可比记录预填计划组，首次训练则留空
         const last = history.get(pe.exerciseId) ?? [];
         const top = last.reduce<number>((max, s) => Math.max(max, s.loadGrams ?? 0), 0);
-        const topReps = last.find((s) => (s.loadGrams ?? 0) === top)?.reps ?? pe.repMin;
         /*
          * 热身组：只在杠铃动作上生成。
          *
@@ -122,26 +127,18 @@ export const sessionSlice = {
              * 上次组数不足时沿用最后一组；完全没有历史才用计划上的参考重量/时长。
              */
             const prev = last[i] ?? last[last.length - 1];
-            const prescribed = pe.prescribedLoadGrams ?? null;
-            const load = prev?.loadGrams ?? (top > 0 ? top : prescribed);
-            const reps =
-              meta?.mode === 'duration'
-                ? null
-                : prev?.reps
-                  ?? (top > 0 || prescribed != null ? Math.min(pe.repMax, Math.max(pe.repMin, topReps)) : pe.repMin);
-            const durationSeconds =
-              meta?.mode === 'duration'
-                ? (prev?.durationSeconds ?? pe.prescribedDurationSeconds ?? null)
-                : null;
+            const defaults = workSetDefaults(meta, prev, {
+              reps: pe.repMin,
+              loadGrams: pe.prescribedLoadGrams,
+              durationSeconds: pe.prescribedDurationSeconds ?? pe.repMin,
+            });
             return {
               id: nextId('set'),
               kind: 'work' as const,
               status: skipped ? 'skipped' as const : 'planned' as const,
               ...(skipped ? { skippedByPlan: true as const } : {}),
-              loadGrams: meta?.mode === 'duration' || skipped ? null : load,
-              reps: meta?.mode === 'duration' || skipped ? null : reps,
-              durationSeconds: skipped ? null : durationSeconds,
-              distanceMeters: null,
+              ...defaults,
+              ...(skipped ? { loadGrams: null, reps: null, durationSeconds: null, distanceMeters: null } : {}),
               rpe: null,
               completedAt: null,
             };
@@ -199,6 +196,12 @@ export const sessionSlice = {
 
     // 新动作：全新一组计划组
     const targetSets = Math.max(1, target.targetSets);
+    const definition = lookupExercise(nextExerciseId);
+    const history = recentSets(sessionId, nextExerciseId);
+    const replanned = defaultPlanExercise(nextExerciseId);
+    const compatible = lookupExercise(target.exerciseId)?.mode === definition?.mode;
+    const repMin = compatible ? target.repMin : replanned.repMin;
+    const repMax = compatible ? target.repMax : replanned.repMax;
     const groupId = target.supersetId;
     if (target.supersetId) delete target.supersetId;
     const next: typeof target = {
@@ -206,19 +209,18 @@ export const sessionSlice = {
       exerciseId: nextExerciseId,
       order: target.order + 1,
       targetSets,
-      repMin: target.repMin,
-      repMax: target.repMax,
+      repMin,
+      repMax,
       restSeconds: target.restSeconds,
       incrementGrams: target.incrementGrams,
       ...(groupId ? { supersetId: groupId } : {}),
-      sets: Array.from({ length: targetSets }, () => ({
+      sets: Array.from({ length: targetSets }, (_, i) => ({
         id: uid('set'),
         kind: 'work' as const,
         status: 'planned' as const,
-        loadGrams: null,
-        reps: null,
-        durationSeconds: null,
-        distanceMeters: null,
+        ...workSetDefaults(definition, history[i] ?? history.at(-1), {
+          reps: repMin, durationSeconds: definition?.mode === 'duration' ? repMin : null,
+        }),
         rpe: null,
         completedAt: null,
       })),
@@ -359,15 +361,14 @@ export const sessionSlice = {
     if (!s) return;
     const ex = exerciseBlock(s, exerciseId, blockId);
     if (!ex) return;
-    const last = ex.sets[ex.sets.length - 1];
+    const work = ex.sets.filter(set => set.kind !== 'warmup' && set.status !== 'skipped');
+    const last = work.filter(set => set.status === 'completed').at(-1) ?? work.at(-1) ?? recentSets(sessionId, exerciseId).at(-1);
+    const definition = lookupExercise(exerciseId);
     ex.sets.push({
       id: uid('set'),
       kind: 'work',
       status: 'planned',
-      loadGrams: last?.loadGrams ?? null,
-      reps: last?.reps ?? null,
-      durationSeconds: null,
-      distanceMeters: null,
+      ...workSetDefaults(definition, last, { reps: ex.repMin, durationSeconds: definition?.mode === 'duration' ? ex.repMin : null }),
       rpe: null,
       completedAt: null,
     });

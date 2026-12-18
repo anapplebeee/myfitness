@@ -218,12 +218,12 @@ export function toggleDaySuperset(t: Template, dayId: string, index: number): Te
 }
 
 export function defaultPlanExercise(exerciseId: string): PlanExercise {
-
+  const timed = lookupExercise(exerciseId)?.mode === 'duration';
   return {
     exerciseId,
     sets: 3,
-    repMin: 8,
-    repMax: 12,
+    repMin: timed ? 30 : 8,
+    repMax: timed ? 45 : 12,
     restSeconds: 90,
     incrementGrams: 2500,
   };

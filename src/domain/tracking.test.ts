@@ -1,10 +1,11 @@
+import { lookupExercise } from '../content/exercises';
 import { describe, expect, it } from 'vitest';
 import {
   MODE_META,
   blankSetForMode,
   isCompletedWorkSet,
   setSummary,
-  validateSetForExercise,
+  validateSetForExercise, workSetDefaults,
   volumeEligible,
 } from './tracking';
 import { sessionVolumeGrams, bestSet } from './metrics';
@@ -37,6 +38,30 @@ function ex(partial: Partial<Exercise> & Pick<Exercise, 'id'>): Exercise {
     ...partial,
   };
 }
+
+describe('工作组预填', () => {
+  it('同一动作实录优先，其次使用明确计划；不猜负重或配重', () => {
+    const bench = lookupExercise('bb-bench');
+    const assisted = lookupExercise('assisted-pullup');
+    expect(workSetDefaults(bench, { loadGrams: 42000, reps: 7 }, { loadGrams: 40000, reps: 8 }))
+      .toMatchObject({ loadGrams: 42000, reps: 7 });
+    expect(workSetDefaults(bench, undefined, { loadGrams: 40000, reps: 8 }))
+      .toMatchObject({ loadGrams: 40000, reps: 8 });
+    expect(workSetDefaults(bench, undefined, { reps: 8 })).toMatchObject({ loadGrams: null, reps: 8 });
+    expect(workSetDefaults(assisted, { loadGrams: 0 }, { loadGrams: 30000, reps: 8 }))
+      .toMatchObject({ loadGrams: 30000, reps: 8 });
+    expect(workSetDefaults(assisted, undefined, { reps: 8 })).toMatchObject({ loadGrams: null, reps: 8 });
+  });
+
+  it('自重、计时和有氧只预填对应的实录或明确目标', () => {
+    expect(workSetDefaults(lookupExercise('pushup'), { loadGrams: 12500 }, { reps: 8 }))
+      .toEqual({ loadGrams: null, reps: 8, durationSeconds: null, distanceMeters: null });
+    expect(workSetDefaults(lookupExercise('plank'), undefined, { reps: 8, durationSeconds: 30 }))
+      .toEqual({ loadGrams: null, reps: null, durationSeconds: 30, distanceMeters: null });
+    expect(workSetDefaults(lookupExercise('rower'), undefined, { reps: 8 }))
+      .toEqual({ loadGrams: null, reps: null, durationSeconds: null, distanceMeters: null });
+  });
+});
 
 describe('AC-T05 · 跟踪模式元数据', () => {
   it('四种模式都有元数据', () => {

@@ -87,7 +87,7 @@ function advance(event: KeyboardEvent): void {
           <span v-if="separate"></span>
           <span v-if="separate">{{ quantity[1] }}</span>
         </div>
-        <span>确认</span>
+        <span>记录</span>
         <span>跳过</span>
       </div>
 

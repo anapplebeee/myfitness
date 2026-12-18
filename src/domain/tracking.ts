@@ -76,6 +76,25 @@ export function volumeEligible(load: LoadConvention): boolean {
   return load === 'totalExternal' || load === 'perImplement';
 }
 
+type WorkValues = Pick<SetRecord, 'loadGrams' | 'reps' | 'durationSeconds' | 'distanceMeters'>;
+const positive = (value: number | null | undefined) => Number.isSafeInteger(value) && value! > 0 ? value! : null;
+
+/** Assumes any supplied history came from this same, immutable exercise ID. Never guesses a load. */
+export function workSetDefaults(
+  exercise: Exercise | undefined, last?: Partial<WorkValues>, plan?: Partial<WorkValues>,
+): WorkValues {
+  const mode = exercise?.mode;
+  const validLoad = (value: number | null | undefined) =>
+    Number.isSafeInteger(value) && value! >= (exercise?.load === 'assistance' ? 1 : 0) ? value! : null;
+  return {
+    loadGrams: mode === 'load_reps' ? validLoad(last?.loadGrams) ?? validLoad(plan?.loadGrams) : null,
+    reps: mode === 'load_reps' || mode === 'reps' ? positive(last?.reps) ?? positive(plan?.reps) : null,
+    durationSeconds: mode === 'duration' || mode === 'distance_duration'
+      ? positive(last?.durationSeconds) ?? positive(plan?.durationSeconds) : null,
+    distanceMeters: mode === 'distance_duration' ? positive(last?.distanceMeters) ?? positive(plan?.distanceMeters) : null,
+  };
+}
+
 export interface SetValidity {
   ok: boolean;
   issue?: string;
