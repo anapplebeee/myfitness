@@ -92,10 +92,10 @@ test.describe('月历', () => {
     expect(cells % 7).toBe(0);
     expect(cells).toBeGreaterThanOrEqual(28);
 
-    // 点某天：有记录就打开记录，没记录给出提示（都不应该无反应）
+    // 点某天：有记录打开详情，有排期/未完成打开日程弹层，其余给出提示（都不应该无反应）
     await page.locator('.mcal__cell').nth(10).click();
     await page.waitForTimeout(400);
-    const opened = await page.locator('.detail').count();
+    const opened = await page.locator('.detail, [role="dialog"]').count();
     const toast = await page.locator('.toast').count();
     expect(opened + toast).toBeGreaterThan(0);
   });
