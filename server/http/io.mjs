@@ -100,6 +100,15 @@ export async function sendJson(res, status, body, headers = {}, req = null) {
       .map((v) => v.trim())
       .filter(Boolean),
   );
+  const restHeaders = { ...headers };
+  for (const key of Object.keys(restHeaders)) {
+    if (key.toLowerCase() === 'vary') {
+      for (const part of String(restHeaders[key] ?? '').split(',').map((v) => v.trim()).filter(Boolean)) {
+        varyParts.add(part);
+      }
+      delete restHeaders[key];
+    }
+  }
   if (rawBuf.length >= GZIP_MIN_BYTES) varyParts.add('Accept-Encoding');
 
   const outHeaders = {
@@ -109,7 +118,7 @@ export async function sendJson(res, status, body, headers = {}, req = null) {
     'Content-Length': outBuf.length,
     ...(shouldGzip ? { 'Content-Encoding': 'gzip' } : {}),
     ...(varyParts.size ? { Vary: [...varyParts].join(', ') } : {}),
-    ...headers,
+    ...restHeaders,
   };
   res.writeHead(status, outHeaders);
   res.end(outBuf);

@@ -276,9 +276,20 @@ export function clearState(): void {
     localStorage.removeItem(LS_KEY);
     localStorage.removeItem(KEYS.stateIdbStamp);
   } catch { /* 兼容旧调用方 */ }
-  void openDb().then((db) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(KEY);
-  }).catch(() => undefined);
+  const task = writeQueue.then(async () => {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('清除失败'));
+        tx.onabort = () => reject(tx.error ?? new Error('清除中断'));
+        tx.objectStore(STORE).delete(KEY);
+      } catch (error) {
+        resetDbCache();
+        reject(error);
+      }
+    });
+  });
+  writeQueue = task.catch(() => undefined);
 }
-

@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, getCurrentInstance, onBeforeUnmount, ref } from 'vue';
 
 /** 休息计时以持久化结束时间戳重算，不依赖后台任务。 */
 export function useRestTimer() {
@@ -99,7 +99,7 @@ export function useRestTimer() {
 
   const running = computed(() => endsAt.value !== null && remaining.value > 0);
 
-  onBeforeUnmount(stopTick);
+  if (getCurrentInstance()) onBeforeUnmount(stopTick);
 
   return { remaining, progress, running, finished, start, stop, add, restore, endsAtMs };
 }

@@ -130,6 +130,7 @@ function setCueList(field: 'cues' | 'mistakes', raw: string): void {
             type="button"
             class="custom-ex__mode"
             :class="{ 'is-on': draft.mode === opt.id }"
+            :aria-pressed="draft.mode === opt.id"
             @click="draft.mode = opt.id"
           >
             <span class="h3">{{ opt.label }}</span>
@@ -209,7 +210,7 @@ function setCueList(field: 'cues' | 'mistakes', raw: string): void {
 
 .custom-ex__mode.is-on {
   background: var(--surface-ink);
-  color: var(--on-ink, #f4f1ea);
+  color: var(--text-inverse);
 }
 
 .custom-ex__mode.is-on .tiny {

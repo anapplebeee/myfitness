@@ -224,7 +224,7 @@ function logout(): void {
     </div>
     <p class="small" style="margin-top: 6px">把本机数据备份到你自己架设的云服务。</p>
     <p class="small">没有官方地址，也不能当作已经上线的正式备份。</p>
-    <button type="button" class="cloud__more" @click="showHelp = !showHelp">
+    <button type="button" class="cloud__more" :aria-expanded="showHelp" @click="showHelp = !showHelp">
       {{ showHelp ? '收起说明' : '了解详情' }}
     </button>
     <p v-if="showHelp" class="tiny cloud__help">
@@ -255,7 +255,7 @@ function logout(): void {
       <label class="tiny" style="margin-top: 12px; display: block">验证码</label>
       <div class="row gap-8" style="margin-top: 6px">
         <input v-model="code" class="input" inputmode="numeric" maxlength="6" style="flex: 1" placeholder="6 位验证码" />
-        <button class="btn btn--ghost btn--sm" :disabled="busy || !settings.email" @click="requestCode">获取验证码</button>
+        <button class="btn btn--ghost btn--sm" :disabled="busy || !settings.email || !settings.endpoint.trim()" @click="requestCode">获取验证码</button>
       </div>
       <button class="btn btn--action btn--block" style="margin-top: 12px" :disabled="busy || !settings.email || !settings.endpoint.trim() || code.trim().length < 6" @click="verify">
         绑定

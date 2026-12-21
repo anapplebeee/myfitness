@@ -75,7 +75,7 @@ export interface CloudSessionHooks {
 }
 
 function normalizeBase(endpoint: string): string {
-  return endpoint.replace(/\/$/, '');
+  return endpoint.trim().replace(/\/+$/, '');
 }
 
 export type OtpPurpose = 'login' | 'delete_dataset' | 'delete_account';

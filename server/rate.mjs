@@ -26,17 +26,22 @@ export function createRateLimiter() {
      * @returns {{ allowed: boolean, retryAfterSeconds: number }}
      */
     hit(key, limit, windowMs, nowMs) {
-      if (buckets.size >= MAX_BUCKETS) {
-        // 先惰性清掉已完全过期的桶，避免一刀切清空活跃限流记录
+      if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
+        // 先惰性清掉已完全过期的桶，避免误伤活跃限流记录
         for (const [k, stamps] of buckets) {
           const latest = stamps[stamps.length - 1] ?? 0;
           if (nowMs - latest > 86_400_000) buckets.delete(k);
         }
-        if (buckets.size >= MAX_BUCKETS) {
-          buckets.clear();
+        // 仍达上限时按 LRU（Map 插入顺序）淘汰最久未命中的桶，而不是 clear() 清空全部活跃限流
+        while (buckets.size >= MAX_BUCKETS) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey === undefined) break;
+          buckets.delete(oldestKey);
         }
       }
       const existing = prune(buckets.get(key) ?? [], windowMs, nowMs);
+      // 刷新 LRU 位置，保证活跃键不会被最先淘汰
+      buckets.delete(key);
       if (existing.length >= limit) {
         const oldest = existing[0];
         const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1000));
