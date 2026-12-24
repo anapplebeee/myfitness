@@ -94,7 +94,8 @@ function groupOf(id: string): string {
       </div>
     </header>
 
-    <CoachWorkspace @navigate="emit('navigate', $event)" />
+    <!-- dataEpoch 只在整份数据被替换/清空时变化：重挂教练工作区，旧对话和旧草稿不会留在新数据上 -->
+    <CoachWorkspace :key="`${store.state.datasetId}:${store.dataEpoch.value}`" @navigate="emit('navigate', $event)" />
     <p class="label">其他工具</p>
     <CoachLocalDraft @preview="reviewTemplateDraft" />
     <AiCoachPanel @review-week="emit('navigate', { to: 'plan', from: 'coach', focus: { kind: 'week', start: $event } })" />

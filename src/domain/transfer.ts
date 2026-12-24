@@ -587,11 +587,15 @@ export function applyImport(
     const weekGoal = unscheduled || (Number.isInteger(rec.weeklyGoal) && rec.weeklyGoal > 0 && rec.weeklyGoal <= 7)
       ? rec.weeklyGoal
       : current.weeklyGoal;
+    const profile = rec.profile ? completeProfile(rec.profile) : current.profile;
+    // 周目标只有一个事实来源（state.weeklyGoal）；profile.weeklyTarget 是给教练/语境读的镜像。
+    // 旧备份或手工文件里两者可能不一致，导入时统一回写，避免不同模块看到两个答案。
+    const normalizedProfile = profile.weeklyTarget === weekGoal ? profile : { ...profile, weeklyTarget: weekGoal };
     return {
       state: {
         ...current,
         demoMode: rec.demoMode ?? current.demoMode,
-        profile: rec.profile ? completeProfile(rec.profile) : current.profile,
+        profile: normalizedProfile,
         sessions: rec.sessions ?? [],
         weights: rec.weights ?? [],
         foods: rec.foods ?? [],

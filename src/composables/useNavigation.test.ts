@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { forgetArrival, originOf, peekIntent, resetNavigation, setIntent, takeIntent } from './useNavigation';
+import { clearIntent, forgetArrival, originOf, peekIntent, resetNavigation, setIntent, takeIntent } from './useNavigation';
 
 /**
  * 导航意图与来源。
@@ -29,6 +29,16 @@ describe('意图', () => {
     expect(peekIntent()?.to).toBe('plan');
     expect(peekIntent()?.to).toBe('plan');
     expect(takeIntent()?.to).toBe('plan');
+  });
+
+  it('clearIntent 丢弃未消费意图，但不影响已经记录的来源链', () => {
+    setIntent({ to: 'coach', from: 'me' });
+    setIntent({ to: 'train', from: 'coach', focus: { kind: 'history' } });
+    clearIntent();
+    expect(peekIntent()).toBeNull();
+    expect(takeIntent()).toBeNull();
+    expect(originOf('train')).toBe('coach');
+    expect(originOf('coach')).toBe('me');
   });
 });
 

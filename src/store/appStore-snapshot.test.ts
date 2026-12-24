@@ -101,6 +101,26 @@ describe('applyExternalSnapshot', () => {
     expect(store.state.datasetId).toBe(before.datasetId);
   });
 
+  it('远端快照的记录 weeklyGoal 与档案 weeklyTarget 不一致时，以 weeklyGoal 为准对齐', async () => {
+    const { store } = await import('./appStore');
+    const epoch = store.dataEpoch.value;
+    const error = store.applyExternalSnapshot({
+      schemaVersion: 1,
+      ruleVersion: 1,
+      accountingTimezone: 'Asia/Shanghai',
+      datasetId: 'ds_remote',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      records: {
+        profile: { name: '远端档案', weeklyTarget: 2 },
+        weeklyGoal: 5,
+      },
+    });
+    expect(error).toBeNull();
+    expect(store.state.weeklyGoal).toBe(5);
+    expect(store.state.profile.weeklyTarget).toBe(5);
+    expect(store.dataEpoch.value).toBe(epoch + 1);
+  });
+
   it('未来版本给出升级提示', async () => {
     const { snapshotShapeIssue } = await import('../domain/snapshot');
     expect(snapshotShapeIssue({ schemaVersion: 2 })).toMatch(/升级应用/);

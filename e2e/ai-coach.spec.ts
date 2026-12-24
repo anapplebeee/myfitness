@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
-import { goSeg, goTab, readState, resetApp } from './helpers';
+import { goSeg, goTab, openDataPage, readState, resetApp } from './helpers';
 
 /**
  * AI 教练 E2E。
@@ -131,6 +131,26 @@ test.describe('AI 教练', () => {
     const body = await page.locator('.ai').innerText();
     expect(body).toContain('不配置也能记录');
     await expect(page.getByRole('button', { name: '配置模型' })).toBeVisible();
+  });
+
+  test('清空本机数据后回到教练页，旧对话不会残留在新数据上', async ({ page }) => {
+    await setFixture(page);
+    const chat = page.locator('.coach-chat').first();
+    const input = chat.locator('textarea');
+    await expect(input).toBeVisible();
+    // 规则引擎不联网：默认来源就是本机规则，能产生一轮真实对话
+    await input.fill('周二和周六，自重训练');
+    await chat.getByRole('button', { name: '发送消息' }).click();
+    await expect(chat.locator('.feed')).toContainText('周二和周六，自重训练');
+
+    await openDataPage(page);
+    await page.getByRole('button', { name: '清空本机数据' }).click();
+    await page.getByRole('button', { name: '确认清空' }).click();
+    await expect(page.locator('.data__count')).toBeVisible();
+
+    await goTab(page, '教练');
+    await expect(page.locator('.coach-chat').first().locator('.turn')).toHaveCount(0);
+    await expect(page.locator('.coach-chat').first().locator('.intro')).toBeVisible();
   });
 
   test('首次保存必须确认外发，且说明发给谁', async ({ page }) => {

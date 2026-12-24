@@ -271,7 +271,7 @@ const totalRecords = computed(() => {
     <section class="card card--dashed">
       <p class="label">清空本机</p>
       <p class="small" style="margin-top: 6px">
-        删除本机训练、体重、饮食、饮水、排课与本机复盘，保留模板和目标设置。远端数据与已有备份不会被删除。
+        删除本机训练、体重、饮食、饮水与本机复盘，保留模板和目标设置；已有排课会按当前模板重新生成。远端数据与已有备份不会被删除。
       </p>
       <button class="btn btn--danger btn--block" style="margin-top: 12px" :disabled="busy || committing" @click="confirmWipe = true">清空本机数据</button>
     </section>
@@ -288,7 +288,7 @@ const totalRecords = computed(() => {
             <button class="icon-btn" aria-label="关闭" @click="confirmWipe = false">✕</button>
           </div>
           <p class="small">
-            这会删除 {{ totalRecords }} 条记录及本机复盘，重置体重目标的起点。建议先下载备份文件。
+            这会删除 {{ totalRecords }} 条记录及本机复盘，重置体重目标的起点；已有排课会按当前模板重新生成。建议先下载备份文件。
             <strong v-if="store.state.demoMode">将退出示例模式，同时清除身高、性别、出生年及活动系数，之后请重新填写。</strong>
           </p>
           <div class="row gap-10" style="margin-top: 16px">

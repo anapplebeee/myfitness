@@ -12,7 +12,7 @@ import { businessDate, shortDate, weekdayLabel } from './domain/units';
 import { ROUTES, type NavigatePayload, type Route } from './types/nav';
 import { immersive } from './composables/useImmersive';
 import { editingTemplateId, editingTemplateDraft, closeTemplateEditor, closeLive, closeSession, openSessionId, liveSessionId } from './composables/useOverlay';
-import { forgetArrival, originOf, setIntent } from './composables/useNavigation';
+import { clearIntent, forgetArrival, originOf, setIntent } from './composables/useNavigation';
 import { useReminders } from './composables/useReminders';
 import { installWorkoutSurface } from './composables/useWorkoutSurface';
 import { installNativeAppLifecycle } from './composables/nativeAppLifecycle';
@@ -94,17 +94,22 @@ function routeFromHash(): Route {
 }
 
 function onHashChange(): void {
-  // 路由已经变了，说明哨兵没拦住（例如外部直接改 hash），
+  // 路由已经变了，说明哨兵没拦住（例如外部直接改 hash、浏览器前进后退），
   // 残留的浮层记录必须清掉，否则后面的返回会被它吃掉。
   const target = routeFromHash();
   if (target === route.value) return;
+  const from = route.value;
   resetBackLayers();
-  const returnToWeek = route.value === 'plan' && target === 'today' && originOf('plan') === 'today';
+  clearIntent();
+  const returnToWeek = from === 'plan' && target === 'today' && originOf('plan') === 'today';
   contextHop.value = returnToWeek;
   if (returnToWeek) {
     forgetArrival('plan');
     setIntent({ to: 'today', focus: { kind: 'today-week' } });
   }
+  // 已经离开当前标签：它的"来处"被这次返回消费掉；来源标签自己的返回链保留，
+  // 这样「我的 → 教练 → 训练」连续返回才能逐级回到「我的」。
+  forgetArrival(from);
   route.value = target;
 }
 
@@ -355,6 +360,7 @@ function go(next: NavigatePayload, withoutMotion = false): void {
         : 'prev'
       : 'none';
 
+  if (typeof next === 'string') clearIntent();
   if (typeof next === 'string' || !next.from) forgetArrival(target);
   if (typeof next !== 'string') setIntent(next);
 
@@ -385,17 +391,14 @@ function tapBrand(): void {
  *   2. 否则交给浏览器后退（与安卓返回键同一条路径）
  *   3. 今日页不处理，交给系统（安卓退出应用）
  *
- * 不用 go('today') 兜底——那会再压一条历史，来回滑会在两个 Tab 之间打乒乓。
+ * 来源记录对应的都是真实压栈的 hash 跳转，所以统一走 history.back()：
+ * 既让历史指针真正后退（不会越返越积、也不会在 PWA 里被浏览器返回到刚离开的页面），
+ * 又由 onHashChange 统一处理来源清理和「周目标 → 今日」的焦点归还。
+ * 不要再用 go(origin) 兜底——那会清掉来源页自己的来源记录并再压一条历史，
+ * 链式跳转连续返回时会在两个页面之间打乒乓。
  */
 setBackFallback(() => {
-  const origin = originOf(route.value);
-  if (origin) {
-    const returnToWeek = route.value === 'plan' && origin === 'today';
-    forgetArrival(route.value);
-    go(returnToWeek ? { to: 'today', focus: { kind: 'today-week' } } : origin);
-    return true;
-  }
-  if (route.value === 'today') return false;
+  if (!originOf(route.value) && route.value === 'today') return false;
   window.history.back();
   return true;
 });

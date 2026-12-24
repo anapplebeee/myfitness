@@ -87,6 +87,25 @@ describe.each(['file', 'snapshot'] as const)('%s · 完整替换', (route) => {
   });
 });
 
+it('恢复备份时把 profile.weeklyTarget 对齐备份的 weeklyGoal', async () => {
+  const local = fixture(false), source = fixture(true);
+  source.weeklyGoal = 5;
+  source.profile.weeklyTarget = 5;
+  const { store } = await open(local);
+  const result = await store.commitTransfer(() => store.applyExternalSnapshot(snapshotFor(source)));
+  expect(result.ok).toBe(true);
+  const key = store.state.lastBackupKey!;
+  expect(key).toBeTruthy();
+  // 旧备份可能存着两个不一致的字段：恢复时以 weeklyGoal 为准归一化。
+  const backup = JSON.parse(localStorage.getItem(key)!) as AppState;
+  backup.weeklyGoal = 6;
+  backup.profile.weeklyTarget = 1;
+  localStorage.setItem(key, JSON.stringify(backup));
+  expect((await store.commitTransfer(store.restoreBackup)).ok).toBe(true);
+  expect(store.state.weeklyGoal).toBe(6);
+  expect(store.state.profile.weeklyTarget).toBe(6);
+});
+
 it('合并不会把来源未采纳/空列表当作本机删除指令', async () => {
   const local = fixture(true), source = fixture(false);
   const { store, loadState } = await open(local);

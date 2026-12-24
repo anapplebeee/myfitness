@@ -327,7 +327,7 @@ test('清空退出示例；导回示例备份不能合并为个人记录，替�
     demoMode: false, sessions: [], profile: { heightCm: null, activity: null },
   });
   await page.setInputFiles('input[type=file]', { name: 'demo.json', mimeType: 'application/json', buffer });
-  await expect(page.locator('.issues--warn')).toContainText('不能与当前记录合并');
+  await expect(page.locator('.issues--warn', { hasText: '不能与当前记录合并' })).toBeVisible();
   await expect(page.getByRole('button', { name: '确认合并导入' })).toBeDisabled();
   await page.getByRole('button', { name: '替换', exact: true }).click();
   await page.locator('.credit__box').check();

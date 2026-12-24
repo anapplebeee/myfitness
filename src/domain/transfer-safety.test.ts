@@ -316,11 +316,20 @@ describe('HIGH · 档案与记录结构校验（防止损坏备份让应用白�
     const p = previewOf(legalEnvelopeRaw({ ...state(), profile: partial }), current);
     expect(p.ok).toBe(true);
     const applied = applyImport(p, current, 'replace').state.profile;
+    // 旧档案没写 weeklyTarget 时，用 records.weeklyGoal（state() 默认 3）对齐，两个模块不读两个答案。
     expect(applied).toMatchObject({
       name: '旧档案', sex: 'male', heightCm: 175,
-      experience: 'beginner', equipment: 'gym', weeklyTarget: 0,
+      experience: 'beginner', equipment: 'gym', weeklyTarget: current.weeklyGoal,
       restrictions: [], allergies: [], restrictionsConfirmed: false,
     });
+  });
+
+  it('replace 后 profile.weeklyTarget 对齐 records.weeklyGoal，不保留文件里的旧镜像', () => {
+    const current = state({ weeklyGoal: 3 });
+    const source = state({ profile: { ...state().profile, weeklyTarget: 2 }, weeklyGoal: 5 });
+    const r = applyImport(previewOf(legalEnvelope(source), current), current, 'replace');
+    expect(r.state.weeklyGoal).toBe(5);
+    expect(r.state.profile.weeklyTarget).toBe(5);
   });
 
   it('训练记录缺编号、exercises/sets 结构损坏被拒', () => {

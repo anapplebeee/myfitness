@@ -10,10 +10,17 @@ import {
   type ImportPreview,
 } from '../domain/transfer';
 import { snapshotShapeIssue } from '../domain/snapshot';
-import { state, schedulePersist, ensureDatasetId, flush, generation, ready, saveError } from './runtime';
+import { state, schedulePersist, ensureDatasetId, flush, generation, dataEpoch, ready, saveError, ensurePlanAheadImpl } from './runtime';
 
 type TransferResult = { ok: true; generation: number } | { ok: false; error: string };
 let committing = false;
+
+/** state.weeklyGoal 是唯一事实来源；把镜像 profile.weeklyTarget 对齐，避免不同模块读到两个答案。 */
+function normalizeWeeklyTarget(): void {
+  const goal = state.weeklyGoal;
+  if (typeof goal !== 'number' || !Number.isInteger(goal) || goal < 0 || goal > 7) return;
+  if (state.profile.weeklyTarget !== goal) state.profile = { ...state.profile, weeklyTarget: goal };
+}
 
 /**
  * 这四类操作都只替换顶层字段，不在原数组/档案上原地修改。
@@ -24,6 +31,7 @@ async function commitTransfer(change: () => string | null | void | (() => void))
   committing = true;
   const before = { ...state };
   const previous = generation.value;
+  const previousEpoch = dataEpoch.value;
   try {
     const result = change();
     if (typeof result === 'string' && result) return { ok: false, error: result };
@@ -42,6 +50,7 @@ async function commitTransfer(change: () => string | null | void | (() => void))
     }
     Object.assign(state, before);
     generation.value = previous;
+    dataEpoch.value = previousEpoch;
     return { ok: false, error: saveError.value ?? '保存失败，已回退到操作前' };
   } finally {
     committing = false;
@@ -94,7 +103,9 @@ export const transferSlice = {
      */
     Object.assign(state, result.state);
     if (backupKey) state.lastBackupKey = backupKey;
+    normalizeWeeklyTarget();
     schedulePersist();
+    dataEpoch.value += 1;
     return null;
   },
 
@@ -155,7 +166,9 @@ export const transferSlice = {
     assign('weeklyGoal', r.weeklyGoal);
     assign('activeTemplateId', r.activeTemplateId);
     assign('activeTemplateSince', r.activeTemplateSince);
+    normalizeWeeklyTarget();
     schedulePersist();
+    dataEpoch.value += 1;
     return null;
   },
 
@@ -179,6 +192,8 @@ export const transferSlice = {
     if (!backup) return '没有可恢复的备份';
     // 替换前未采纳过热量建议的旧备份不含这个可选字段。
     Object.assign(state, { tdeeAdoption: undefined, ...backup.state });
+    normalizeWeeklyTarget();
+    dataEpoch.value += 1;
     schedulePersist();
     return null;
   },
@@ -211,7 +226,15 @@ export const transferSlice = {
     state.weekGoals = [];
     state.demoMode = false;
     state.onboarded = true;
+    /*
+     * 清空排课和历周目标后，按保留的当前模板立即重建本周及未来排期。
+     * 之前等下次启动 store.init() 才 ensurePlanAhead，导致清空后当前会话
+     * 「今日/训练/周目标」全变成无计划，刷新后计划又冒出来——前后不一致。
+     */
+    ensurePlanAheadImpl(state);
+    normalizeWeeklyTarget();
     schedulePersist();
+    dataEpoch.value += 1;
     return () => {
       try { localStorage.removeItem(reviewKey); } catch { /* storage unavailable */ }
     };

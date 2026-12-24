@@ -193,6 +193,30 @@ export async function goSeg(page: Page, label: string): Promise<void> {
   await page.waitForTimeout(300);
 }
 
+/**
+ * 合成一次从屏幕左边缘向右的滑动（走 useEdgeSwipeBack → requestBack 路径）。
+ * 适用于没有 Android 返回键的浏览器 E2E，验证返回栈/边缘返回行为。
+ */
+export async function edgeSwipeBack(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const touch = (x: number) => new Touch({
+      identifier: 1, target: document.body, clientX: x, clientY: 300,
+      pageX: x, pageY: 300, screenX: x, screenY: 300,
+    });
+    const fire = (type: string, x: number) => {
+      const point = touch(x);
+      const active = type === 'touchend' ? [] : [point];
+      document.body.dispatchEvent(new TouchEvent(type, {
+        bubbles: true, cancelable: true, touches: active, targetTouches: active, changedTouches: [point],
+      }));
+    };
+    fire('touchstart', 5);
+    fire('touchmove', 110);
+    fire('touchend', 110);
+  });
+  await page.waitForTimeout(500);
+}
+
 /** 读取 localStorage 中的应用状态快照。 */
 export async function readState(page: Page): Promise<Record<string, unknown> | null> {
   return page.evaluate(() => {

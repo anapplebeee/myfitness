@@ -13,6 +13,7 @@ import {
   savedAt,
   initError,
   generation,
+  dataEpoch,
   flush,
   flushPending,
   persist,
@@ -43,6 +44,7 @@ export const store = {
   savedAt,
   initError,
   generation,
+  dataEpoch,
   flush,
   flushPending,
 

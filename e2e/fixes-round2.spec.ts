@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Session } from '../src/domain/types';
-import { goSeg, goTab, readState, resetApp } from './helpers';
+import { edgeSwipeBack, goSeg, goTab, readState, resetApp } from './helpers';
 
 /**
  * 本轮用户反馈的回归用例。
@@ -47,6 +47,42 @@ test.describe('返回键与浮层', () => {
     // 再返回一次才退出详情
     await page.evaluate(() => history.back());
     await expect(page.locator('.detail')).toHaveCount(0);
+  });
+
+  test('链式跨模块跳转连续返回逐级回到来源，不在两个页面间打乒乓，也不污染浏览器历史', async ({ page }) => {
+    await resetApp(page);
+    // 我的 → 教练 → 训练（历史）
+    await goTab(page, '我的');
+    await page.locator('.me-link', { hasText: '教练' }).click();
+    await expect(page.locator('.coach')).toBeVisible();
+    await page.locator('.coach__hero-tap').click();
+    await expect(page.locator('.coach')).toHaveCount(0);
+    await expect(page.locator('.train')).toBeVisible();
+    expect(await page.evaluate(() => location.hash)).toBe('#train');
+
+    // 第一次返回：训练 → 教练
+    await edgeSwipeBack(page);
+    await expect(page.locator('.coach')).toBeVisible({ timeout: 5_000 });
+    expect(await page.evaluate(() => location.hash)).toBe('#coach');
+
+    // 第二次返回：教练 → 我的（旧实现会跳回训练，来回打乒乓）
+    await edgeSwipeBack(page);
+    await expect(page.locator('.me')).toBeVisible({ timeout: 5_000 });
+    expect(await page.evaluate(() => location.hash)).toBe('#me');
+
+    // 浏览器后退真正回到进入「我的」之前的今日页，而不是刚离开的教练/训练
+    await page.goBack();
+    await expect(page.locator('.today')).toBeVisible({ timeout: 5_000 });
+  });
+
+  test('从今日进入周目标后边缘返回，回到今日并归还周卡焦点', async ({ page }) => {
+    await resetApp(page);
+    const weekly = page.getByRole('button', { name: '查看周目标' });
+    await weekly.click();
+    await expect(page.getByRole('heading', { name: '周目标', exact: true })).toBeVisible();
+    await edgeSwipeBack(page);
+    await expect(page.locator('.today')).toBeVisible({ timeout: 5_000 });
+    await expect(weekly).toBeFocused();
   });
 });
 

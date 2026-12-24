@@ -29,6 +29,12 @@ export const saveError = ref<string | null>(null);
 export const savedAt = ref<string | null>(null);
 export const initError = ref<string | null>(null);
 export const generation = ref(loadSyncState().generation);
+/**
+ * 整份业务数据被替换/清空的代次（仅本会话有效）。
+ * 普通编辑只动 generation；导入替换、云端/同步快照、恢复备份、清空本机会递增它，
+ * 让依赖"当前数据"的会话级界面（如教练对话）知道自己已经过期、需要重置。
+ */
+export const dataEpoch = ref(0);
 export let saveTimer: number | null = null;
 
 export function uid(prefix: string): string {

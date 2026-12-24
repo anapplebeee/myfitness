@@ -50,6 +50,11 @@ export function takeIntent(): NavIntent | null {
   return it;
 }
 
+/** 丢弃尚未消费的意图：纯标签切换或浏览器后退时，旧的聚焦目标不应留到下一次进入。 */
+export function clearIntent(): void {
+  pending.value = null;
+}
+
 /** 查看但不消费，供需要在 watch 里反复判断的场景。 */
 export function peekIntent(): NavIntent | null {
   return pending.value;
