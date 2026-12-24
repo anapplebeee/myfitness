@@ -40,6 +40,9 @@ describe('applyExternalSnapshot', () => {
   it('远端快照里的饮水、饮水目标与提醒会写入本机', async () => {
     const { store } = await import('./appStore');
     const error = store.applyExternalSnapshot({
+      schemaVersion: 1,
+      ruleVersion: 1,
+      accountingTimezone: 'Asia/Shanghai',
       datasetId: 'ds_remote',
       createdAt: '2026-10-01T00:00:00.000Z',
       records: {
@@ -59,5 +62,47 @@ describe('applyExternalSnapshot', () => {
     expect(store.state.water?.[0]?.ml).toBe(900);
     expect(store.state.waterGoalMl).toBe(2500);
     expect(store.state.reminders?.workoutTime).toBe('20:00');
+  });
+
+  it('版本较新或记录结构损坏的远端快照被拒绝且不改本机', async () => {
+    const { store } = await import('./appStore');
+    const before = {
+      sessions: store.state.sessions,
+      profile: store.state.profile,
+      datasetId: store.state.datasetId,
+    };
+    const base = {
+      ruleVersion: 1,
+      accountingTimezone: 'Asia/Shanghai',
+      datasetId: 'ds_remote',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    };
+    const cases: unknown[] = [
+      { ...base, schemaVersion: 2, records: {} }, // 未来版本：需先升级应用
+      { ...base, schemaVersion: 0, records: {} },
+      { ...base, ruleVersion: 0, schemaVersion: 1, records: {} },
+      { ...base, schemaVersion: 1, records: { water: {} } },
+      { ...base, schemaVersion: 1, records: { profile: {} } },
+      { ...base, schemaVersion: 1, records: { sessions: [null] } },
+      { ...base, schemaVersion: 1, records: { sessions: [{ id: 7, exercises: [] }] } },
+      { ...base, schemaVersion: 1, datasetId: '', records: {} },
+      { schemaVersion: 1, ruleVersion: 1, datasetId: 'ds_r', records: {} }, // 缺 createdAt
+      null,
+      'not-a-snapshot',
+      [],
+    ];
+    for (const snapshot of cases) {
+      const error = store.applyExternalSnapshot(snapshot);
+      expect(typeof error).toBe('string');
+      expect(error).not.toHaveLength(0);
+    }
+    expect(store.state.sessions).toBe(before.sessions);
+    expect(store.state.profile).toBe(before.profile);
+    expect(store.state.datasetId).toBe(before.datasetId);
+  });
+
+  it('未来版本给出升级提示', async () => {
+    const { snapshotShapeIssue } = await import('../domain/snapshot');
+    expect(snapshotShapeIssue({ schemaVersion: 2 })).toMatch(/升级应用/);
   });
 });

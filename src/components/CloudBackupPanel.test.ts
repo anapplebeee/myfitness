@@ -96,4 +96,21 @@ describe('商业云面板：仅模拟传输与存储，使用真实 store 和预
     expect(fake.replaceDataset).not.toHaveBeenCalled();
     wrapper.unmount();
   });
+
+  it('云端快照记录结构损坏时拒绝应用，不推进检查点也不改本机', async () => {
+    const { wrapper, click } = await panel();
+    const previewBody = (await fake.getDataset.mock.results[0]!.value) as {
+      body: { snapshot: unknown; datasetId: string; etag: string; epoch: number; revision: number; snapshotHash: string };
+    };
+    const malformed = JSON.parse(JSON.stringify(previewBody.body.snapshot)) as { records: Record<string, unknown> };
+    malformed.records.profile = {};
+    fake.getDataset.mockResolvedValueOnce({ body: { ...previewBody.body, snapshot: malformed } });
+    const localName = store.state.profile.name;
+    await click('使用云端');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('云端快照记录不完整'));
+    expect(store.state.profile.name).toBe(localName);
+    expect(loadCloudCheckpoint().remoteRevision).toBe(0);
+    expect(fake.toast).not.toHaveBeenCalledWith('已应用云端数据');
+    wrapper.unmount();
+  });
 });

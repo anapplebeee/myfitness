@@ -68,6 +68,34 @@ describe('中周期自动减载检测 (deload)', () => {
     expect(res.recommended).toBe(false);
     expect(res.consecutiveHardWeeks).toBe(2);
   });
+
+  it('本周已在低量训练（疑似减载）时不再重复提示减载', () => {
+    const sessions = [
+      makeSession('2026-11-03', 24, 9.0),
+      makeSession('2026-11-10', 24, 9.0),
+      makeSession('2026-11-17', 24, 9.5),
+      makeSession('2026-11-24', 24, 9.5),
+      makeSession('2026-11-30', 6, 7.0),
+    ];
+    const res = evaluateDeloadNeed(sessions, '2026-12-02');
+    expect(res.consecutiveHardWeeks).toBe(4);
+    expect(res.recommended).toBe(false);
+    expect(res.reason).toContain('6 组');
+    expect(res.reason).toContain('减载');
+  });
+
+  it('本周未练（0 组）时仍按前几周累积给出建议', () => {
+    const sessions = [
+      makeSession('2026-11-03', 24, 8.0),
+      makeSession('2026-11-10', 24, 8.0),
+      makeSession('2026-11-17', 24, 8.0),
+      makeSession('2026-11-24', 24, 8.0),
+    ];
+    const res = evaluateDeloadNeed(sessions, '2026-11-30');
+    expect(res.consecutiveHardWeeks).toBe(4);
+    expect(res.recommended).toBe(false);
+    expect(res.reason).toContain('第 4 周');
+  });
 });
 
 describe('RPE/RIR 感知渐进超负荷 (next-load)', () => {

@@ -5,6 +5,7 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/views.css';
 import { initTheme } from './store/theme';
+import { captureAppCrash } from './lib/appCrash';
 
 /*
  * 主题必须在挂载前应用。
@@ -16,7 +17,17 @@ import { initTheme } from './store/theme';
  */
 initTheme();
 
-createApp(App).mount('#app');
+const app = createApp(App);
+/*
+ * 根组件自身渲染抛错不会经过 onErrorCaptured（它只捕获后代）。
+ * 没有这个全局兜底时，一条损坏的档案字段就会让 App 白屏，
+ * 用户既看不到错误也无法导出数据。交给 App 的恢复页展示。
+ */
+app.config.errorHandler = (err) => {
+  console.error(err);
+  captureAppCrash(err);
+};
+app.mount('#app');
 
 /*
  * PWA 离线：只在网页生产环境注册 Service Worker。

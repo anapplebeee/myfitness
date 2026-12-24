@@ -272,3 +272,88 @@ describe('备份与本机偏好边界', () => {
     expect(previewOf('饭'.repeat(6_000_000), state()).issues[0]?.code).toBe('too_large');
   });
 });
+
+describe('HIGH · 档案与记录结构校验（防止损坏备份让应用白屏）', () => {
+  it('records.profile 缺字段/类型错误被拦为 not_envelope', () => {
+    const current = state();
+    const badProfiles: unknown[] = [
+      {},
+      { ...current.profile, name: 42 },
+      { ...current.profile, experience: 'pro' },
+      { ...current.profile, equipment: 'none' },
+      { ...current.profile, weeklyTarget: 99 },
+      { ...current.profile, weeklyTarget: 2.5 },
+      { ...current.profile, heightCm: '175' },
+      { ...current.profile, sex: 'x' },
+      { ...current.profile, birthYear: 1800 },
+      { ...current.profile, activity: 0 },
+      { ...current.profile, restrictions: 'none' },
+      { ...current.profile, allergies: [1] },
+      { ...current.profile, restrictionsConfirmed: 'yes' },
+      null,
+    ];
+    for (const profile of badProfiles) {
+      const raw = legalEnvelopeRaw({ ...state(), profile });
+      const p = previewOf(raw, current);
+      expect(p.ok).toBe(false);
+      expect(p.envelope).toBeNull();
+      expect(p.issues[0]?.code).toBe('not_envelope');
+      expect(p.issues[0]?.message).toMatch(/档案/);
+    }
+  });
+
+  it('合法档案（含旧版缺省字段）仍可导入', () => {
+    const current = state();
+    const raw = legalEnvelope(state({ profile: { ...current.profile, name: '张三' } }));
+    const p = previewOf(raw, current);
+    expect(p.ok).toBe(true);
+    expect(applyImport(p, current, 'replace').state.profile.name).toBe('张三');
+  });
+
+  it('早期部分档案只填了姓名等字段时仍可导入，并补齐缺省值', () => {
+    const current = state();
+    const partial = { name: '旧档案', sex: 'male', heightCm: 175 };
+    const p = previewOf(legalEnvelopeRaw({ ...state(), profile: partial }), current);
+    expect(p.ok).toBe(true);
+    const applied = applyImport(p, current, 'replace').state.profile;
+    expect(applied).toMatchObject({
+      name: '旧档案', sex: 'male', heightCm: 175,
+      experience: 'beginner', equipment: 'gym', weeklyTarget: 0,
+      restrictions: [], allergies: [], restrictionsConfirmed: false,
+    });
+  });
+
+  it('训练记录缺编号、exercises/sets 结构损坏被拒', () => {
+    const current = state();
+    for (const sessions of [
+      [{ id: 7, exercises: [] }],
+      [{ id: 's1', exercises: {} }],
+      [{ id: 's1', exercises: [{ sets: [{}, null] }] }],
+    ]) {
+      const raw = legalEnvelopeRaw({ ...state(), sessions });
+      const p = previewOf(raw, current);
+      expect(p.ok).toBe(false);
+      expect(p.issues[0]?.code).toBe('not_envelope');
+      expect(p.issues[0]?.message).toMatch(/训练记录/);
+    }
+  });
+
+  it('畸形标量字段被拒而不是写入后崩溃', () => {
+    const current = state();
+    for (const patch of [
+      { targetKcal: '2000' },
+      { bodyGoalGrams: -1 },
+      { waterGoalMl: -5 },
+      { waterGoalMl: '4000' },
+      { weeklyGoal: -3 },
+      { activeTemplateId: 5 },
+      { reminders: 'every-day' },
+      { tdeeAdoption: { kcal: 'many' } },
+    ]) {
+      const raw = legalEnvelopeRaw({ ...state(), ...patch });
+      const p = previewOf(raw, current);
+      expect(p.ok).toBe(false);
+      expect(p.issues[0]?.code).toBe('not_envelope');
+    }
+  });
+});

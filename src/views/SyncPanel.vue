@@ -321,7 +321,7 @@ async function restoreRemote(id: string): Promise<void> {
     <div class="syn">
       <label class="syn__field">
         <span class="tiny">服务地址</span>
-        <input :disabled="busy" v-model="endpoint" class="input" placeholder="例如 http://192.168.1.10:8787" />
+        <input :disabled="busy" v-model="endpoint" class="input" placeholder="https://sync.example.com（本机调试可用 http://127.0.0.1）" />
       </label>
       <label class="syn__field">
         <span class="tiny">口令</span>

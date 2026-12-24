@@ -143,8 +143,12 @@ it('示例和个人日记不允许交叉合并；旧文件没有标记时不切�
   const preview = store.previewImportJson(JSON.stringify(backup));
   expect(store.applyImportPreview(preview, 'merge')).toMatch(/示例/);
   expect(store.state.water).toEqual([]);
-  const legacy = JSON.parse(JSON.stringify(backup));
-  delete legacy.records.demoMode;
+  const legacy = JSON.parse(JSON.stringify(backup)) as Record<string, unknown>;
+  const legacyRecords = legacy.records as Record<string, unknown>;
+  delete legacyRecords.demoMode;
+  // 模拟旧版本导出的文件：内容变了，checksum 是旧文件内容对应的合法摘要。
+  const { checksum: _legacyChecksum, ...legacyBody } = legacy;
+  legacy.checksum = stableHash(canonicalJson(legacyBody));
   expect((await store.commitTransfer(() => store.applyImportPreview(
     store.previewImportJson(JSON.stringify(legacy)), 'replace',
   ))).ok).toBe(true);

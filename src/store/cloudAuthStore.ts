@@ -99,12 +99,33 @@ export function clearCloudSession(): void {
   }
 }
 
-export function loadCloudCheckpoint(): CloudSyncCheckpoint {
-  return { ...INITIAL_CHECKPOINT, ...readJson<Partial<CloudSyncCheckpoint>>(KEYS.cloudSync) };
+export type CloudCheckpointScope = Readonly<{ accountId: string | null; endpoint: string | null }>;
+
+type ScopedCheckpoint = CloudSyncCheckpoint & { accountId?: string | null; endpoint?: string | null };
+
+/**
+ * 检查点只对生成它的账号 + 服务地址有效。
+ *
+ * 原先全设备共用一条 KEYS.cloudSync：会话过期后换账号或换服务地址登录，
+ * 会把上一个账号的 etag/摘要带进预览，造成本地改动误判或反复 412。
+ * 作用域不匹配时按"从未同步过"处理；不删除原记录，同一账号重新登录仍可续用。
+ */
+export function loadCloudCheckpoint(scope?: CloudCheckpointScope): CloudSyncCheckpoint {
+  const saved = readJson<ScopedCheckpoint>(KEYS.cloudSync);
+  if (!saved || typeof saved !== 'object') return { ...INITIAL_CHECKPOINT };
+  if (scope) {
+    const sameAccount = (saved.accountId ?? null) === (scope.accountId ?? null);
+    const sameEndpoint = (saved.endpoint ?? null) === (scope.endpoint ?? null);
+    if (!sameAccount || !sameEndpoint) return { ...INITIAL_CHECKPOINT };
+  }
+  return { ...INITIAL_CHECKPOINT, ...saved };
 }
 
-export function saveCloudCheckpoint(next: CloudSyncCheckpoint): void {
-  writeJson(KEYS.cloudSync, next);
+export function saveCloudCheckpoint(next: CloudSyncCheckpoint, scope?: CloudCheckpointScope): void {
+  const stored: ScopedCheckpoint = scope
+    ? { ...next, accountId: scope.accountId ?? null, endpoint: scope.endpoint ?? null }
+    : { ...next };
+  writeJson(KEYS.cloudSync, stored);
 }
 
 export function clearCloudCheckpoint(): void {

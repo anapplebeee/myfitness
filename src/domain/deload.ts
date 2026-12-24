@@ -36,6 +36,7 @@ export function evaluateDeloadNeed(
   const completed = sessions.filter((s) => isValidCompleted(s));
 
   let consecutiveHardWeeks = 0;
+  let currentWeekSets = 0;
   const recentRpes: number[] = [];
 
   // 向前最多回溯 6 个自然周（含本周）
@@ -59,6 +60,8 @@ export function evaluateDeloadNeed(
       }
     }
 
+    if (w === 0) currentWeekSets = weekSets;
+
     // 本周刚开局可能还没练满，跳过本周的 0 组不打断连续计数
     if (w === 0 && weekSets < HARD_WEEK_MIN_SETS) {
       recentRpes.push(...weekRpes);
@@ -80,8 +83,13 @@ export function evaluateDeloadNeed(
 
   const highRpeFatigue = consecutiveHardWeeks >= 4 && recentAvgRpe !== null && recentAvgRpe >= HIGH_RPE_THRESHOLD;
   const longAccumulation = consecutiveHardWeeks >= 5;
+  /*
+   * 本周已经练了但明显低于累积阈值：大概率正在执行减载。
+   * 原实现只看之前 1–5 周，用户按建议减载的当周仍会显示"建议减载"。
+   */
+  const likelyDeloading = consecutiveHardWeeks >= 4 && currentWeekSets > 0 && currentWeekSets < HARD_WEEK_MIN_SETS;
 
-  if (highRpeFatigue || longAccumulation) {
+  if ((highRpeFatigue || longAccumulation) && !likelyDeloading) {
     const reason = highRpeFatigue
       ? `已连续 ${consecutiveHardWeeks} 周高强度累积，且近期平均 RPE 达 ${recentAvgRpe}，建议安排 1 周减载`
       : `已连续 ${consecutiveHardWeeks} 周保持系统训练未减载，建议下周安排 1 周主动恢复`;
@@ -103,9 +111,11 @@ export function evaluateDeloadNeed(
     consecutiveHardWeeks,
     recentAvgRpe,
     reason:
-      consecutiveHardWeeks > 0
-        ? `当前处于第 ${consecutiveHardWeeks} 周累积期，恢复空间充足`
-        : '近期训练量尚低，按正常计划推进即可',
+      likelyDeloading
+        ? `本周目前 ${currentWeekSets} 组，低于累积阈值；如已在减载，保持恢复节奏即可`
+        : consecutiveHardWeeks > 0
+          ? `当前处于第 ${consecutiveHardWeeks} 周累积期，恢复空间充足`
+          : '近期训练量尚低，按正常计划推进即可',
     prescription: null,
   };
 }

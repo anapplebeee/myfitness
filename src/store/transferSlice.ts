@@ -4,10 +4,12 @@ import { BACKUP_PREFIX, KEYS, SYNC_BACKUP_PREFIX, backupKey as makeBackupKey, pr
 import {
   applyImport,
   buildExport,
+  completeProfile,
   previewImport,
   type ImportMode,
   type ImportPreview,
 } from '../domain/transfer';
+import { snapshotShapeIssue } from '../domain/snapshot';
 import { state, schedulePersist, ensureDatasetId, flush, generation, ready, saveError } from './runtime';
 
 type TransferResult = { ok: true; generation: number } | { ok: false; error: string };
@@ -67,6 +69,9 @@ export const transferSlice = {
       records.weekGoals, records.customTemplates].every(Array.isArray)) {
       return '文件缺少部分记录，不能替换全部本地数据，请检查备份或选择合并';
     }
+    if (mode === 'replace' && preview.issues.some((i) => i.code === 'checksum_mismatch')) {
+      return '文件校验和不匹配，只能合并导入；请重新导出后再替换，未写入任何数据';
+    }
     const result = applyImport(preview, state, mode);
     let backupKey: string | null = null;
     if (result.backup) {
@@ -100,12 +105,11 @@ export const transferSlice = {
    * 快照里的 datasetId 才是权威值）。应用前把当前状态存为备份，
    * 避免用户误点后无法回退。
    */
-  applyExternalSnapshot(snapshot: {
-    datasetId: string;
-    createdAt: string;
-    records: Record<string, unknown>;
-  }): string | null {
-    const r = snapshot.records as Record<string, unknown>;
+  applyExternalSnapshot(snapshot: unknown): string | null {
+    const shapeIssue = snapshotShapeIssue(snapshot);
+    if (shapeIssue) return shapeIssue;
+    const snap = snapshot as { datasetId: string; createdAt: string; records: Record<string, unknown> };
+    const r = snap.records;
     if (r.demoMode !== undefined && typeof r.demoMode !== 'boolean') return '远端示例数据标记无效，未替换本机记录';
     const backupKey = makeSyncBackupKey(Date.now());
     try {
@@ -119,10 +123,11 @@ export const transferSlice = {
     const assign = <K extends keyof AppState>(key: K, value: unknown): void => {
       if (value !== undefined) state[key] = value as AppState[K];
     };
-    assign('datasetId', snapshot.datasetId);
-    assign('createdAt', snapshot.createdAt);
+    assign('datasetId', snap.datasetId);
+    assign('createdAt', snap.createdAt);
     assign('demoMode', r.demoMode);
-    assign('profile', r.profile);
+    // 早期快照档案可能缺少后加的字段；补默认值，避免视图读取 allergies 等时抛错。
+    if (r.profile !== undefined) state.profile = completeProfile(r.profile);
     assign('sessions', r.sessions);
     assign('weights', r.weights);
     assign('foods', r.foods);

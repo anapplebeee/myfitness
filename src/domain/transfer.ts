@@ -9,7 +9,7 @@
  * - 不同 datasetId 不直接混入
  */
 
-import type { AppState } from './types';
+import type { AppState, Profile, Session } from './types';
 import type { Goal } from './goals';
 import { EXERCISE_BY_ID } from '../content/exercises';
 import { isCustomExerciseId } from './custom-exercises';
@@ -255,6 +255,128 @@ function issue(code: ImportIssue['code'], message: string, fatal = true): Import
   return { code, message, fatal };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+const PROFILE_EXPERIENCE = new Set(['beginner', 'intermediate', 'advanced']);
+const PROFILE_EQUIPMENT = new Set(['gym', 'home', 'minimal']);
+
+/**
+ * 校验档案结构；返回错误文案，合法时返回 null。
+ *
+ * 导入与云端快照共用。之前只校验 records 数组，profile 原样写入状态：
+ * 一个 records.profile = {} 的损坏备份会通过预览，替换后 App 根组件
+ * 读取 profile.name.trim() 直接抛错——状态已落盘，刷新后仍白屏，
+ * 用户连「数据与备份」都进不去。
+ *
+ * 兼容早期导出：只强制 name 必须为字符串；其余字段缺省允许，
+ * 由 completeProfile 在应用时补默认值；出现但类型/枚举错误则拒绝。
+ */
+export function profileShapeIssue(raw: unknown): string | null {
+  if (!isPlainObject(raw)) return '档案信息不是对象，文件可能已损坏';
+  if (typeof raw.name !== 'string') return '档案缺少姓名';
+  if (raw.experience !== undefined && (typeof raw.experience !== 'string' || !PROFILE_EXPERIENCE.has(raw.experience))) {
+    return '档案训练经验无效';
+  }
+  if (raw.equipment !== undefined && (typeof raw.equipment !== 'string' || !PROFILE_EQUIPMENT.has(raw.equipment))) {
+    return '档案器械条件无效';
+  }
+  if (raw.weeklyTarget !== undefined && (typeof raw.weeklyTarget !== 'number' || !Number.isInteger(raw.weeklyTarget)
+      || raw.weeklyTarget < 0 || raw.weeklyTarget > 7)) return '档案每周训练目标无效';
+  if (raw.heightCm !== undefined && !(raw.heightCm === null || (typeof raw.heightCm === 'number'
+      && Number.isFinite(raw.heightCm) && raw.heightCm > 0))) return '档案身高无效';
+  if (raw.sex !== undefined && !(raw.sex === null || raw.sex === 'male' || raw.sex === 'female')) return '档案性别无效';
+  if (raw.birthYear !== undefined && !(raw.birthYear === null || (typeof raw.birthYear === 'number'
+      && Number.isInteger(raw.birthYear) && raw.birthYear >= 1900 && raw.birthYear <= 2100))) return '档案出生年无效';
+  if (raw.activity !== undefined && !(raw.activity === null || (typeof raw.activity === 'number'
+      && Number.isFinite(raw.activity) && raw.activity > 0))) return '档案活动系数无效';
+  if (raw.restrictions !== undefined && (!Array.isArray(raw.restrictions)
+      || raw.restrictions.some((x) => typeof x !== 'string'))) return '档案忌口信息无效';
+  if (raw.allergies !== undefined && (!Array.isArray(raw.allergies)
+      || raw.allergies.some((x) => typeof x !== 'string'))) return '档案过敏信息无效';
+  if (raw.restrictionsConfirmed !== undefined && typeof raw.restrictionsConfirmed !== 'boolean') {
+    return '档案过敏确认信息无效';
+  }
+  return null;
+}
+
+/** 用默认值补齐缺省档案字段；调用前必须先通过 profileShapeIssue。 */
+export function completeProfile(raw: unknown): Profile {
+  const r = raw as Record<string, unknown>;
+  return {
+    name: r.name as string,
+    experience: (typeof r.experience === 'string' ? r.experience : 'beginner') as Profile['experience'],
+    equipment: (typeof r.equipment === 'string' ? r.equipment : 'gym') as Profile['equipment'],
+    weeklyTarget: typeof r.weeklyTarget === 'number' ? r.weeklyTarget : 0,
+    heightCm: typeof r.heightCm === 'number' ? r.heightCm : null,
+    sex: (r.sex === 'male' || r.sex === 'female' ? r.sex : null) as Profile['sex'],
+    birthYear: typeof r.birthYear === 'number' ? r.birthYear : null,
+    activity: typeof r.activity === 'number' ? r.activity : null,
+    restrictions: Array.isArray(r.restrictions) ? [...(r.restrictions as string[])] : [],
+    allergies: Array.isArray(r.allergies) ? [...(r.allergies as string[])] : [],
+    restrictionsConfirmed: r.restrictionsConfirmed === true,
+  };
+}
+
+const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'water', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'customExercises', 'goals'] as const;
+
+/** 校验 records 的顶层结构（导入与云端快照共用）；不检查业务语义。 */
+export function recordsShapeIssue(raw: unknown): string | null {
+  if (!isPlainObject(raw)) return 'records 不是对象，文件可能已损坏';
+  for (const key of RECORD_ARRAY_KEYS) {
+    const v = raw[key];
+    if (v !== undefined && !Array.isArray(v)) return `records.${key} 不是数组，文件可能已损坏`;
+    if (Array.isArray(v) && v.some((item) => !isPlainObject(item))) return `records.${key} 含无法识别的记录`;
+  }
+  if (raw.demoMode !== undefined && typeof raw.demoMode !== 'boolean') return '示例数据标记无效，请重新导出';
+  if (raw.profile !== undefined) {
+    const profileIssue = profileShapeIssue(raw.profile);
+    if (profileIssue) return profileIssue;
+  }
+  const sessions = raw.sessions as Session[] | undefined;
+  for (const session of sessions ?? []) {
+    if (typeof session.id !== 'string' || !session.id) return '训练记录缺少编号，请重新导出';
+    if (!Array.isArray(session.exercises) || session.exercises.some((exercise) =>
+      !isPlainObject(exercise) || !Array.isArray(exercise.sets) ||
+      exercise.sets.some((set) => !isPlainObject(set)))) {
+      return '训练记录的动作或组次不完整，请重新导出';
+    }
+  }
+  const numericFields: Array<[string, unknown]> = [
+    ['bodyGoalGrams', raw.bodyGoalGrams],
+    ['targetKcal', raw.targetKcal],
+    ['targetProtein', raw.targetProtein],
+    ['waterGoalMl', raw.waterGoalMl],
+  ];
+  for (const [name, value] of numericFields) {
+    if (value !== undefined && value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+      return `records.${name} 数值无效，文件可能已损坏`;
+    }
+  }
+  if (raw.weeklyGoal !== undefined) {
+    if (typeof raw.weeklyGoal !== 'number' || !Number.isInteger(raw.weeklyGoal) || raw.weeklyGoal < 0) {
+      return 'records.weeklyGoal 数值无效，文件可能已损坏';
+    }
+  }
+  for (const name of ['activeTemplateId', 'activeTemplateSince'] as const) {
+    const value = raw[name];
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      return `records.${name} 无效，文件可能已损坏`;
+    }
+  }
+  if (raw.reminders !== undefined && raw.reminders !== null && !isPlainObject(raw.reminders)) {
+    return '提醒设置无效，文件可能已损坏';
+  }
+  if (raw.tdeeAdoption !== undefined && raw.tdeeAdoption !== null) {
+    const ad = raw.tdeeAdoption;
+    if (!isPlainObject(ad) || typeof ad.kcal !== 'number' || !Number.isFinite(ad.kcal) || ad.kcal <= 0) {
+      return '热量采纳记录无效，文件可能已损坏';
+    }
+  }
+  return null;
+}
+
 /** 校验并生成预览；不写入任何数据。 */
 export function previewImport(
   raw: string,
@@ -307,37 +429,10 @@ export function previewImport(
     return fail('not_envelope', '缺少 records');
   }
 
-  /*
-   * records 的每个字段都必须是数组。
-   *
-   * 原来只校验 records 是对象，就逐一 for...of：
-   * 一个 records.sessions = {} 或 5 的文件会让 previewImport 抛
-   * TypeError，而 DataView 的读取回调没有 catch，
-   * busy 永远停在"正在读取…"，用户只能刷新页面。
-   * 这里统一拦成 not_envelope，让上层能给出可恢复的错误提示。
-   */
   const rec = env.records as Record<string, unknown>;
-  const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'water', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'customExercises', 'goals'] as const;
-  for (const key of RECORD_ARRAY_KEYS) {
-    const v = rec[key];
-    if (v !== undefined && !Array.isArray(v)) {
-      return fail('not_envelope', `records.${key} 不是数组，文件可能已损坏`);
-    }
-    if (Array.isArray(v) && v.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
-      return fail('not_envelope', `records.${key} 含无法识别的记录`);
-    }
-  }
-  if (rec.demoMode !== undefined && typeof rec.demoMode !== 'boolean') {
-    return fail('not_envelope', '示例数据标记无效，请重新导出');
-  }
+  const shapeIssue = recordsShapeIssue(rec);
+  if (shapeIssue) return fail('not_envelope', shapeIssue);
   const records = rec as ExportEnvelope['records'];
-  for (const session of records.sessions ?? []) {
-    if (!Array.isArray(session.exercises) || session.exercises.some((exercise) =>
-      !exercise || !Array.isArray(exercise.sets) ||
-      exercise.sets.some((set) => !set || typeof set !== 'object' || Array.isArray(set)))) {
-      return fail('not_envelope', '训练记录的动作或组次不完整，请重新导出');
-    }
-  }
 
   // 4. checksum（完整性，不阻断合并，但要提示）
   /*
@@ -496,7 +591,7 @@ export function applyImport(
       state: {
         ...current,
         demoMode: rec.demoMode ?? current.demoMode,
-        profile: rec.profile ?? current.profile,
+        profile: rec.profile ? completeProfile(rec.profile) : current.profile,
         sessions: rec.sessions ?? [],
         weights: rec.weights ?? [],
         foods: rec.foods ?? [],

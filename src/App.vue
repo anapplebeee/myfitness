@@ -19,6 +19,8 @@ import { installNativeAppLifecycle } from './composables/nativeAppLifecycle';
 import { replaceBackTrapWithRoute, requestBack, resetBackLayers, setBackFallback } from './composables/useBackLayer';
 import { useEdgeSwipeBack } from './composables/useEdgeSwipeBack';
 import { useTabSwipe } from './composables/useTabSwipe';
+import { appCrashMessage, clearAppCrash } from './lib/appCrash';
+import { KEYS } from './store/storageKeys';
 
 /*
  * 首屏只同步加载今日页与引导页。
@@ -111,6 +113,21 @@ let uninstallNative: (() => void) | undefined;
 let uninstallPersist: (() => void) | undefined;
 let surface: ReturnType<typeof installWorkoutSurface>;
 
+/*
+ * 多标签页写入提示。
+ *
+ * 同步写整份状态是"后写覆盖先写"：两个标签页同时记录时，旧内存状态会把
+ * 另一边的修改盖掉。这里监听 localStorage 的 storage 事件（只在其他标签页
+ * 写入时触发），提示用户重新加载，而不是静默丢数据。
+ */
+function onStorage(event: StorageEvent): void {
+  if (event.key === KEYS.state && event.newValue) otherTabUpdate.value = true;
+}
+
+function reloadForOtherTab(): void {
+  window.location.reload();
+}
+
 onMounted(async () => {
   route.value = routeFromHash();
   prefetchSecondaryViews();
@@ -122,6 +139,7 @@ onMounted(async () => {
   void setupReminders();
   surface = installWorkoutSurface();
   window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('storage', onStorage);
   motionPreference?.addEventListener?.('change', syncMotionPreference);
 
   /*
@@ -169,6 +187,7 @@ onUnmounted(() => {
   surface?.stop();
   uninstallPersist?.();
   window.removeEventListener('hashchange', onHashChange);
+  window.removeEventListener('storage', onStorage);
   motionPreference?.removeEventListener?.('change', syncMotionPreference);
   document.removeEventListener('visibilitychange', syncDayStamp);
   window.removeEventListener('pageshow', syncDayStamp);
@@ -183,7 +202,9 @@ onUnmounted(() => {
  */
 const dateLabel = computed(() => `${shortDate(dayStamp.value)} · ${weekdayLabel(dayStamp.value)}`);
 const greeting = computed(() => {
-  const name = store.state.profile.name.trim();
+  // 防御读取：档案字段可能来自异常导入/旧数据，根组件渲染不能因此抛错。
+  const raw: unknown = store.state.profile?.name;
+  const name = typeof raw === 'string' ? raw.trim() : '';
   return name ? name.slice(0, 1) : '你';
 });
 
@@ -237,6 +258,7 @@ function tabParent(r: Route): Route {
 const tabActive = computed(() => tabParent(route.value));
 
 const demoBannerDismissed = ref(false);
+const otherTabUpdate = ref(false);
 
 /** 切页动画方向；非标签路由（数据页等）用 none，保留原来的上浮淡入。 */
 const slideDir = ref<'next' | 'prev' | 'none'>('none');
@@ -389,7 +411,7 @@ setBackFallback(() => {
  *
  * 这里捕获后显示一个可操作的兜底页：至少能导出备份、能回到今日重试。
  */
-const crashMessage = ref<string | null>(null);
+const crashMessage = appCrashMessage;
 onErrorCaptured((err) => {
   crashMessage.value = err instanceof Error ? err.message : String(err);
   // 返回 false 阻止继续向上冒泡，避免重复记录
@@ -407,7 +429,7 @@ function recoverFromCrash(target: 'today' | 'data'): void {
   closeLive();
   closeSession();
   backupFeedback.value = '';
-  crashMessage.value = null;
+  clearAppCrash();
   go(target);
 }
 useEdgeSwipeBack(() => {
@@ -565,6 +587,18 @@ useTabSwipe({
         <div class="demo-banner__actions">
           <button type="button" class="demo-banner__link" @click="go('data')">去处理</button>
           <button type="button" class="demo-banner__close" aria-label="关闭示例数据提示" @click="demoBannerDismissed = true">✕</button>
+        </div>
+      </div>
+
+      <div
+        v-if="otherTabUpdate && !liveSessionId && !editingTemplateId"
+        class="demo-banner"
+        role="status"
+      >
+        <p>数据已在其他标签页更新。继续在此页保存可能覆盖那边的修改。</p>
+        <div class="demo-banner__actions">
+          <button type="button" class="demo-banner__link" @click="reloadForOtherTab">重新加载</button>
+          <button type="button" class="demo-banner__close" aria-label="关闭多标签页提示" @click="otherTabUpdate = false">✕</button>
         </div>
       </div>
 

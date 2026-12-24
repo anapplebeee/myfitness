@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Session } from '../src/domain/types';
-import { goSeg, goTab, openDataPage, readState, resetApp, startWorkoutFromToday } from './helpers';
+import { goSeg, goTab, openDataPage, readState, resetApp, startWorkoutFromToday, withChecksum } from './helpers';
 
 async function idbState(page: Page): Promise<Record<string, unknown> | null> {
   return page.evaluate(() => new Promise((resolve, reject) => {
@@ -244,7 +244,7 @@ test('换文件需重新确认；替换或恢复落盘失败，保留原记录�
   const count = (before.sessions as Session[]).length;
   const upload = (name: string) => page.setInputFiles('input[type=file]', {
     name: name + '.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({
+    buffer: Buffer.from(JSON.stringify(withChecksum({
       format: 'lianji-export', schemaVersion: 1, exportedAt: before.createdAt, datasetId: before.datasetId,
       dataset: { createdAt: before.createdAt, appStateVersion: 2, accountingTimezone: 'Asia/Shanghai' },
       records: {
@@ -253,7 +253,7 @@ test('换文件需重新确认；替换或恢复落盘失败，保留原记录�
         activeTemplateId: null, activeTemplateSince: null, weeklyGoal: 0,
         bodyGoalGrams: null, targetKcal: null, targetProtein: null, goals: [],
       }, contentRefs: [],
-    })),
+    }))),
   });
   const submit = page.getByRole('button', { name: '确认替换', exact: true });
   const confirm = page.locator('.credit__box');

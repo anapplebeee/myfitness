@@ -120,6 +120,86 @@ test.describe('导入导出', () => {
     const state = await readState(page);
     expect((state?.sessions as unknown[]).length).toBeGreaterThan(0);
   });
+
+  test('档案损坏的备份被拒绝，本机数据不变且应用仍可正常使用', async ({ page }) => {
+    const state = await readState(page);
+    const beforeCount = (state?.sessions as unknown[]).length;
+    const beforeName = (state?.profile as { name?: string } | undefined)?.name ?? null;
+    const envelope = {
+      format: 'myfit-export',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      datasetId: state?.datasetId,
+      dataset: { createdAt: state?.createdAt, appStateVersion: 2, accountingTimezone: 'Asia/Shanghai' },
+      records: {
+        profile: {},
+        sessions: [],
+        weights: [],
+        foods: [],
+        occurrences: [],
+        weekGoals: [],
+        customTemplates: [],
+        goals: [],
+      },
+      contentRefs: [],
+    };
+    await page.setInputFiles('input[type=file]', {
+      name: 'bad-profile.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await page.waitForTimeout(600);
+
+    await expect(page.locator('.issues--bad')).toContainText('档案');
+    await expect(page.locator('.preview')).toHaveCount(0);
+    const after = await readState(page);
+    expect((after?.sessions as unknown[]).length).toBe(beforeCount);
+    expect((after?.profile as { name?: string } | undefined)?.name ?? null).toBe(beforeName);
+
+    // 刷新后仍能正常进入应用（不会因损坏档案白屏）
+    await page.reload();
+    await expect(page.locator('.tabbar')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('校验和不匹配的备份只能合并，替换按钮被禁用', async ({ page }) => {
+    const state = await readState(page);
+    const envelope = {
+      format: 'myfit-export',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      datasetId: state?.datasetId,
+      dataset: { createdAt: state?.createdAt, appStateVersion: 2, accountingTimezone: 'Asia/Shanghai' },
+      records: {
+        profile: state?.profile,
+        sessions: [],
+        weights: [],
+        foods: [],
+        occurrences: [],
+        weekGoals: [],
+        customTemplates: [],
+        activeTemplateId: null,
+        activeTemplateSince: null,
+        bodyGoalGrams: null,
+        targetKcal: null,
+        targetProtein: null,
+        weeklyGoal: 3,
+      },
+      contentRefs: [],
+      checksum: 'deadbeef',
+    };
+    await page.setInputFiles('input[type=file]', {
+      name: 'tampered.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await page.waitForTimeout(600);
+
+    await expect(page.locator('.preview')).toBeVisible();
+    await expect(page.locator('.issues--warn', { hasText: '校验和不匹配' })).toBeVisible();
+    await expect(page.getByText('只能合并导入，不能替换本机数据')).toBeVisible();
+    await expect(page.locator('.seg__item', { hasText: '合并' })).toBeEnabled();
+    await expect(page.locator('.seg__item', { hasText: '替换' })).toBeDisabled();
+  });
 });
 
 

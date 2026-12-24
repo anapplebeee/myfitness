@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error 服务端测试辅助是无类型的 ESM，仅在集成测试里引用
 import { createTestServer, login } from '../../server/test/helpers.mjs';
-import { CloudClientError, createCloudClient } from './cloud-client';
+import { CloudClientError, cloudEndpointIssue, createCloudClient } from './cloud-client';
 import { previewBinding, pushLocalSnapshot } from './cloud-sync';
 import { snapshotFor } from './sync';
 import { seedState } from '../store/seed';
@@ -127,5 +127,57 @@ describe('商业云客户端', () => {
       expect(err.message).not.toMatch(/@/);
       expect(err.code).toBeTruthy();
     }
+  });
+
+  it('退出登录：access token 过期时先刷新再撤销服务端会话', async () => {
+    const { url, mailer } = await boot();
+    let session = { access: '', refresh: '' };
+    let unauthorized = 0;
+    const client = createCloudClient(url, {
+      getAccessToken: () => session.access,
+      getRefreshToken: () => session.refresh,
+      onTokens: (t) => {
+        session = { access: t.accessToken, refresh: t.refreshToken };
+      },
+      onUnauthorized: () => {
+        unauthorized += 1;
+      },
+    });
+    await client.requestCode('logout@example.com');
+    const tokens = await client.verify('logout@example.com', mailer.lastCode('logout@example.com')!, '机');
+    // 模拟 access token 已过期（服务端拒绝），refresh token 仍然有效
+    session = { access: 'expired.access.token', refresh: tokens.refreshToken };
+    await client.logout();
+    expect(unauthorized).toBeGreaterThan(0);
+    // 服务端会话已撤销：原 refresh token 不能再换新令牌
+    const res = await fetch(`${url}/api/cloud/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken: tokens.refreshToken }),
+    });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('商业云服务地址校验', () => {
+  it('只允许 https，本机调试保留 loopback http', () => {
+    expect(cloudEndpointIssue('https://cloud.example.com')).toBeNull();
+    expect(cloudEndpointIssue('https://cloud.example.com/prefix/')).toBeNull();
+    expect(cloudEndpointIssue('http://127.0.0.1:8787')).toBeNull();
+    expect(cloudEndpointIssue('http://localhost:8787')).toBeNull();
+    expect(cloudEndpointIssue('http://[::1]:8787')).toBeNull();
+    expect(cloudEndpointIssue('http://192.168.1.10:8787')).toMatch(/https/);
+    expect(cloudEndpointIssue('http://cloud.example.com')).toMatch(/https/);
+    expect(cloudEndpointIssue('ftp://cloud.example.com')).toMatch(/https/);
+    expect(cloudEndpointIssue('https://user:pass@cloud.example.com')).toMatch(/账号/);
+    expect(cloudEndpointIssue('https://cloud.example.com?x=1')).toMatch(/查询/);
+    expect(cloudEndpointIssue('https://cloud.example.com#frag')).toMatch(/片段/);
+    expect(cloudEndpointIssue('not a url')).toMatch(/格式/);
+    expect(cloudEndpointIssue('   ')).toMatch(/请填写/);
+  });
+
+  it('createCloudClient 拒绝非 https 的远程地址', () => {
+    expect(() => createCloudClient('http://192.168.1.10:8787')).toThrow(/https/);
+    expect(() => createCloudClient('http://127.0.0.1:8787')).not.toThrow();
   });
 });

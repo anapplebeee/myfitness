@@ -8,7 +8,7 @@
 
 import type { AppState, Session } from './types';
 import type { Goal } from './goals';
-import { canonicalJson } from './transfer';
+import { canonicalJson, recordsShapeIssue } from './transfer';
 
 /** 快照 schema 版本；破坏性变更才递增。 */
 export const SNAPSHOT_SCHEMA_VERSION = 1;
@@ -110,6 +110,34 @@ export function buildSnapshot(
 /** 规范化字符串；哈希与比对都基于它。 */
 export function snapshotCanonical(snapshot: Snapshot): string {
   return canonicalJson(snapshot);
+}
+
+/**
+ * 校验远端快照是否能被当前客户端安全应用；返回错误文案或 null。
+ *
+ * 服务端写入时会校验，但客户端不能把从网络取回的 JSON 直接 Object.assign
+ * 进状态：异常服务器、代理篡改或未来版本快照都可能把非数组/缺字段写进本机，
+ * 与损坏备份导入一样造成启动后白屏。记录字段与导入共用同一套结构校验。
+ */
+export function snapshotShapeIssue(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return '云端快照格式无法识别，未替换本机记录';
+  const snap = raw as Partial<Snapshot>;
+  if (typeof snap.schemaVersion !== 'number') return '云端快照缺少版本号，未替换本机记录';
+  if (snap.schemaVersion > SNAPSHOT_SCHEMA_VERSION) {
+    return `云端快照版本较新（v${snap.schemaVersion}），请先升级应用后再同步，未替换本机记录`;
+  }
+  if (snap.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) return '云端快照版本不受支持，未替换本机记录';
+  if (typeof snap.ruleVersion !== 'number' || !Number.isInteger(snap.ruleVersion) || snap.ruleVersion < 1) {
+    return '云端快照规则版本无效，未替换本机记录';
+  }
+  if (typeof snap.datasetId !== 'string' || !snap.datasetId) return '云端快照缺少数据集编号，未替换本机记录';
+  if (typeof snap.createdAt !== 'string' || !snap.createdAt) return '云端快照缺少创建时间，未替换本机记录';
+  if (snap.accountingTimezone !== undefined && typeof snap.accountingTimezone !== 'string') {
+    return '云端快照记账时区无效，未替换本机记录';
+  }
+  const recordIssue = recordsShapeIssue(snap.records);
+  if (recordIssue) return `云端快照记录不完整（${recordIssue}），未替换本机记录`;
+  return null;
 }
 
 /** UTF-8 字节数，用于与服务端公布的 maxSnapshotBytes 比对。 */

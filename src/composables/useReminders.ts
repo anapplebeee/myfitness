@@ -49,6 +49,26 @@ async function loadPlugin() {
   return import('@capacitor/local-notifications');
 }
 
+/**
+ * Android 12+ 的每日定时通知使用 allowWhileIdle（精确闹钟）。
+ * Android 14+ 新装应用默认不授予 SCHEDULE_EXACT_ALARM，排程会失败或不准时。
+ * 返回 true 表示缺少该特殊权限；非 Android 或插件不支持检查时按可用处理。
+ */
+async function androidExactAlarmMissing(LocalNotifications: Awaited<ReturnType<typeof loadPlugin>>['LocalNotifications']): Promise<boolean> {
+  const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
+  if (cap?.getPlatform?.() !== 'android') return false;
+  const check = (LocalNotifications as unknown as {
+    checkExactNotificationSetting?: () => Promise<{ exact_alarm?: string }>;
+  }).checkExactNotificationSetting;
+  if (typeof check !== 'function') return false;
+  try {
+    const res = await check.call(LocalNotifications);
+    return res?.exact_alarm !== 'granted';
+  } catch {
+    return false;
+  }
+}
+
 function webPermission(): NotificationPermission {
   if (typeof Notification === 'undefined') return 'unsupported';
   return Notification.permission === 'default' ? 'prompt' : Notification.permission;
@@ -187,6 +207,7 @@ function applySchedule(): Promise<void> {
 async function scheduleLatest(version: number): Promise<void> {
   if (!store.ready.value || version !== revision) return;
   const settings = normalizeReminders(store.state.reminders);
+  let exactAlarmMissing = false;
   busy.value = true;
   error.value = null;
   try {
@@ -204,6 +225,7 @@ async function scheduleLatest(version: number): Promise<void> {
 
     lastSettings = null;
     const { LocalNotifications } = await loadPlugin();
+    exactAlarmMissing = await androidExactAlarmMissing(LocalNotifications);
     const pending = await LocalNotifications.getPending();
     if (version !== revision || permission.value !== 'granted') return;
     const daily = pending.notifications
@@ -240,12 +262,20 @@ async function scheduleLatest(version: number): Promise<void> {
 
     if (notifications.length) {
       await LocalNotifications.schedule({ notifications });
+      if (exactAlarmMissing && version === revision) {
+        // 仍保留已发出的排程；提醒用户缺的是特殊权限，不是通知权限。
+        // 不记录 lastSettings：从系统设置返回后 resumeReminders 会重新排程并刷新提示。
+        error.value = '缺少「闹钟和提醒」权限，每日提醒可能不准时或不触发。请到系统设置 → 应用 → 特殊应用权限中允许。';
+        return;
+      }
     }
     if (version === revision) lastSettings = JSON.stringify(settings);
   } catch {
     if (version !== revision) return;
     error.value = isNative()
-      ? '系统通知不可用，请在系统设置里允许通知后重试。'
+      ? (exactAlarmMissing
+        ? '缺少「闹钟和提醒」权限，无法安排每日提醒。请到系统设置 → 应用 → 特殊应用权限中允许后重试。'
+        : '系统通知不可用，请在系统设置里允许通知后重试。')
       : '网页版需要允许通知，且页面保持打开才能提醒。';
   } finally {
     if (version === revision && !requesting) busy.value = false;

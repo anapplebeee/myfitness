@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canonicalJson, stableHash } from '../domain/transfer';
 
 /**
  * appStore 的导入/备份路径集成测试。
@@ -54,9 +55,9 @@ afterEach(async () => {
   }
 });
 
-/** 造一份最小但合法的导出信封。 */
+/** 造一份最小但合法的导出信封（含真实 checksum，替换模式要求校验和一致）。 */
 function envelope(datasetId: string, sessionId: string, opts: { omitGoals?: boolean } = {}): string {
-  return JSON.stringify({
+  const body = {
     format: 'lianji-export',
     schemaVersion: 1,
     exportedAt: '2026-10-25T00:00:00.000Z',
@@ -130,6 +131,10 @@ function envelope(datasetId: string, sessionId: string, opts: { omitGoals?: bool
       ...(opts.omitGoals ? {} : { goals: [] }),
     },
     contentRefs: [],
+  };
+  return JSON.stringify({
+    ...body,
+    checksum: stableHash(canonicalJson(body)),
   });
 }
 
@@ -329,4 +334,29 @@ it('清空个人日记时保留个人档案与体重目标，但不保留已删�
     bodyGoalGrams: 63000, goals: [{ targetGrams: 63000, startGrams: null }],
     profile: { heightCm: 165, sex: 'female' },
   });
+});
+
+it('校验和不匹配的备份不能替换本机数据，只允许合并', async () => {
+  const { store } = await import('./appStore');
+  const { previewImport, buildExport } = await import('../domain/transfer');
+  await store.init();
+  await store.flush();
+  const beforeSessions = store.state.sessions;
+  const beforeProfile = store.state.profile;
+  const exported = buildExport({ ...store.state, sessions: [] }, store.datasetId());
+  const tampered = JSON.parse(JSON.stringify(exported)) as Record<string, unknown>;
+  tampered.checksum = 'deadbeef';
+  const preview = previewImport(JSON.stringify(tampered), {
+    currentDatasetId: store.datasetId(),
+    currentState: store.state,
+  });
+  expect(preview.ok).toBe(true);
+  expect(store.applyImportPreview(preview, 'replace')).toMatch(/校验和/);
+  expect(store.state.sessions).toBe(beforeSessions);
+  expect(store.state.profile).toBe(beforeProfile);
+  expect(store.state.lastBackupKey).toBeNull();
+  // 合并模式仍可继续使用（同 ID 保留本地，不覆盖）
+  expect(store.applyImportPreview(preview, 'merge')).toBeNull();
+  expect(store.state.sessions.map((s) => s.id)).toEqual(beforeSessions.map((s) => s.id));
+  expect(store.state.profile).toBe(beforeProfile);
 });

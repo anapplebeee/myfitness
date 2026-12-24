@@ -33,6 +33,8 @@ const conflicts = computed(() => preview.value?.conflicts ?? []);
 const issues = computed(() => preview.value?.issues ?? []);
 const fatalIssues = computed(() => issues.value.filter((i) => i.fatal));
 const warnings = computed(() => issues.value.filter((i) => !i.fatal));
+/** 校验和不匹配说明文件已被修改或截断：只允许合并追加，不能整体替换本机数据。 */
+const checksumMismatch = computed(() => warnings.value.some((i) => i.code === 'checksum_mismatch'));
 
 const backup = computed(() => store.latestBackup());
 
@@ -98,6 +100,10 @@ async function doImport(): Promise<void> {
   const file = preview.value;
   const action = mode.value;
   if (!file?.ok || (action === 'replace' && !confirmReplace.value)) return;
+  if (action === 'replace' && checksumMismatch.value) {
+    push('文件校验和不匹配，只能合并导入', 'error');
+    return;
+  }
   if (previewGeneration !== store.generation.value) {
     preview.value = null;
     confirmReplace.value = false;
@@ -217,8 +223,11 @@ const totalRecords = computed(() => {
 
           <div class="seg" style="margin-top: 14px">
             <button class="seg__item" :class="{ 'is-on': mode === 'merge' }" :disabled="committing" @click="mode = 'merge'; confirmReplace = false">合并</button>
-            <button class="seg__item" :class="{ 'is-on': mode === 'replace' }" :disabled="committing" @click="mode = 'replace'">替换</button>
+            <button class="seg__item" :class="{ 'is-on': mode === 'replace' }" :disabled="committing || checksumMismatch" @click="mode = 'replace'">替换</button>
           </div>
+          <p v-if="checksumMismatch" class="tiny" style="margin-top: 8px">
+            文件校验和不匹配，可能已被修改或截断，只能合并导入，不能替换本机数据。
+          </p>
           <p class="tiny" style="margin-top: 8px">
             {{ mode === 'merge'
               ? '合并：同 ID 同内容跳过，同 ID 异内容保留本地，新记录追加。'

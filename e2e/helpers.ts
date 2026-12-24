@@ -1,5 +1,47 @@
 import { expect, type Page } from '@playwright/test';
 
+/*
+ * 下面两个函数逐字复刻 src/domain/transfer.ts 的 canonicalJson / stableHash。
+ * 不直接 import 源码：transfer.ts 间接引入 JSON 资源包，Node 侧 ESM 无法加载。
+ */
+function canonical(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(canonical);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    const v = (value as Record<string, unknown>)[key];
+    if (v !== undefined) out[key] = canonical(v);
+  }
+  return out;
+}
+
+function stableHash(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    h1 ^= input.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+  }
+  for (let i = input.length - 1; i >= 0; i -= 1) {
+    h2 ^= input.charCodeAt(i);
+    h2 = Math.imul(h2, 0x01000193) >>> 0;
+  }
+  const mixed = ((h1 ^ Math.imul(h2, 0x85ebca6b)) >>> 0).toString(16).padStart(8, '0');
+  const tail = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `${mixed}${tail}-${input.length.toString(16)}`;
+}
+
+/**
+ * 给手工构造的导入信封补上真实校验和。
+ *
+ * 省略 checksum 的文件会被判为"校验和不匹配"，只允许合并；
+ * 需要测"替换"路径的用例必须用这个包一层。
+ */
+export function withChecksum<T extends Record<string, unknown>>(envelope: T): T {
+  const { checksum: _ignored, ...rest } = envelope;
+  return { ...rest, checksum: stableHash(JSON.stringify(canonical(rest))) } as unknown as T;
+}
+
 /**
  * 测试辅助。
  *

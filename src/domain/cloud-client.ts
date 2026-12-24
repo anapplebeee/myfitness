@@ -78,6 +78,34 @@ function normalizeBase(endpoint: string): string {
   return endpoint.trim().replace(/\/+$/, '');
 }
 
+/**
+ * 校验云服务地址；返回错误文案或 null。
+ *
+ * HTTPS 页面（PWA）与 Android 壳（https scheme、关闭混合内容）都会拦截对
+ * 明文 http 的跨域请求；桌面端若放行 http，令牌与整份快照还会明文上网。
+ * 因此只允许 https://，本机调试保留 localhost / 127.0.0.1 / ::1 的 http。
+ */
+export function cloudEndpointIssue(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return '请填写云服务地址';
+  if (raw.length > 512) return '服务地址过长';
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '服务地址格式不正确，请填写完整的 https:// 地址';
+  }
+  if (url.username || url.password) return '服务地址不能包含账号或密码';
+  if (url.search || url.hash) return '服务地址不能包含查询参数或片段';
+  const host = url.hostname.toLowerCase();
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+  if (url.protocol === 'http:') {
+    return loopback ? null : '服务地址必须使用 https://（仅本机 localhost / 127.0.0.1 可用 http）';
+  }
+  if (url.protocol !== 'https:') return '服务地址必须使用 https://';
+  return null;
+}
+
 export type OtpPurpose = 'login' | 'delete_dataset' | 'delete_account';
 
 function parseError(
@@ -124,6 +152,8 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
   getAccessToken: () => null,
   getRefreshToken: () => null,
 }) {
+  const endpointIssue = cloudEndpointIssue(endpoint);
+  if (endpointIssue) throw new Error(endpointIssue);
   const base = normalizeBase(endpoint);
   /** 并发 401 单飞刷新锁：避免多个并发请求重复提交同一刷新令牌触发服务端重放撤销。 */
   let refreshInFlight: Promise<TokenPair> | null = null;
@@ -229,7 +259,12 @@ export function createCloudClient(endpoint: string, hooks: CloudSessionHooks = {
 
   async function logout(): Promise<void> {
     try {
-      await send('/api/cloud/v1/auth/logout', { method: 'POST' }, false);
+      /*
+       * 允许刷新：access token 只有 15 分钟。过期后若直接发注销请求会得到 401，
+       * 旧实现只清本地，服务端会话与 30 天 refresh token 仍然有效。
+       * 先单飞刷新换新令牌，再调用服务端注销，确保会话真正撤销。
+       */
+      await send('/api/cloud/v1/auth/logout', { method: 'POST' }, true);
     } catch (error) {
       if (!(error instanceof CloudClientError && error.status === 401)) throw error;
     } finally {

@@ -8,8 +8,8 @@
 import { computed, ref } from 'vue';
 import { store } from '../store/appStore';
 import { snapshotFor } from '../domain/sync';
-import { snapshotHash } from '../domain/snapshot';
-import { createCloudClient, CloudClientError, type TokenPair } from '../domain/cloud-client';
+import { snapshotHash, snapshotShapeIssue } from '../domain/snapshot';
+import { cloudEndpointIssue, createCloudClient, CloudClientError, type TokenPair } from '../domain/cloud-client';
 import { previewBinding, pushLocalSnapshot, remoteSnapshotOf, type BindPreview } from '../domain/cloud-sync';
 import {
   clearCloudCheckpoint,
@@ -48,6 +48,11 @@ async function requireLocalSave(): Promise<void> {
 }
 
 const signedIn = computed(() => !!session.value);
+const endpointIssue = computed(() => cloudEndpointIssue(settings.value.endpoint));
+
+function checkpointScope() {
+  return { accountId: session.value?.accountId ?? null, endpoint: settings.value.endpoint.trim() };
+}
 
 function persistSettings(): void {
   saveCloudSettings(settings.value);
@@ -59,6 +64,10 @@ function hooks() {
     getRefreshToken: () => session.value?.refreshToken ?? null,
     onTokens: (tokens: TokenPair) => {
       const prev = session.value;
+      // 同一设备换账号登录时，旧账号的同步检查点不再适用。
+      if (prev?.accountId && tokens.accountId && prev.accountId !== tokens.accountId) {
+        clearCloudCheckpoint();
+      }
       const next: CloudSession = {
         accountId: tokens.accountId || prev?.accountId || '',
         email: settings.value.email || prev?.email || '',
@@ -114,6 +123,8 @@ async function run(task: () => Promise<void>): Promise<void> {
 
 function requestCode(): void {
   void run(async () => {
+    const issue = endpointIssue.value;
+    if (issue) throw new Error(issue);
     await client().requestCode(settings.value.email);
     push('验证码已发出（内测环境请查看服务端邮件捕获）');
   });
@@ -121,6 +132,8 @@ function requestCode(): void {
 
 function verify(): void {
   void run(async () => {
+    const issue = endpointIssue.value;
+    if (issue) throw new Error(issue);
     await client().verify(settings.value.email, code.value.trim(), settings.value.deviceName);
     code.value = '';
     push('已登录');
@@ -131,7 +144,7 @@ function refreshPreview(): void {
   void run(async () => {
     preview.value = null;
     await requireLocalSave();
-    const checkpoint = loadCloudCheckpoint();
+    const checkpoint = loadCloudCheckpoint(checkpointScope());
     const snap = localSnapshot(checkpoint.remoteDatasetId);
     previewGeneration = store.generation.value;
     const hash = await snapshotHash(snap);
@@ -145,21 +158,21 @@ function uploadLocal(): void {
   void run(async () => {
     await requireLocalSave();
     requireUnchangedLocal();
-    const checkpoint = loadCloudCheckpoint();
+    const checkpoint = loadCloudCheckpoint(checkpointScope());
     const isConflictReplace = preview.value?.kind === 'conflict' && !!preview.value.remote.etag;
     const snap = localSnapshot(isConflictReplace ? null : checkpoint.remoteDatasetId);
     const hash = await snapshotHash(snap);
     requireUnchangedLocal();
     const reuseKey = checkpoint.inflightKey && checkpoint.inflightHash === hash;
     const key = reuseKey ? checkpoint.inflightKey! : newIdempotencyKey();
-    saveCloudCheckpoint({ ...checkpoint, inflightKey: key, inflightHash: hash });
+    saveCloudCheckpoint({ ...checkpoint, inflightKey: key, inflightHash: hash }, checkpointScope());
     const result = await pushLocalSnapshot(client(), snap, checkpoint, {
       idempotencyKey: key,
       epoch: preview.value?.remote.epoch ?? checkpoint.remoteEpoch,
       replace: isConflictReplace,
       ifMatch: isConflictReplace ? preview.value?.remote.etag : checkpoint.remoteEtag,
     });
-    saveCloudCheckpoint(result.checkpoint);
+    saveCloudCheckpoint(result.checkpoint, checkpointScope());
     if (!result.ok) {
       hint.value = result.message ?? '上传失败';
       if (result.conflictRemote) {
@@ -189,10 +202,12 @@ function keepRemote(): void {
     }
     const remote = remoteSnapshotOf(view);
     if (!remote) throw new Error('云端没有可应用的快照');
+    const shapeIssue = snapshotShapeIssue(remote);
+    if (shapeIssue) throw new Error(shapeIssue);
     const result = await store.commitTransfer(() => store.applyExternalSnapshot(remote));
     if (!result.ok) throw new Error(result.error);
     saveCloudCheckpoint({
-      ...loadCloudCheckpoint(),
+      ...loadCloudCheckpoint(checkpointScope()),
       lastSyncedHash: view.snapshotHash ?? null,
       remoteRevision: view.revision ?? 0,
       remoteEtag: view.etag,
@@ -200,7 +215,7 @@ function keepRemote(): void {
       remoteDatasetId: view.datasetId,
       inflightKey: null,
       inflightHash: null,
-    });
+    }, checkpointScope());
     preview.value = null;
     push('已应用云端数据');
   });
@@ -236,9 +251,11 @@ function logout(): void {
       v-model="settings.endpoint"
       class="input"
       :disabled="signedIn"
-      placeholder="例如 http://192.168.1.10:8787"
+      placeholder="https://cloud.example.com"
+      :aria-invalid="endpointIssue && settings.endpoint.trim() ? 'true' : 'false'"
       @change="persistSettings"
     />
+    <p v-if="settings.endpoint.trim() && endpointIssue" class="tiny" style="margin-top: 6px" role="alert">{{ endpointIssue }}</p>
 
     <label class="tiny" style="margin-top: 12px; display: block">邮箱</label>
     <input
@@ -255,9 +272,9 @@ function logout(): void {
       <label class="tiny" style="margin-top: 12px; display: block">验证码</label>
       <div class="row gap-8" style="margin-top: 6px">
         <input v-model="code" class="input" inputmode="numeric" maxlength="6" style="flex: 1" placeholder="6 位验证码" />
-        <button class="btn btn--ghost btn--sm" :disabled="busy || !settings.email || !settings.endpoint.trim()" @click="requestCode">获取验证码</button>
+        <button class="btn btn--ghost btn--sm" :disabled="busy || !!endpointIssue || !settings.email || !settings.endpoint.trim()" @click="requestCode">获取验证码</button>
       </div>
-      <button class="btn btn--action btn--block" style="margin-top: 12px" :disabled="busy || !settings.email || !settings.endpoint.trim() || code.trim().length < 6" @click="verify">
+      <button class="btn btn--action btn--block" style="margin-top: 12px" :disabled="busy || !!endpointIssue || !settings.email || !settings.endpoint.trim() || code.trim().length < 6" @click="verify">
         绑定
       </button>
     </template>

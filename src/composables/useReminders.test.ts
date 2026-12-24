@@ -8,6 +8,7 @@ const plugin = {
   getPending: vi.fn(),
   cancel: vi.fn(),
   schedule: vi.fn(),
+  checkExactNotificationSetting: vi.fn(),
 };
 
 function fixture() {
@@ -31,6 +32,7 @@ beforeEach(() => {
   vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true } });
   plugin.checkPermissions.mockResolvedValue({ display: 'granted' });
   plugin.getPending.mockResolvedValue({ notifications: [{ id: 9101 }, { id: 1001 }, { id: 6500 }] });
+  plugin.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'granted' });
 });
 
 afterEach(() => {
@@ -149,5 +151,32 @@ describe('每日提醒（模拟 Capacitor，不代表真机送达）', () => {
     expect(plugin.requestPermissions).not.toHaveBeenCalled();
     expect(plugin.cancel).not.toHaveBeenCalled();
     expect(plugin.schedule).not.toHaveBeenCalled();
+  });
+
+  it('Android 缺少「闹钟和提醒」精确闹钟权限时给出明确提示，授权后恢复', async () => {
+    store.ready.value = true;
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } });
+    plugin.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'denied' });
+    const reminders = (await import('./useReminders')).useReminders();
+    await scope.run(reminders.setupReminders);
+    // 仍然尝试排程，但明确告诉用户缺的是特殊权限
+    expect(plugin.schedule).toHaveBeenCalledOnce();
+    expect(reminders.error.value).toContain('闹钟和提醒');
+    // 用户在系统设置授权后回到应用：重新排程并清除提示
+    plugin.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'granted' });
+    await reminders.resumeReminders();
+    await vi.waitFor(() => expect(plugin.schedule).toHaveBeenCalledTimes(2));
+    expect(reminders.error.value).toBeNull();
+  });
+
+  it('非 Android（iOS）不检查精确闹钟权限', async () => {
+    store.ready.value = true;
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } });
+    plugin.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: 'denied' });
+    const reminders = (await import('./useReminders')).useReminders();
+    await scope.run(reminders.setupReminders);
+    expect(plugin.checkExactNotificationSetting).not.toHaveBeenCalled();
+    expect(plugin.schedule).toHaveBeenCalledOnce();
+    expect(reminders.error.value).toBeNull();
   });
 });
