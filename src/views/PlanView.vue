@@ -261,6 +261,29 @@ function isSatisfied(o: PlannedOccurrence): boolean {
   );
 }
 
+/**
+ * 恢复按钮只在"当前模板版本、非换模板取消、当天没有已开始/完成的别项"时显示。
+ * 领域层 runOccurrenceCommand 还有同样的兜底校验，避免其他入口绕过 UI。
+ */
+function canRestoreOccurrence(o: PlannedOccurrence): boolean {
+  if (o.disposition === 'scheduled') return false;
+  if (o.cancelledByTemplateSwitch) return false;
+  const version = activeTemplate.value ? `${activeTemplate.value.id}@v${activeTemplate.value.version}` : null;
+  if (o.planVersionId !== version) return false;
+  const startedIds = new Set(
+    sessions.value
+      .filter((s) => !s.deletedAt && s.occurrenceId &&
+        (s.status === 'active' || s.status === 'paused' || s.status === 'completed'))
+      .map((s) => s.occurrenceId),
+  );
+  return !occurrences.value.some((x) =>
+    x.id !== o.id &&
+    x.disposition === 'scheduled' &&
+    x.scheduledDate === o.scheduledDate &&
+    startedIds.has(x.id),
+  );
+}
+
 const stateTone: Record<DayCell['primary'], string> = {
   done: 'is-done',
   in_progress: 'is-live',
@@ -526,10 +549,13 @@ useSheetBack(showTargetEditor, () => { showTargetEditor.value = false; });
               <span class="act__title">取消</span>
               <span class="tiny">从本周安排移除，保留审计</span>
             </button>
-            <button v-if="acting.disposition !== 'scheduled'" class="act" @click="apply('restore')">
+            <button v-if="canRestoreOccurrence(acting)" class="act" @click="apply('restore')">
               <span class="act__title">恢复</span>
               <span class="tiny">重新计入最低目标</span>
             </button>
+            <p v-else-if="acting.disposition !== 'scheduled'" class="tiny acts__locked">
+              这项安排不能直接恢复（旧模板、换模板取消或当天已有开始/完成的安排）。
+            </p>
           </div>
 
           <div class="divider" />

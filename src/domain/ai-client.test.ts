@@ -205,6 +205,16 @@ describe('AC-AI02 · 超时与取消', () => {
     const r = await p;
     if (!r.ok) expect(r.message).toContain('还在');
   });
+
+  it('已提前取消的 signal 直接返回 cancelled，不发出请求', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const spy = vi.fn(async () => ({ status: 200, text: okBody('不应该发送') }));
+    const r = await callModel({ ...base, transport: spy, signal: ac.signal });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.failure).toBe('cancelled');
+    expect(spy).not.toHaveBeenCalled();
+  });
 });
 
 describe('AC-AI04 · 不自动重试', () => {

@@ -133,6 +133,19 @@ test.describe('AI 教练', () => {
     await expect(page.getByRole('button', { name: '配置模型' })).toBeVisible();
   });
 
+  test('远端明文 http 端点被拒绝，不能进入外发确认', async ({ page }) => {
+    await page.getByRole('button', { name: '配置模型' }).click();
+    await page.locator('.seg__item', { hasText: '自定义' }).click();
+    const panel = page.locator('.sheet__panel');
+    const inputs = panel.locator('input');
+    await inputs.nth(0).fill('http://api.example.com/v1/chat/completions');
+    await inputs.nth(1).fill('ok');
+    await inputs.nth(2).fill(TOKEN);
+    await panel.getByRole('button', { name: '保存配置' }).click();
+    await expect(page.locator('.toast')).toContainText('https://');
+    await expect(page.getByRole('button', { name: '确认并保存' })).toHaveCount(0);
+  });
+
   test('清空本机数据后回到教练页，旧对话不会残留在新数据上', async ({ page }) => {
     await setFixture(page);
     const chat = page.locator('.coach-chat').first();

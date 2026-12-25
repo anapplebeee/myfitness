@@ -126,3 +126,39 @@ describe('applyExternalSnapshot', () => {
     expect(snapshotShapeIssue({ schemaVersion: 2 })).toMatch(/升级应用/);
   });
 });
+
+describe('周目标修复', () => {
+  const occurrence = {
+    id: 'remote-occ', planVersionId: 't@v1', weekStart: '2026-12-14',
+    originalDate: '2026-12-14', scheduledDate: '2026-12-14', slotId: 't-d0',
+    title: '第 1 天', exerciseIds: [], disposition: 'scheduled',
+  };
+
+  it('远端快照有排课但缺 weekGoals 时自动补齐周目标', async () => {
+    const { store } = await import('./appStore');
+    const error = store.applyExternalSnapshot({
+      schemaVersion: 1,
+      ruleVersion: 1,
+      accountingTimezone: 'Asia/Shanghai',
+      datasetId: 'ds_remote',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      records: { occurrences: [occurrence] },
+    });
+    expect(error).toBeNull();
+    expect(store.state.weekGoals).toHaveLength(1);
+    expect(store.state.weekGoals[0]).toMatchObject({
+      weekStart: '2026-12-14', originalPlannedCount: 1, minimumTarget: 1,
+    });
+  });
+
+  it('没有活动模板但已有排课时，ensurePlanAheadImpl 也会补建周目标', async () => {
+    const { state } = await import('./runtime');
+    const { ensurePlanAheadImpl } = await import('./runtime');
+    state.activeTemplateId = null;
+    state.occurrences = [occurrence] as typeof state.occurrences;
+    state.weekGoals = [];
+    ensurePlanAheadImpl(state);
+    expect(state.weekGoals).toHaveLength(1);
+    expect(state.weekGoals[0]!.weekStart).toBe('2026-12-14');
+  });
+});

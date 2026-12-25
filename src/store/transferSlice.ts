@@ -10,6 +10,7 @@ import {
   type ImportPreview,
 } from '../domain/transfer';
 import { snapshotShapeIssue } from '../domain/snapshot';
+import { ensureWeekGoals } from '../domain/plan';
 import { state, schedulePersist, ensureDatasetId, flush, generation, dataEpoch, ready, saveError, ensurePlanAheadImpl } from './runtime';
 
 type TransferResult = { ok: true; generation: number } | { ok: false; error: string };
@@ -20,6 +21,15 @@ function normalizeWeeklyTarget(): void {
   const goal = state.weeklyGoal;
   if (typeof goal !== 'number' || !Number.isInteger(goal) || goal < 0 || goal > 7) return;
   if (state.profile.weeklyTarget !== goal) state.profile = { ...state.profile, weeklyTarget: goal };
+}
+
+/** 补齐有安排但缺周目标的数据（旧备份、旧快照或外部快照），避免周目标永久为空。 */
+function repairWeekGoals(): void {
+  const goals = ensureWeekGoals([...state.weekGoals], state.occurrences ?? []);
+  const changed =
+    goals.length !== state.weekGoals.length ||
+    goals.some((g, i) => g !== state.weekGoals[i]);
+  if (changed) state.weekGoals = goals;
 }
 
 /**
@@ -104,6 +114,7 @@ export const transferSlice = {
     Object.assign(state, result.state);
     if (backupKey) state.lastBackupKey = backupKey;
     normalizeWeeklyTarget();
+    repairWeekGoals();
     schedulePersist();
     dataEpoch.value += 1;
     return null;
@@ -167,6 +178,7 @@ export const transferSlice = {
     assign('activeTemplateId', r.activeTemplateId);
     assign('activeTemplateSince', r.activeTemplateSince);
     normalizeWeeklyTarget();
+    repairWeekGoals();
     schedulePersist();
     dataEpoch.value += 1;
     return null;
@@ -193,6 +205,7 @@ export const transferSlice = {
     // 替换前未采纳过热量建议的旧备份不含这个可选字段。
     Object.assign(state, { tdeeAdoption: undefined, ...backup.state });
     normalizeWeeklyTarget();
+    repairWeekGoals();
     dataEpoch.value += 1;
     schedulePersist();
     return null;

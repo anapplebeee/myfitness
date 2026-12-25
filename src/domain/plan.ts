@@ -308,6 +308,12 @@ export function runOccurrenceCommand(options: {
   sessions: Session[];
   recordedAt: string;
   idFactory: (prefix: string) => string;
+  /**
+   * 当前活动模板的 planVersionId（如 `full-2@v1`），传 null 表示当前没有活动模板。
+   * 传入时恢复只允许当前版本的安排，避免把旧模板的取消项重新排进当前计划；
+   * 不传则保持旧调用方的纯领域语义。
+   */
+  currentPlanVersionId?: string | null;
 }): CommandResult {
   const { command, occurrences, goals, sessions, recordedAt } = options;
   const target = occurrences.find((o) => o.id === command.id);
@@ -334,7 +340,28 @@ export function runOccurrenceCommand(options: {
         disposedAt: recordedAt,
       };
       break;
-    case 'restore':
+    case 'restore': {
+      if (target.cancelledByTemplateSwitch) {
+        return { occurrences, goals, error: '换模板取消的旧安排不能直接恢复；请切换回原模板或重新安排' };
+      }
+      if (options.currentPlanVersionId !== undefined && target.planVersionId !== options.currentPlanVersionId) {
+        return { occurrences, goals, error: '这项安排属于旧模板，不能直接恢复；请切换回原模板或重新安排' };
+      }
+      const startedIds = new Set(
+        sessions
+          .filter((s) => !s.deletedAt && s.occurrenceId &&
+            (s.status === 'active' || s.status === 'paused' || s.status === 'completed'))
+          .map((s) => s.occurrenceId),
+      );
+      const conflict = occurrences.some((o) =>
+        o.id !== target.id &&
+        o.disposition === 'scheduled' &&
+        o.scheduledDate === target.scheduledDate &&
+        startedIds.has(o.id),
+      );
+      if (conflict) {
+        return { occurrences, goals, error: '这一天已有开始或完成的安排，不能再恢复这一项' };
+      }
       updated = {
         ...target,
         disposition: 'scheduled',
@@ -342,6 +369,7 @@ export function runOccurrenceCommand(options: {
         disposedAt: recordedAt,
       };
       break;
+    }
     case 'postpone': {
       if (!inWeek(command.date, target.weekStart)) {
         return { occurrences, goals, error: '只能顺延到同一周内；跨周请用豁免或保留未完成' };

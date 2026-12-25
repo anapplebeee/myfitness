@@ -78,6 +78,26 @@ describe('CRITICAL · merge 模式必须保留 goals', () => {
 });
 
 describe('CRITICAL · replace 模式的 goals 处理', () => {
+  const occurrence: PlannedOccurrence = {
+    id: 'remote-occ', planVersionId: 't@v1', weekStart: '2026-12-14',
+    originalDate: '2026-12-14', scheduledDate: '2026-12-14', slotId: 't-d0',
+    title: '第 1 天', exerciseIds: [], disposition: 'scheduled',
+  };
+
+  it('有排课但 weekGoals 为空时，导入（replace 与 merge）自动补齐周目标', () => {
+    const current = state();
+    const raw = legalEnvelope(state({ occurrences: [occurrence], weekGoals: [] }));
+    const preview = previewOf(raw, current);
+    expect(preview.ok).toBe(true);
+    for (const mode of ['replace', 'merge'] as const) {
+      const r = applyImport(preview, current, mode);
+      expect(r.state.weekGoals).toHaveLength(1);
+      expect(r.state.weekGoals[0]).toMatchObject({
+        weekStart: '2026-12-14', originalPlannedCount: 1, minimumTarget: 1,
+      });
+    }
+  });
+
   it('文件带 goals 时应采用', () => {
     const current = state({ goals: [] });
     const raw = legalEnvelope(state({ goals: [strengthGoal] }));

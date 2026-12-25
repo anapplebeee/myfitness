@@ -4,11 +4,11 @@ import { store } from '../store/appStore';
 import { emptyState } from '../store/seed';
 import { snapshotFor } from '../domain/sync';
 import { snapshotHash } from '../domain/snapshot';
-import { loadCloudCheckpoint } from '../store/cloudAuthStore';
+import { loadCloudCheckpoint, saveCloudCheckpoint } from '../store/cloudAuthStore';
 import CloudBackupPanel from './CloudBackupPanel.vue';
 
 const fake = vi.hoisted(() => ({
-  getDataset: vi.fn(), replaceDataset: vi.fn(), saveState: vi.fn(), toast: vi.fn(),
+  getDataset: vi.fn(), replaceDataset: vi.fn(), logout: vi.fn(), saveState: vi.fn(), toast: vi.fn(),
 }));
 vi.mock('../domain/cloud-client', async (original) => ({
   ...await original<typeof import('../domain/cloud-client')>(),
@@ -111,6 +111,19 @@ describe('商业云面板：仅模拟传输与存储，使用真实 store 和预
     expect(store.state.profile.name).toBe(localName);
     expect(loadCloudCheckpoint().remoteRevision).toBe(0);
     expect(fake.toast).not.toHaveBeenCalledWith('已应用云端数据');
+    wrapper.unmount();
+  });
+
+  it('离线退出登录时仍清掉本地会话、预览和检查点，并说明未通知服务器', async () => {
+    const { wrapper, click } = await panel();
+    saveCloudCheckpoint({ ...loadCloudCheckpoint(), remoteRevision: 7 });
+    fake.logout.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await click('退出');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('已在本机退出登录，但未能通知服务器撤销令牌'));
+    expect(loadCloudCheckpoint().remoteRevision).toBe(0);
+    expect(wrapper.text()).not.toContain('使用云端');
+    expect(fake.toast).not.toHaveBeenCalledWith('已退出登录');
+    expect(fake.toast).toHaveBeenCalledWith(expect.stringContaining('已在本机退出登录'), 'error');
     wrapper.unmount();
   });
 });

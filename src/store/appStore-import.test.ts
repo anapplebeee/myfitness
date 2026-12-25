@@ -339,28 +339,35 @@ it('清空个人日记时保留个人档案与体重目标，但不保留已删�
 });
 
 it('清空本机后立即按当前模板重建本周排期，且与刷新后一致；dataEpoch 递增', async () => {
-  const { store } = await import('./appStore');
-  const { businessDate, weekStartOf } = await import('../domain/units');
-  await store.init();
-  const templateId = store.state.activeTemplateId!;
-  expect(templateId).toBeTruthy();
-  store.completeOnboarding({ templateId, weeklyGoal: 2, keepDemoData: false });
-  await store.flush();
-  const thisWeek = weekStartOf(businessDate());
-  const before = store.state.occurrences.length;
-  expect(before).toBeGreaterThan(0);
-  const epoch = store.dataEpoch.value;
-  expect((await store.commitTransfer(store.wipeLocal)).ok).toBe(true);
-  const immediate = store.state.occurrences
-    .filter((o) => o.weekStart === thisWeek && o.disposition === 'scheduled').map((o) => o.id);
-  expect(immediate.length).toBeGreaterThan(0);
-  expect(store.goalForWeek(thisWeek)).not.toBeNull();
-  expect(store.state.activeTemplateId).toBe(templateId);
-  expect(store.state.sessions).toEqual([]);
-  expect(store.dataEpoch.value).toBe(epoch + 1);
-  const snapshot = JSON.stringify(store.state.occurrences);
-  await store.init();
-  expect(JSON.stringify(store.state.occurrences)).toBe(snapshot);
+  // 默认模板的 4 个训练日是周一到周四；不固定时间的话周五到周日运行会没有本周剩余排课。
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-14T10:00:00'));
+  try {
+    const { store } = await import('./appStore');
+    const { businessDate, weekStartOf } = await import('../domain/units');
+    await store.init();
+    const templateId = store.state.activeTemplateId!;
+    expect(templateId).toBeTruthy();
+    store.completeOnboarding({ templateId, weeklyGoal: 2, keepDemoData: false });
+    await store.flush();
+    const thisWeek = weekStartOf(businessDate());
+    const before = store.state.occurrences.length;
+    expect(before).toBeGreaterThan(0);
+    const epoch = store.dataEpoch.value;
+    expect((await store.commitTransfer(store.wipeLocal)).ok).toBe(true);
+    const immediate = store.state.occurrences
+      .filter((o) => o.weekStart === thisWeek && o.disposition === 'scheduled').map((o) => o.id);
+    expect(immediate.length).toBeGreaterThan(0);
+    expect(store.goalForWeek(thisWeek)).not.toBeNull();
+    expect(store.state.activeTemplateId).toBe(templateId);
+    expect(store.state.sessions).toEqual([]);
+    expect(store.dataEpoch.value).toBe(epoch + 1);
+    const snapshot = JSON.stringify(store.state.occurrences);
+    await store.init();
+    expect(JSON.stringify(store.state.occurrences)).toBe(snapshot);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('校验和不匹配的备份不能替换本机数据，只允许合并', async () => {

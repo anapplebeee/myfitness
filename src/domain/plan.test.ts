@@ -226,6 +226,73 @@ describe('AC-W05 · 计划命令与约束', () => {
     expect(restored.occurrences.find((o) => o.id === target.id)!.disposition).toBe('scheduled');
   });
 
+  it('当前模板版本可恢复，旧模板版本或没有活动模板时拒绝恢复', () => {
+    const { occ, goals } = setup();
+    const target = occ[0]!;
+    const canceled = runOccurrenceCommand({
+      command: { kind: 'cancel', id: target.id, reason: '主动取消' },
+      occurrences: occ,
+      goals,
+      sessions: [],
+      recordedAt: '2026-10-21T10:00:00Z',
+      idFactory,
+    });
+    const base = {
+      command: { kind: 'restore' as const, id: target.id },
+      occurrences: canceled.occurrences,
+      goals: canceled.goals,
+      sessions: [],
+      recordedAt: '2026-10-21T11:00:00Z',
+      idFactory,
+    };
+    expect(runOccurrenceCommand({ ...base, currentPlanVersionId: 't1@v1' }).error).toBeUndefined();
+    expect(runOccurrenceCommand({ ...base, currentPlanVersionId: 'other@v1' }).error).toContain('旧模板');
+    expect(runOccurrenceCommand({ ...base, currentPlanVersionId: null }).error).toContain('旧模板');
+  });
+
+  it('恢复不能和当天已开始或已完成的另一安排撞车', () => {
+    const { occ, goals } = setup();
+    const target = occ[0]!;
+    const canceled = runOccurrenceCommand({
+      command: { kind: 'cancel', id: target.id, reason: '主动取消' },
+      occurrences: occ,
+      goals,
+      sessions: [],
+      recordedAt: '2026-10-21T10:00:00Z',
+      idFactory,
+    });
+    const other = {
+      ...occ[1]!,
+      id: 'other_same_day',
+      scheduledDate: target.scheduledDate,
+      disposition: 'scheduled' as const,
+    };
+    for (const status of ['active', 'paused', 'completed'] as const) {
+      const started = { ...session('live', target.scheduledDate, other.id), status };
+      const r = runOccurrenceCommand({
+        command: { kind: 'restore', id: target.id },
+        occurrences: [...canceled.occurrences, other],
+        goals: canceled.goals,
+        sessions: [started],
+        recordedAt: '2026-10-21T11:00:00Z',
+        idFactory,
+        currentPlanVersionId: 't1@v1',
+      });
+      expect(r.error).toContain('开始或完成');
+    }
+    const deleted = { ...session('gone', target.scheduledDate, other.id), deletedAt: '2026-10-21T11:30:00Z' };
+    const allowed = runOccurrenceCommand({
+      command: { kind: 'restore', id: target.id },
+      occurrences: [...canceled.occurrences, other],
+      goals: canceled.goals,
+      sessions: [deleted],
+      recordedAt: '2026-10-21T12:00:00Z',
+      idFactory,
+      currentPlanVersionId: 't1@v1',
+    });
+    expect(allowed.error).toBeUndefined();
+  });
+
   it('顺延跨周被拒绝', () => {
     const { occ, goals } = setup();
     const target = occ[0]!;
@@ -325,6 +392,27 @@ describe('AC-T02 · 换模板只影响未来', () => {
     expect(back.occurrences.find((o) => o.id === current[1]!.id)).toMatchObject({
       disposition: 'cancelled', dispositionReason: '主动休息',
     });
+  });
+
+  it('切换模板后系统取消的旧安排不能通过恢复命令复活', () => {
+    const plan = startingPlan();
+    const next = switchOnMonday(plan, b);
+    const old = next.occurrences.find(
+      (o) => o.weekStart === WEEK && o.planVersionId === 'a@v1' && o.cancelledByTemplateSwitch === true,
+    );
+    expect(old).toBeTruthy();
+    const r = runOccurrenceCommand({
+      command: { kind: 'restore', id: old!.id },
+      occurrences: next.occurrences,
+      goals: next.goals,
+      sessions: [],
+      recordedAt: WEEK + 'T11:00:00Z',
+      idFactory,
+      currentPlanVersionId: 'b@v1',
+    });
+    expect(r.error).toContain('换模板');
+    expect(r.occurrences).toBe(next.occurrences);
+    expect(r.goals).toBe(next.goals);
   });
 
   it('切换导致零排课后再启用，恢复先前明确选择的最低目标，而非原始计划上限', () => {

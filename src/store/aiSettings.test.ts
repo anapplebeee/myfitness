@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   clearAiSettings,
+  aiEndpointIssue,
   endpointHost,
+  endpointOrigin,
   isAiConfigured,
   loadAiSettings,
   maskKey,
@@ -106,6 +108,45 @@ describe('AC-AI01 · 首次外发确认', () => {
 
   it('缺端点不算已配置', () => {
     expect(isAiConfigured({ ...valid(), endpoint: '' })).toBe(false);
+  });
+
+  it('远端明文 http 端点即使曾确认过也不算已配置；本机 http 与 https 允许', () => {
+    const remoteHttp = 'http://api.example.com/v1/chat/completions';
+    expect(isAiConfigured({
+      ...valid(), endpoint: remoteHttp, confirmedEndpoint: remoteHttp,
+    })).toBe(false);
+    const localHttp = 'http://127.0.0.1:11434/v1/chat/completions';
+    expect(isAiConfigured({
+      ...valid(), endpoint: localHttp, confirmedEndpoint: localHttp,
+    })).toBe(true);
+    expect(isAiConfigured({
+      ...valid(), endpoint: 'https://api.example.com/v2/chat?api-version=1',
+      confirmedEndpoint: 'https://api.example.com/v2/chat?api-version=1',
+    })).toBe(true);
+  });
+});
+
+describe('AC-AI01 · 端点安全校验', () => {
+  it('只允许 https 与本机回环 http，拒绝远端明文、非法协议和凭证段', () => {
+    expect(aiEndpointIssue('https://api.deepseek.com/chat/completions')).toBeNull();
+    expect(aiEndpointIssue('https://gateway.example.com/v1/chat?api-version=2024-10-21')).toBeNull();
+    expect(aiEndpointIssue('http://localhost:11434/v1/chat/completions')).toBeNull();
+    expect(aiEndpointIssue('http://127.0.0.1:11434/v1/chat/completions')).toBeNull();
+    expect(aiEndpointIssue('http://[::1]:11434/v1/chat/completions')).toBeNull();
+
+    expect(aiEndpointIssue('http://api.example.com/v1/chat/completions')).toMatch(/https/);
+    expect(aiEndpointIssue('http://192.168.1.10:8080/v1/chat')).toMatch(/https/);
+    expect(aiEndpointIssue('http://localhost.evil.example/v1/chat')).toMatch(/https/);
+    expect(aiEndpointIssue('ftp://api.example.com/chat')).toMatch(/https/);
+    expect(aiEndpointIssue('https://user:pass@api.example.com/chat')).toMatch(/账号|密码/);
+    expect(aiEndpointIssue('https://api.example.com/chat#frag')).toMatch(/#/);
+    expect(aiEndpointIssue('not-a-url')).toMatch(/https/);
+    expect(aiEndpointIssue('')).toMatch(/填写/);
+  });
+
+  it('确认文案展示协议与主机', () => {
+    expect(endpointOrigin('https://api.deepseek.com/chat/completions?x=1')).toBe('https://api.deepseek.com');
+    expect(endpointOrigin('http://127.0.0.1:11434/v1/chat')).toBe('http://127.0.0.1:11434');
   });
 });
 

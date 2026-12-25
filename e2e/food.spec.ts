@@ -85,9 +85,14 @@ test.describe('饮食记录', () => {
     await expect(dinner).not.toContainText('660 kcal');
     await expect(page.locator('.nutrition__kcal')).toHaveText('1790/ 2200 kcal');
     await expect(page.locator('.nutrition')).not.toContainText('计划估算未计入');
-    await expect.poll(async () => (await readState(page))?.foods).toHaveLength(beforeFoods + 1);
-    const entries = (await readState(page))?.foods as Array<{ source?: string }>;
-    expect(entries.some((entry) => entry.source === 'plan')).toBe(false);
+    await expect.poll(async () => {
+      const foods = ((await readState(page))?.foods ?? []) as Array<{ source?: string; label?: string }>;
+      return {
+        length: foods.length,
+        hasPlan: foods.some((entry) => entry.source === 'plan'),
+        hasManual: foods.some((entry) => entry.label === '手工记录'),
+      };
+    }).toEqual({ length: beforeFoods + 1, hasPlan: false, hasManual: true });
   });
 
   test('历史不套用今天的目标；补记饮水及撤销只影响所选日期', async ({ page }) => {

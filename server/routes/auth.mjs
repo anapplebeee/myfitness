@@ -59,11 +59,18 @@ export function registerAuthRoutes(router) {
     /*
      * 邮箱级限流：超限时**仍然返回 202**，只是不再发信。
      * 若这里返回 429，攻击者就能靠"是否被限"判断该邮箱近期是否被请求过。
+     *
+     * 三层限流按"分钟 → 小时 → 日"短路记录：被分钟拦下的请求没有真正
+     * 发信，不能继续占用小时/日配额；否则连续点几次会把小时甚至日额度
+     * 打满，明明只收到第一封却长时间无法再获取验证码。
      */
-    const perMinute = ctx.limiter.hit(rateKey('code:min', email), 1, 60_000, ctx.nowMs);
-    const perHour = ctx.limiter.hit(rateKey('code:hour', email), 5, 3_600_000, ctx.nowMs);
-    const perDay = ctx.limiter.hit(rateKey('code:day', email), 10, 86_400_000, ctx.nowMs);
-    const shouldSend = perMinute.allowed && perHour.allowed && perDay.allowed;
+    let shouldSend = ctx.limiter.hit(rateKey('code:min', email), 1, 60_000, ctx.nowMs).allowed;
+    if (shouldSend) {
+      shouldSend = ctx.limiter.hit(rateKey('code:hour', email), 5, 3_600_000, ctx.nowMs).allowed;
+    }
+    if (shouldSend) {
+      shouldSend = ctx.limiter.hit(rateKey('code:day', email), 10, 86_400_000, ctx.nowMs).allowed;
+    }
 
     if (shouldSend) {
       const issued = await ctx.store.transaction([`otp:${email}`], (state) => {

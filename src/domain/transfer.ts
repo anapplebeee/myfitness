@@ -13,6 +13,7 @@ import type { AppState, Profile, Session } from './types';
 import type { Goal } from './goals';
 import { EXERCISE_BY_ID } from '../content/exercises';
 import { isCustomExerciseId } from './custom-exercises';
+import { ensureWeekGoals } from './plan';
 
 export const EXPORT_FORMAT = 'myfit-export';
 
@@ -600,7 +601,9 @@ export function applyImport(
         weights: rec.weights ?? [],
         foods: rec.foods ?? [],
         occurrences: rec.occurrences ?? [],
-        weekGoals: rec.weekGoals ?? [],
+        // 旧备份或部分快照可能缺少 weekGoals：有安排却无周目标会让周目标页
+        // 显示未计划且无法补建，导入时按安排补齐派生目标。
+        weekGoals: ensureWeekGoals(rec.weekGoals ?? [], rec.occurrences ?? []),
         customTemplates: rec.customTemplates ?? [],
         /* 旧导出没有自定义食物/动作时保留本地，不能因为一次导入就清空 */
         customFoods: Array.isArray(rec.customFoods) ? rec.customFoods : current.customFoods,
@@ -704,6 +707,8 @@ export function applyImport(
       nextGoals.push(incoming);
     }
   }
+  // 与 replace 一致：合并进来的安排如果缺周目标，按现有周目标 + 安排补齐。
+  const ensuredWeekGoals = ensureWeekGoals(nextGoals, nextOcc);
 
   const tplIds = new Set(current.customTemplates.map((t) => t.id));
   const nextTpl = [...current.customTemplates];
@@ -770,7 +775,7 @@ export function applyImport(
       weights: nextWeights.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
       foods: nextFoods,
       occurrences: nextOcc,
-      weekGoals: nextGoals.sort((a, b) => (a.weekStart < b.weekStart ? -1 : a.weekStart > b.weekStart ? 1 : 0)),
+      weekGoals: ensuredWeekGoals.sort((a, b) => (a.weekStart < b.weekStart ? -1 : a.weekStart > b.weekStart ? 1 : 0)),
       customTemplates: nextTpl,
       customFoods: nextCustomFoods,
       customExercises: nextCustomExercises,

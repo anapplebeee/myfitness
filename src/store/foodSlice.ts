@@ -52,7 +52,12 @@ export const foodSlice = {
   /** 撤销删除：按原 id 放回，避免重复条目。 */
   restoreFood(entry: FoodEntry): void {
     if (state.foods.some((f) => f.id === entry.id)) return;
-    state.foods.push(entry);
+    // 按计划完成的占位如果在删除后又补录了同餐次的实际饮食，撤销删除旧占位
+    // 会把同一餐算两遍；此时占位已不代表当前记录，放弃恢复。
+    if (entry.source === 'plan' && state.foods.some(
+      (f) => f.date === entry.date && f.slot === entry.slot && f.source !== 'plan',
+    )) return;
+    state.foods.push({ ...entry });
     state.foods.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
     schedulePersist();
   },

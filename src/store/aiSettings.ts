@@ -117,7 +117,36 @@ export function clearAiSettings(): void {
  */
 export function isAiConfigured(s: AiSettings): boolean {
   if (!s.endpoint.trim() || !s.model.trim() || !s.apiKey.trim()) return false;
+  if (aiEndpointIssue(s.endpoint)) return false;
   return s.egressConfirmed && s.confirmedEndpoint === s.endpoint.trim();
+}
+
+/**
+ * 校验 AI 端点地址；返回错误文案或 null。
+ *
+ * 浏览器直连会把 API Key 与训练/饮食摘要发到该地址，只允许 https://；
+ * 本机模型（Ollama 等）保留 localhost / 127.0.0.1 / ::1 的 http。
+ * 允许查询参数，兼容需要 api-version 的 OpenAI 兼容网关；拒绝用户信息段和片段。
+ */
+export function aiEndpointIssue(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return '请填写端点地址';
+  if (raw.length > 512) return '端点地址过长';
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '端点必须是完整的 https:// 地址（本机 localhost / 127.0.0.1 可用 http）';
+  }
+  if (url.username || url.password) return '端点地址不能包含账号或密码';
+  if (url.hash) return '端点地址不能包含 # 片段';
+  const host = url.hostname.toLowerCase();
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+  if (url.protocol === 'http:') {
+    return loopback ? null : '端点必须使用 https://（仅本机 localhost / 127.0.0.1 可用 http）';
+  }
+  if (url.protocol !== 'https:') return '端点必须使用 https://（仅本机 localhost / 127.0.0.1 可用 http）';
+  return null;
 }
 
 /** 掩码显示 Key，界面与日志都只能看到这个。 */
@@ -135,6 +164,16 @@ export function maskKey(key: string): string {
 export function endpointHost(endpoint: string): string {
   try {
     return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
+
+/** 确认文案使用协议 + 主机，明确告诉用户是 https 还是本机 http。 */
+export function endpointOrigin(endpoint: string): string {
+  try {
+    const url = new URL(endpoint.trim());
+    return `${url.protocol}//${url.host}`;
   } catch {
     return endpoint;
   }

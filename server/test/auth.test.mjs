@@ -54,6 +54,46 @@ describe('发码', () => {
     assert.equal(badEmail.status, 422);
     assert.equal(badPurpose.status, 422);
   });
+
+  it('分钟窗口内被拦下的请求不消耗小时配额，分钟窗口过后仍能发信', async () => {
+    const clock = createClock();
+    server = await createTestServer({ clock });
+    const email = 'minute-window@example.com';
+    for (let i = 0; i < 5; i += 1) {
+      const res = await request(server.url, '/api/cloud/v1/auth/code', { body: { email } });
+      assert.equal(res.status, 202);
+    }
+    assert.equal(server.mailer.sent.length, 1, '同一分钟内只有第一封真正发出');
+    clock.advance(61_000);
+    const next = await request(server.url, '/api/cloud/v1/auth/code', { body: { email } });
+    assert.equal(next.status, 202);
+    assert.equal(server.mailer.sent.length, 2, '分钟窗口过后的请求应重新发信');
+  });
+
+  it('小时窗口内被拦下的请求不消耗日配额，小时窗口恢复后仍能发信', async () => {
+    const clock = createClock();
+    server = await createTestServer({ clock });
+    const email = 'hour-window@example.com';
+    // 每次间隔 61 秒发满 5 封，占满小时配额（也在日配额内）。
+    for (let i = 0; i < 5; i += 1) {
+      if (i > 0) clock.advance(61_000);
+      const res = await request(server.url, '/api/cloud/v1/auth/code', { body: { email } });
+      assert.equal(res.status, 202);
+    }
+    assert.equal(server.mailer.sent.length, 5);
+    // 小时已满时再连续请求 6 次（分钟窗口均已过）：不应继续占用日配额。
+    for (let i = 0; i < 6; i += 1) {
+      clock.advance(61_000);
+      const res = await request(server.url, '/api/cloud/v1/auth/code', { body: { email } });
+      assert.equal(res.status, 202);
+    }
+    assert.equal(server.mailer.sent.length, 5, '小时限流期间不应发信');
+    // 等到首封满 1 小时，小时窗口释放 1 个名额；若日配额未被误记，应能再发一封。
+    clock.advance(2_991_000);
+    const afterHour = await request(server.url, '/api/cloud/v1/auth/code', { body: { email } });
+    assert.equal(afterHour.status, 202);
+    assert.equal(server.mailer.sent.length, 6, '小时窗口恢复后应能发信，日配额不应被未发信请求占满');
+  });
 });
 
 describe('验证码校验', () => {

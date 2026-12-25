@@ -129,6 +129,7 @@ export const planSlice = {
   },
 
   runPlanCommand(command: OccurrenceCommand): string | null {
+    const active = state.activeTemplateId ? resolveTemplate(state.activeTemplateId) : null;
     const result = runOccurrenceCommand({
       command,
       occurrences: [...state.occurrences],
@@ -136,6 +137,7 @@ export const planSlice = {
       sessions: [...state.sessions],
       recordedAt: new Date().toISOString(),
       idFactory: uid,
+      currentPlanVersionId: active ? `${active.id}@v${active.version}` : null,
     });
     if (result.error) return result.error;
     state.occurrences = result.occurrences;

@@ -15,7 +15,8 @@ import { useSheetBack } from '../composables/useBackLayer';
 import { businessDate } from '../domain/units';
 import {
   PROVIDER_PRESETS,
-  endpointHost,
+  aiEndpointIssue,
+  endpointOrigin,
   isAiConfigured,
   loadAiSettings,
   maskKey,
@@ -94,7 +95,7 @@ function applyProvider(p: AiProvider): void {
   confirmingEgress.value = false;
 }
 
-const host = computed(() => endpointHost(draftSettings.value.endpoint));
+const host = computed(() => endpointOrigin(draftSettings.value.endpoint));
 
 function confirmAndSave(): void {
   const e = draftSettings.value.endpoint.trim();
@@ -107,11 +108,9 @@ function confirmAndSave(): void {
     push('端点、模型名、Key 都要填', 'error');
     return;
   }
-  try {
-    const u = new URL(e);
-    if (!/^https?:$/.test(u.protocol)) throw new Error('protocol');
-  } catch {
-    push('端点必须是完整的 http(s) 地址', 'error');
+  const endpointIssue = aiEndpointIssue(e);
+  if (endpointIssue) {
+    push(endpointIssue, 'error');
     return;
   }
 

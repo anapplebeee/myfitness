@@ -92,6 +92,51 @@ describe('AC-T02 · 模板校验', () => {
     t.days[0]!.exercises[0]!.restSeconds = 999;
     expect(validateTemplate(t).some((i) => i.message.includes('休息'))).toBe(true);
   });
+
+  it('不存在的日历日期不能借 Date 归一化绕过校验，闰日合法', () => {
+    const bad = tpl();
+    bad.days[1]!.slot = 1;
+    bad.days[1]!.date = '2026-02-31';
+    expect(validateTemplate(bad).some((i) => i.path === 'day.d1.date' && i.message.includes('日期不合法'))).toBe(true);
+
+    const leap = tpl();
+    leap.days[1]!.slot = 1;
+    leap.days[1]!.date = '2028-02-29';
+    expect(validateTemplate(leap)).toHaveLength(0);
+  });
+
+  it('非整数或缺失的组数、次数、休息与递增重量都报错', () => {
+    const t = tpl();
+    const ex = t.days[0]!.exercises[0]!;
+    (ex as { sets: number }).sets = 3.5;
+    ex.repMin = 8.5;
+    (ex as { restSeconds: number }).restSeconds = Number.NaN;
+    ex.incrementGrams = -1;
+    const issues = validateTemplate(t);
+    expect(issues.some((i) => i.path.endsWith('.sets') && i.message.includes('组数'))).toBe(true);
+    expect(issues.some((i) => i.path.endsWith('.repMin') && i.message.includes('下限'))).toBe(true);
+    expect(issues.some((i) => i.path.endsWith('.rest') && i.message.includes('休息'))).toBe(true);
+    expect(issues.some((i) => i.path.endsWith('.incrementGrams') && i.message.includes('递增重量'))).toBe(true);
+
+    const missing = tpl();
+    delete (missing.days[0]!.exercises[0] as Partial<typeof ex>).sets;
+    expect(validateTemplate(missing).some((i) => i.path.endsWith('.sets'))).toBe(true);
+  });
+
+  it('生效起止日期必须是真实日历日期且截止不能早于起始', () => {
+    const badFrom = tpl();
+    badFrom.effectiveFrom = '2026-02-31';
+    expect(validateTemplate(badFrom).some((i) => i.path === 'effectiveFrom' && i.message.includes('起始日期'))).toBe(true);
+
+    const badTo = tpl();
+    badTo.effectiveTo = '2026-13-01';
+    expect(validateTemplate(badTo).some((i) => i.path === 'effectiveTo' && i.message.includes('截止日期不合法'))).toBe(true);
+
+    const reversed = tpl();
+    reversed.effectiveFrom = '2026-12-20';
+    reversed.effectiveTo = '2026-12-19';
+    expect(validateTemplate(reversed).some((i) => i.message.includes('不能早于起始日'))).toBe(true);
+  });
 });
 
 describe('模板编辑不修改原对象', () => {

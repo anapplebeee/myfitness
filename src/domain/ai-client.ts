@@ -141,6 +141,8 @@ export interface CallOptions {
  * 因为用户的下一步动作完全不同（取消是自己点的，超时是服务问题）。
  */
 export async function callModel(opts: CallOptions): Promise<AiResult> {
+  // 预先已取消的 signal 不会触发 abort 事件，必须在发请求前直接返回。
+  if (opts.signal?.aborted) return err('cancelled');
   const transport = opts.transport ?? httpTransport;
   const timeoutMs = opts.timeoutMs ?? AI_TIMEOUT_MS;
 

@@ -25,6 +25,13 @@ export function weekdaySlotOf(date: string): number {
   return (d.getDay() + 6) % 7;
 }
 
+/** 严格日历日期：拒绝 2026-02-31 这类会被 Date 归一化成 3 月的值。 */
+export function isCalendarDate(value: string): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 export function startBlockReason(day: PlanDay): string | null {
   if (isPlaceholderDay(day)) {
     return `${day.title} 还没有动作清单，等补充后再开始。不能开一场空课。`;
@@ -46,7 +53,7 @@ export function validateTemplate(t: Template): TemplateIssue[] {
 
   const slots = new Set<number>();
   for (const day of t.days) {
-    if (day.slot < 0 || day.slot > 6) {
+    if (!Number.isInteger(day.slot) || day.slot < 0 || day.slot > 6) {
       issues.push({ path: `day.${day.id}.slot`, message: '训练日必须在周一到周日之间' });
     }
     if (slots.has(day.slot)) {
@@ -55,7 +62,7 @@ export function validateTemplate(t: Template): TemplateIssue[] {
     slots.add(day.slot);
 
     if (day.date) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day.date)) {
+      if (!isCalendarDate(day.date)) {
         issues.push({ path: `day.${day.id}.date`, message: `${day.title} 的日期不合法` });
       } else if (weekdaySlotOf(day.date) !== day.slot) {
         issues.push({ path: `day.${day.id}.slot`, message: `${day.title} 的星期与日期不一致` });
@@ -80,17 +87,20 @@ export function validateTemplate(t: Template): TemplateIssue[] {
       if (!lookupExercise(ex.exerciseId)) {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}`, message: `动作不存在：${ex.exerciseId}` });
       }
-      if (ex.sets < 1 || ex.sets > MAX_SETS) {
+      if (!Number.isInteger(ex.sets) || ex.sets < 1 || ex.sets > MAX_SETS) {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}.sets`, message: `${name} 的组数需在 1–${MAX_SETS} 之间` });
       }
-      if (ex.repMin < MIN_REPS || ex.repMin > MAX_REPS) {
+      if (!Number.isInteger(ex.repMin) || ex.repMin < MIN_REPS || ex.repMin > MAX_REPS) {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}.repMin`, message: `${name} 的次数下限不合法` });
       }
-      if (ex.repMax < ex.repMin || ex.repMax > MAX_REPS) {
+      if (!Number.isInteger(ex.repMax) || ex.repMax < ex.repMin || ex.repMax > MAX_REPS) {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}.repMax`, message: `${name} 的次数上限必须不小于下限` });
       }
-      if (ex.restSeconds < MIN_REST || ex.restSeconds > MAX_REST) {
+      if (!Number.isInteger(ex.restSeconds) || ex.restSeconds < MIN_REST || ex.restSeconds > MAX_REST) {
         issues.push({ path: `day.${day.id}.${ex.exerciseId}.rest`, message: `${name} 的休息需在 0–${MAX_REST} 秒之间` });
+      }
+      if (!Number.isInteger(ex.incrementGrams) || ex.incrementGrams < 0) {
+        issues.push({ path: `day.${day.id}.${ex.exerciseId}.incrementGrams`, message: `${name} 的递增重量不合法` });
       }
     }
   }
@@ -99,7 +109,14 @@ export function validateTemplate(t: Template): TemplateIssue[] {
   if (new Set(dates).size !== dates.length) {
     issues.push({ path: 'days', message: '同一日期不能安排两节课' });
   }
-  if (t.effectiveFrom && t.effectiveTo && t.effectiveFrom > t.effectiveTo) {
+  if (t.effectiveFrom && !isCalendarDate(t.effectiveFrom)) {
+    issues.push({ path: 'effectiveFrom', message: '计划起始日期不合法' });
+  }
+  if (t.effectiveTo && !isCalendarDate(t.effectiveTo)) {
+    issues.push({ path: 'effectiveTo', message: '计划截止日期不合法' });
+  }
+  if (t.effectiveFrom && t.effectiveTo && isCalendarDate(t.effectiveFrom) && isCalendarDate(t.effectiveTo) &&
+      t.effectiveFrom > t.effectiveTo) {
     issues.push({ path: 'effectiveTo', message: '计划截止日期不能早于起始日' });
   }
   return issues;

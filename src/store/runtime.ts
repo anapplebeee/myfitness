@@ -84,26 +84,35 @@ export function resolveTemplate(id: string): Template | null {
  */
 export function ensurePlanAheadImpl(state: AppState): void {
   const template = state.activeTemplateId ? resolveTemplate(state.activeTemplateId) : null;
-  if (!template) return;
-  const today = businessDate();
-  const from = mondayOf(today);
-  const occ = clipOccurrencesToHorizon(
-    ensureOccurrences(state.occurrences, {
+  let occ = state.occurrences;
+  let occurrencesChanged = false;
+  if (template) {
+    const today = businessDate();
+    const from = mondayOf(today);
+    occ = clipOccurrencesToHorizon(
+      ensureOccurrences(state.occurrences, {
+        template,
+        fromWeekStart: from,
+        weeks: PREDEFINED_WEEKS,
+        today,
+        idFactory: uid,
+      }),
       template,
-      fromWeekStart: from,
-      weeks: PREDEFINED_WEEKS,
-      today,
-      idFactory: uid,
-    }),
-    template,
-    new Date().toISOString(),
-  );
-  const changed =
-    occ.length !== state.occurrences.length ||
-    occ.some((item, i) => item !== state.occurrences[i]);
-  if (!changed) return;
-  state.occurrences = occ;
-  state.weekGoals = ensureWeekGoals([...state.weekGoals], occ);
+      new Date().toISOString(),
+    );
+    occurrencesChanged =
+      occ.length !== state.occurrences.length ||
+      occ.some((item, i) => item !== state.occurrences[i]);
+  }
+  // 即使 occurrences 没有变化（或没有活动模板），也要补齐缺失的周目标：
+  // 导入/远端快照可能带有安排却缺 weekGoals，否则周目标页永远无法补建。
+  const goals = ensureWeekGoals([...state.weekGoals], occ);
+  const goalsChanged =
+    goals.length !== state.weekGoals.length ||
+    goals.some((g, i) => g !== state.weekGoals[i]);
+  if (!occurrencesChanged && !goalsChanged) return;
+  if (occurrencesChanged) state.occurrences = occ;
+  state.weekGoals = goals;
   schedulePersist();
 }
 

@@ -223,9 +223,26 @@ function keepRemote(): void {
 
 function logout(): void {
   void run(async () => {
-    await client().logout();
+    let failure: string | null = null;
+    try {
+      await client().logout();
+    } catch (error) {
+      failure = error instanceof CloudClientError
+        ? error.message
+        : error instanceof Error ? error.message : '网络错误';
+    }
+    // logout 的网络路径会通过 onUnauthorized 清掉本地会话后继续抛出；
+    // 这里无论服务端是否撤销成功，都把界面、预览和检查点一起清干净，避免状态撕裂。
+    session.value = null;
+    clearCloudSession();
     preview.value = null;
     clearCloudCheckpoint();
+    code.value = '';
+    if (failure) {
+      hint.value = `已在本机退出登录，但未能通知服务器撤销令牌（${failure}）`;
+      push(hint.value, 'error');
+      return;
+    }
     push('已退出登录');
   });
 }
