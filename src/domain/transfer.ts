@@ -412,12 +412,16 @@ function nestedRecordsIssue(raw: Record<string, unknown>): string | null {
       if (g.startGrams !== null && (!isFiniteNumber(g.startGrams) || g.startGrams <= 0)) {
         return '体重目标起始值无效，文件可能已损坏';
       }
-      if (g.targetDate !== null && typeof g.targetDate !== 'string') return '体重目标日期无效，文件可能已损坏';
+      if (g.targetDate !== null && (typeof g.targetDate !== 'string' || !isCalendarDate(g.targetDate))) {
+        return '体重目标日期无效，文件可能已损坏';
+      }
     } else if (g.kind === 'strength') {
       if (typeof g.exerciseId !== 'string' || !g.exerciseId || !isFiniteNumber(g.targetGrams) || g.targetGrams <= 0) {
         return '力量目标数值无效，文件可能已损坏';
       }
-      if (g.targetDate !== null && typeof g.targetDate !== 'string') return '力量目标日期无效，文件可能已损坏';
+      if (g.targetDate !== null && (typeof g.targetDate !== 'string' || !isCalendarDate(g.targetDate))) {
+        return '力量目标日期无效，文件可能已损坏';
+      }
     } else if (!isFiniteNumber(g.perWeek) || !Number.isInteger(g.perWeek) || g.perWeek < 1 || g.perWeek > 21) {
       return '频率目标数值无效，文件可能已损坏';
     }
@@ -589,7 +593,12 @@ export function recordsShapeIssue(raw: unknown): string | null {
   }
   if (raw.tdeeAdoption !== undefined && raw.tdeeAdoption !== null) {
     const ad = raw.tdeeAdoption;
-    if (!isPlainObject(ad) || typeof ad.kcal !== 'number' || !Number.isFinite(ad.kcal) || ad.kcal <= 0) {
+    if (!isPlainObject(ad)
+        || !isFiniteNumber(ad.kcal) || ad.kcal <= 0
+        || (ad.previousKcal !== null && (!isFiniteNumber(ad.previousKcal) || ad.previousKcal <= 0))
+        || typeof ad.adoptedAt !== 'string' || !ad.adoptedAt
+        || !isNonNegativeInteger(ad.spanDays) || ad.spanDays < 1
+        || !isFiniteNumber(ad.weeklyChangeKg)) {
       return '热量采纳记录无效，文件可能已损坏';
     }
   }

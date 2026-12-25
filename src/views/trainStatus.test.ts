@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trainDayChip, type PlanDayInfo } from './trainStatus';
+import { isMissedPlanDay, trainDayChip, type PlanDayInfo } from './trainStatus';
 
 const short = (d: string) => d.slice(5);
 
@@ -23,5 +23,17 @@ describe('trainDayChip', () => {
 
   it('尚未到来的顺延项显示日期', () => {
     expect(trainDayChip(info('later', '2026-11-30'), '2026-11-27', short)?.text).toBe('11-30');
+  });
+
+  it('顺延后又错过的项目也显示未完成，且可以和普通错过项一起识别为待补做', () => {
+    const missedMoved = info('moved', '2026-11-25');
+    expect(trainDayChip(missedMoved, '2026-11-27', short)).toEqual({ text: '未完成', cls: 'chip--warn' });
+    expect(isMissedPlanDay(missedMoved, '2026-11-27')).toBe(true);
+    expect(isMissedPlanDay(info('later', '2026-11-25'), '2026-11-27')).toBe(true);
+
+    const upcomingMoved = info('moved', '2026-11-30');
+    expect(trainDayChip(upcomingMoved, '2026-11-27', short)?.text).toBe('顺延至 11-30');
+    expect(isMissedPlanDay(upcomingMoved, '2026-11-27')).toBe(false);
+    expect(isMissedPlanDay(info('open'), '2026-11-27')).toBe(false);
   });
 });

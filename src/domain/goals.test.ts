@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  backfillBodyweightStarts,
   bodyweightProgress,
   diffSessions,
   frequencyProgress,
@@ -234,6 +235,26 @@ describe('AC-N07 · 目标校验', () => {
 
   it('合理体重目标通过', () => {
     expect(validateGoal(bwGoal(72, 80))).toBeNull();
+  });
+
+  it('目标日期必须是合法日历日期或 null', () => {
+    expect(validateGoal({ ...bwGoal(72, 80), targetDate: '2026-02-31' })).toBe('目标日期无效');
+    expect(
+      validateGoal({ kind: 'strength', exerciseId: 'x', targetGrams: 100000, targetDate: '2026/10/01', createdAt: '' }),
+    ).toBe('目标日期无效');
+    expect(validateGoal({ ...bwGoal(72, 80), targetDate: '2026-10-01' })).toBeNull();
+  });
+
+  it('缺少起始体重的目标在补基线时用最新一条体重，之后不再改写', () => {
+    const goal: BodyweightGoal = { ...bwGoal(72, null) };
+    expect(goal.startGrams).toBeNull();
+    const later = { id: 'w2', date: '2026-12-15', grams: 78000, note: '' };
+    const earlier = { id: 'w1', date: '2026-12-14', grams: 80000, note: '' };
+    const filled = backfillBodyweightStarts([goal], [later, earlier]);
+    expect(filled[0]).toMatchObject({ startGrams: 78000 });
+    const again = backfillBodyweightStarts(filled, [{ id: 'w3', date: '2026-12-10', grams: 85000, note: '' }]);
+    expect(again[0]).toMatchObject({ startGrams: 78000 });
+    expect(backfillBodyweightStarts([goal], [])).toEqual([goal]);
   });
 
   it('力量目标必须大于 0', () => {

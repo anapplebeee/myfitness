@@ -158,6 +158,9 @@ export function changeSessionDate(
   if (session.status === 'discarded') {
     return { issue: '已放弃的训练不能改日期', clearedOccurrence: false, weekChanged: false };
   }
+  if (session.deletedAt) {
+    return { issue: '这场训练已删除，先恢复再改日期', clearedOccurrence: false, weekChanged: false };
+  }
   if (isFutureDate(nextDate, today)) {
     return { issue: '不能把训练改到未来', clearedOccurrence: false, weekChanged: false };
   }

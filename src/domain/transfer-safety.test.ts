@@ -378,6 +378,10 @@ describe('HIGH · 档案与记录结构校验（防止损坏备份让应用白�
       { activeTemplateId: 5 },
       { reminders: 'every-day' },
       { tdeeAdoption: { kcal: 'many' } },
+      { tdeeAdoption: { kcal: 2550, previousKcal: '2300', adoptedAt: '2026-12-24T00:00:00.000Z', spanDays: 27, weeklyChangeKg: 0 } },
+      { tdeeAdoption: { kcal: 2550, previousKcal: null, adoptedAt: '', spanDays: 27, weeklyChangeKg: 0 } },
+      { tdeeAdoption: { kcal: 2550, previousKcal: null, adoptedAt: '2026-12-24T00:00:00.000Z', spanDays: 0, weeklyChangeKg: 0 } },
+      { tdeeAdoption: { kcal: 2550, previousKcal: null, adoptedAt: '2026-12-24T00:00:00.000Z', spanDays: 27, weeklyChangeKg: 'flat' } },
     ]) {
       const raw = legalEnvelopeRaw({ ...state(), ...patch });
       const p = previewOf(raw, current);
@@ -454,7 +458,9 @@ describe('HIGH · 导入嵌套结构校验（防止预览通过后启动崩溃�
       ['周目标数值', { weekGoals: [{ ...validWeekGoal, minimumTarget: -1 }] }, /周目标数值/],
       ['周目标调整', { weekGoals: [{ ...validWeekGoal, adjustments: [{ id: 'a1' }] }] }, /周目标调整记录/],
       ['体重目标', { goals: [{ kind: 'bodyweight', targetGrams: 0, startGrams: null, targetDate: null, createdAt: 'x' }] }, /体重目标/],
+      ['体重目标日期', { goals: [{ kind: 'bodyweight', targetGrams: 70000, startGrams: 75000, targetDate: '2026-02-31', createdAt: 'x' }] }, /体重目标日期/],
       ['力量目标', { goals: [{ kind: 'strength', exerciseId: '', targetGrams: 100000, targetDate: null, createdAt: 'x' }] }, /力量目标/],
+      ['力量目标日期', { goals: [{ kind: 'strength', exerciseId: 'bb-squat', targetGrams: 100000, targetDate: 'soon', createdAt: 'x' }] }, /力量目标日期/],
       ['频率目标', { goals: [{ kind: 'frequency', perWeek: 0, createdAt: 'x' }] }, /频率目标/],
       ['未知目标', { goals: [{ kind: 'other', createdAt: 'x' }] }, /目标记录无效/],
       ['体重记录', { weights: [{ id: 'w1', date: '2026-12-14', grams: -1, note: '' }] }, /体重记录/],

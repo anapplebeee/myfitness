@@ -7,9 +7,10 @@
  * - 目标本身要落库（用户意图，不是派生）
  */
 
-import type { Session } from './types';
+import type { Session, WeightEntry } from './types';
 import { addDays, weekStartOf } from './units';
 import { bestSet, isValidCompleted, sessionVolumeGrams } from './metrics';
+import { isCalendarDate } from './template';
 
 export type GoalKind = 'bodyweight' | 'strength' | 'frequency';
 
@@ -52,6 +53,23 @@ export interface GoalProgress {
   achieved: boolean;
   /** 剩余多少，未达成为正 */
   remaining: number;
+}
+
+/**
+ * 给缺少起始体重的体重目标补上基线（只在首次有体重记录时生效）。
+ *
+ * 用户可以先生成目标、后记第一条体重（换机/清空后再次称重也一样）。
+ * 若不回填，startGrams 会永久为 null，进度一直停在“缺少起始体重”。
+ * 基线取当前最新体重，与引导/目标面板“用当前体重作起点”的口径一致；
+ * 一旦已有基线就不再改动，后续称重或补记旧日期不会改变进度起点。
+ */
+export function backfillBodyweightStarts(goals: Goal[], weights: WeightEntry[]): Goal[] {
+  if (!weights.length || !goals.some((g) => g.kind === 'bodyweight' && g.startGrams === null)) return goals;
+  const latest = weights.reduce((a, b) => (b.date > a.date ? b : a));
+  if (!Number.isFinite(latest.grams) || latest.grams <= 0) return goals;
+  return goals.map((g) =>
+    g.kind === 'bodyweight' && g.startGrams === null ? { ...g, startGrams: latest.grams } : g,
+  );
 }
 
 /**
@@ -218,6 +236,7 @@ export function validateGoal(goal: Goal): string | null {
   if (goal.kind === 'bodyweight') {
     const kg = goal.targetGrams / 1000;
     if (!Number.isFinite(kg) || kg < 35 || kg > 250) return '目标体重需在 35–250 kg 之间';
+    if (goal.targetDate !== null && !isCalendarDate(goal.targetDate)) return '目标日期无效';
     if (goal.startGrams !== null) {
       if (!Number.isFinite(goal.startGrams)) return '起始体重无效';
       const delta = Math.abs(goal.targetGrams - goal.startGrams) / 1000;
@@ -230,6 +249,7 @@ export function validateGoal(goal: Goal): string | null {
     const kg = goal.targetGrams / 1000;
     if (!Number.isFinite(kg) || kg <= 0) return '目标重量必须大于 0';
     if (kg > 500) return '目标重量超出合理范围';
+    if (goal.targetDate !== null && !isCalendarDate(goal.targetDate)) return '目标日期无效';
     return null;
   }
   if (!Number.isFinite(goal.perWeek) || !Number.isInteger(goal.perWeek) || goal.perWeek < 1 || goal.perWeek > 21) {

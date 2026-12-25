@@ -293,7 +293,7 @@ function lastHint(exerciseId: string): string {
     </section>
     <div class="row gap-8 wrap">
       <button v-if="isDraft" class="btn btn--action btn--sm" @click="resumeDraft">继续这场训练</button>
-      <button v-else class="btn btn--ghost btn--sm" @click="openDateSheet">更正日期</button>
+      <button v-else-if="!isDeleted" class="btn btn--ghost btn--sm" @click="openDateSheet">更正日期</button>
       <!--
         已删除的场次不给分享入口：分享出去等于把用户主动删掉的记录又传播一次。
         未完成的场次也不给，卡片上的数字会很难看且没有意义。

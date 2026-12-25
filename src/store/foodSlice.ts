@@ -6,6 +6,7 @@ import { waterTotal } from '../domain/water';
 import { withoutPlanPlaceholder } from '../domain/meal-plan';
 import { adaptiveTdeeFromState, type TdeeConfirmation } from '../domain/adaptive-tdee';
 import { adoptAdaptiveTdee, revertAdoptedTdee } from '../domain/adopt-tdee';
+import { backfillBodyweightStarts } from '../domain/goals';
 import { state, schedulePersist, uid } from './runtime';
 
 export const foodSlice = {
@@ -18,6 +19,7 @@ export const foodSlice = {
       state.weights.push({ id: uid('w'), date, grams, note } as WeightEntry);
       state.weights.sort((a, b) => (a.date < b.date ? -1 : 1));
     }
+    state.goals = backfillBodyweightStarts(state.goals, state.weights);
     schedulePersist();
   },
 
@@ -26,12 +28,14 @@ export const foodSlice = {
     schedulePersist();
   },
 
-  /** 撤销删除体重记录。 */
-  restoreWeight(entry: WeightEntry): void {
-    if (state.weights.some((w) => w.date === entry.date)) return;
+  /** 撤销删除体重记录；同一天已有新记录时不覆盖并返回 false。 */
+  restoreWeight(entry: WeightEntry): boolean {
+    if (state.weights.some((w) => w.date === entry.date)) return false;
     state.weights.push({ ...entry });
     state.weights.sort((a, b) => (a.date < b.date ? -1 : 1));
+    state.goals = backfillBodyweightStarts(state.goals, state.weights);
     schedulePersist();
+    return true;
   },
 
   addFood(entry: Omit<FoodEntry, 'id' | 'createdAt'>): void {
@@ -49,17 +53,18 @@ export const foodSlice = {
     schedulePersist();
   },
 
-  /** 撤销删除：按原 id 放回，避免重复条目。 */
-  restoreFood(entry: FoodEntry): void {
-    if (state.foods.some((f) => f.id === entry.id)) return;
+  /** 撤销删除：按原 id 放回，避免重复条目；已存在或同餐次已有实际饮食时返回 false。 */
+  restoreFood(entry: FoodEntry): boolean {
+    if (state.foods.some((f) => f.id === entry.id)) return false;
     // 按计划完成的占位如果在删除后又补录了同餐次的实际饮食，撤销删除旧占位
     // 会把同一餐算两遍；此时占位已不代表当前记录，放弃恢复。
     if (entry.source === 'plan' && state.foods.some(
       (f) => f.date === entry.date && f.slot === entry.slot && f.source !== 'plan',
-    )) return;
+    )) return false;
     state.foods.push({ ...entry });
     state.foods.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
     schedulePersist();
+    return true;
   },
 
   setTargets(kcal: number | null, protein: number | null): void {

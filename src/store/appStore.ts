@@ -1,7 +1,7 @@
 import { computed, readonly } from 'vue';
 import type { AppState, Profile, ReminderSettings, WeightEntry } from '../domain/types';
 import { normalizeReminders } from '../domain/reminders';
-import { validateGoal, type BodyweightGoal, type Goal, type StrengthGoal } from '../domain/goals';
+import { backfillBodyweightStarts, validateGoal, type BodyweightGoal, type Goal, type StrengthGoal } from '../domain/goals';
 import { templateShapeIssue } from '../domain/template';
 import { isValidWeeklyTarget } from '../domain/transfer';
 import { clearState, loadState, saveState } from './repository';
@@ -284,16 +284,21 @@ export const store = {
 
   /** 新增或替换同类型目标（体重/力量按 exerciseId 唯一，频率唯一）。 */
   setGoal(goal: Goal): string | null {
-    const err = validateGoal(goal);
+    // 调用方没带起始体重但本机已有称重记录时，用最早一条补作基线再校验，
+    // 避免目标落库后永远停在“缺少起始体重”。
+    const effective = goal.kind === 'bodyweight' && goal.startGrams === null
+      ? backfillBodyweightStarts([goal], state.weights)[0]!
+      : goal;
+    const err = validateGoal(effective);
     if (err) return err;
     const existing = state.goals.findIndex((g) => {
       if (g.kind !== goal.kind) return false;
       if (g.kind === 'strength' && goal.kind === 'strength') return g.exerciseId === goal.exerciseId;
       return true;
     });
-    if (existing >= 0) state.goals.splice(existing, 1, goal);
-    else state.goals.push(goal);
-    if (goal.kind === 'bodyweight') state.bodyGoalGrams = goal.targetGrams;
+    if (existing >= 0) state.goals.splice(existing, 1, effective);
+    else state.goals.push(effective);
+    if (effective.kind === 'bodyweight') state.bodyGoalGrams = effective.targetGrams;
     schedulePersist();
     return null;
   },

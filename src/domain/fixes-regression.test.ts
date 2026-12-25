@@ -137,6 +137,11 @@ describe('修正 · changeSessionDate 的场次状态守卫', () => {
     const r = changeSessionDate(session({ status: 'discarded' }), '2026-10-21', weekStartOf, '2026-10-25');
     expect(r.issue).toBe('已放弃的训练不能改日期');
   });
+  it('已删除场次先恢复再改日期', () => {
+    const r = changeSessionDate(session({ deletedAt: '2026-10-21T00:00:00.000Z' }), '2026-10-21', weekStartOf, '2026-10-25');
+    expect(r.issue).toBe('这场训练已删除，先恢复再改日期');
+    expect(r.session).toBeUndefined();
+  });
   it('已完成场次可改日期', () => {
     const r = changeSessionDate(session(), '2026-10-21', weekStartOf, '2026-10-25');
     expect(r.session!.businessDate).toBe('2026-10-21');

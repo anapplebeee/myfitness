@@ -12,6 +12,7 @@ import {
   type ImportPreview,
 } from '../domain/transfer';
 import { snapshotShapeIssue } from '../domain/snapshot';
+import { backfillBodyweightStarts } from '../domain/goals';
 import { state, schedulePersist, ensureDatasetId, flush, generation, dataEpoch, ready, saveError, ensurePlanAheadImpl } from './runtime';
 
 type TransferResult = { ok: true; generation: number } | { ok: false; error: string };
@@ -44,6 +45,9 @@ function parseStoredBackup(raw: string | null): AppState | null {
  * 今日/训练/计划页看不到当前模板，刷新后才重新出现。
  */
 function ensurePlanAfterRestore(): void {
+  if (Array.isArray(state.goals) && Array.isArray(state.weights)) {
+    state.goals = backfillBodyweightStarts(state.goals, state.weights);
+  }
   ensurePlanAheadImpl(state);
 }
 

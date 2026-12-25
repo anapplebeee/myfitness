@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
-import { trainDayChip } from './trainStatus';
+import { isMissedPlanDay, trainDayChip } from './trainStatus';
 import { startBlankWorkout } from './startBlankWorkout';
 import { completionSummary } from '../domain/completion';
 import { workoutCursor } from '../components/workoutCursor';
@@ -275,15 +275,9 @@ function startFromTemplate(dayId: string): void {
     resume();
     return;
   }
-  if (info.status === 'moved') {
-    push(`这项已顺延到 ${shortDate(info.movedTo ?? '')}，现在开始会记为加练`, 'error');
-  } else if (info.status === 'excused') {
-    push('这项本周已豁免，今天开始会记为加练');
-  } else if (info.status === 'cancelled') {
-    push('这项本周已取消，今天开始会记为加练');
-  } else if (info.status === 'later' && (info.movedTo ?? '') < today) {
+  if (isMissedPlanDay(info, today)) {
     /*
-     * 错过的日子：最高频的真实动作是"今天把周一那课补上"。
+     * 错过的日子（含顺延后又错过的）：最高频的真实动作是"今天把这课补上"。
      * 以前只能先跑去周目标页顺延，再回来开始；这里直接给二选一。
      */
     missedDay.value = {
@@ -293,6 +287,13 @@ function startFromTemplate(dayId: string): void {
       date: info.movedTo ?? '',
     };
     return;
+  }
+  if (info.status === 'moved') {
+    push(`这项已顺延到 ${shortDate(info.movedTo ?? '')}，现在开始会记为加练`, 'error');
+  } else if (info.status === 'excused') {
+    push('这项本周已豁免，今天开始会记为加练');
+  } else if (info.status === 'cancelled') {
+    push('这项本周已取消，今天开始会记为加练');
   }
   const session = store.startSessionFromDay(dayId);
   if (!session) {

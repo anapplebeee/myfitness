@@ -410,8 +410,8 @@ function removeWeightEntry(entry: { id: string; date: string; grams: number }): 
   push('已删除这条体重记录', 'default', {
     label: '撤销',
     onAction: () => {
-      store.restoreWeight(entry);
-      push('已恢复', 'success');
+      const restored = store.restoreWeight(entry);
+      push(restored ? '已恢复' : '同一天已有新的体重记录，未恢复旧记录', restored ? 'success' : 'default');
     },
   });
 }

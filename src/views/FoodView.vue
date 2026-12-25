@@ -377,8 +377,8 @@ function removeEntry(id: string): void {
   push('已删除这条记录', 'default', {
     label: '撤销',
     onAction: () => {
-      store.restoreFood(removed);
-      push('已恢复', 'success');
+      const restored = store.restoreFood(removed);
+      push(restored ? '已恢复' : '已有更新记录，未恢复旧条目', restored ? 'success' : 'default');
     },
   });
 }
