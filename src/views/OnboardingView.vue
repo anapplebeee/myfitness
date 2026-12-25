@@ -58,6 +58,7 @@ const keepDemo = ref(true);
 const bodyGoalKg = ref('');
 const strengthGoalKg = ref('');
 const chosenLift = ref('bb-squat');
+const goalError = ref('');
 
 const emit = defineEmits<{ (e: 'done'): void }>();
 
@@ -78,13 +79,18 @@ const strengthGoalNum = computed(() => {
 });
 
 function finish(): void {
-  store.completeOnboarding({
+  goalError.value = '';
+  const error = store.completeOnboarding({
     templateId: chosenTemplate.value,
     weeklyGoal: weeklyGoal.value,
     keepDemoData: keepDemo.value,
     bodyGoalKg: bodyGoalNum.value,
     strengthGoal: strengthGoalNum.value ? { exerciseId: chosenLift.value, targetKg: strengthGoalNum.value } : null,
   });
+  if (error) {
+    goalError.value = error;
+    return;
+  }
   emit('done');
 }
 </script>
@@ -177,15 +183,16 @@ function finish(): void {
 
         <div class="onb__optional">
           <label class="tiny onb__field-label" for="goal-body">目标体重（kg）</label>
-          <input id="goal-body" v-model="bodyGoalKg" class="input" inputmode="decimal" placeholder="例如 72" />
+          <input id="goal-body" v-model="bodyGoalKg" class="input" inputmode="decimal" placeholder="例如 72" @input="goalError = ''" />
 
           <label class="tiny onb__field-label" for="goal-load">目标力量（kg）</label>
           <div class="onb__lift-row">
             <select v-model="chosenLift" aria-label="目标动作" class="input onb__lift-select">
               <option v-for="l in LIFT_OPTIONS" :key="l.id" :value="l.id">{{ l.label }}</option>
             </select>
-            <input id="goal-load" v-model="strengthGoalKg" class="input onb__lift-weight" inputmode="decimal" placeholder="例如 100" />
+            <input id="goal-load" v-model="strengthGoalKg" class="input onb__lift-weight" inputmode="decimal" placeholder="例如 100" @input="goalError = ''" />
           </div>
+          <p v-if="goalError" class="tiny" role="alert" style="margin-top: 8px; color: var(--warn-ink)">{{ goalError }}</p>
         </div>
 
         <div class="row gap-10" style="margin-top: 16px">

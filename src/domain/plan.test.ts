@@ -91,6 +91,75 @@ describe('mondayOf', () => {
   });
 });
 
+describe('计划命令状态守卫（已完成/已取消/已豁免不可再改）', () => {
+  const baseOcc: PlannedOccurrence = {
+    id: 'guard-occ', planVersionId: 'guard@v1', weekStart: WEEK,
+    originalDate: '2026-10-19', scheduledDate: '2026-10-19', slotId: 'guard-guard-d0',
+    title: '第 1 天', exerciseIds: ['bb-squat'], disposition: 'scheduled',
+  };
+  const goal: WeekGoal = {
+    id: 'guard-goal', weekStart: WEEK, originalPlannedCount: 1, minimumTarget: 1, adjustments: [],
+  };
+  const run = (
+    occurrence: PlannedOccurrence,
+    command: Parameters<typeof runOccurrenceCommand>[0]['command'],
+    sessions: Session[] = [],
+  ) => runOccurrenceCommand({
+    command, occurrences: [occurrence], goals: [goal], sessions,
+    recordedAt: '2026-10-20T10:00:00.000Z', idFactory,
+  });
+
+  it('已由训练满足的安排不能再顺延、豁免或取消', () => {
+    const sessions = [session('done', '2026-10-19', baseOcc.id)];
+    for (const command of [
+      { kind: 'postpone', id: baseOcc.id, date: '2026-10-21' },
+      { kind: 'excuse', id: baseOcc.id, reason: '出差' },
+      { kind: 'cancel', id: baseOcc.id, reason: '不练了' },
+    ] as const) {
+      const r = run(baseOcc, command, sessions);
+      expect(r.error).toMatch(/已经由一场训练满足/);
+      expect(r.occurrences).toEqual([baseOcc]);
+      expect(r.goals).toEqual([goal]);
+    }
+  });
+
+  it('已取消或已豁免的安排不能顺延/再次豁免/再次取消', () => {
+    for (const disposition of ['cancelled', 'excused'] as const) {
+      const occ: PlannedOccurrence = { ...baseOcc, disposition, dispositionReason: '原因' };
+      for (const command of [
+        { kind: 'postpone', id: occ.id, date: '2026-10-21' },
+        { kind: 'excuse', id: occ.id, reason: '出差' },
+        { kind: 'cancel', id: occ.id, reason: '不练了' },
+      ] as const) {
+        const r = run(occ, command);
+        expect(r.error).toMatch(disposition === 'cancelled' ? /已取消/ : /已豁免/);
+        expect(r.occurrences[0]).toEqual(occ);
+      }
+    }
+  });
+
+  it('系统换模板取消的旧安排仍允许用户明确取消/豁免，但不能顺延', () => {
+    const occ: PlannedOccurrence = {
+      ...baseOcc, disposition: 'cancelled', cancelledByTemplateSwitch: true, dispositionReason: '更换模板',
+    };
+    const postponed = run(occ, { kind: 'postpone', id: occ.id, date: '2026-10-21' });
+    expect(postponed.error).toMatch(/已取消/);
+    const excused = run(occ, { kind: 'excuse', id: occ.id, reason: '主动休息' });
+    expect(excused.error).toBeUndefined();
+    expect(excused.occurrences[0]).toMatchObject({
+      disposition: 'excused', dispositionReason: '主动休息',
+    });
+    expect(excused.occurrences[0]!.cancelledByTemplateSwitch).toBeUndefined();
+  });
+
+  it('正常 scheduled 且未计入完成的安排仍可顺延到同周其他日期', () => {
+    const r = run(baseOcc, { kind: 'postpone', id: baseOcc.id, date: '2026-10-21' });
+    expect(r.error).toBeUndefined();
+    expect(r.occurrences[0]!.scheduledDate).toBe('2026-10-21');
+    expect(r.occurrences[0]!.originalDate).toBe('2026-10-19');
+  });
+});
+
 describe('AC-T01 · 发生项生成', () => {
   it('每周每 slot 生成唯一项目，slotId 含模板与训练日', () => {
     const list = buildOccurrences({

@@ -29,13 +29,19 @@ export function clampInterval(value: number): number {
 /** 把可能残缺的持久化数据补成完整设置。 */
 export function normalizeReminders(input?: Partial<ReminderSettings> | null): ReminderSettings {
   const base = { ...DEFAULT_REMINDERS, ...(input ?? {}) };
+  let waterStart = validTime(base.waterStart) ? base.waterStart : DEFAULT_REMINDERS.waterStart;
+  let waterEnd = validTime(base.waterEnd) ? base.waterEnd : DEFAULT_REMINDERS.waterEnd;
+  // 跨午夜区间不支持，开始晚于结束时交换为合法顺序，避免开关开着却永远不提醒。
+  if (minutesOf(waterStart) > minutesOf(waterEnd)) {
+    [waterStart, waterEnd] = [waterEnd, waterStart];
+  }
   return {
     workoutEnabled: Boolean(base.workoutEnabled),
     workoutTime: validTime(base.workoutTime) ? base.workoutTime : DEFAULT_REMINDERS.workoutTime,
     waterEnabled: Boolean(base.waterEnabled),
     waterIntervalMin: clampInterval(base.waterIntervalMin),
-    waterStart: validTime(base.waterStart) ? base.waterStart : DEFAULT_REMINDERS.waterStart,
-    waterEnd: validTime(base.waterEnd) ? base.waterEnd : DEFAULT_REMINDERS.waterEnd,
+    waterStart,
+    waterEnd,
   };
 }
 

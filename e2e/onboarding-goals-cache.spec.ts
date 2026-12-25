@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { goSeg, goTab, readState, resetApp } from './helpers';
+import { expectReady, goSeg, goTab, readState, resetApp } from './helpers';
 
 /**
  * 引导第四步（可选目标）+ 清理缓存。
@@ -119,6 +119,30 @@ test.describe('引导 · 可选目标', () => {
     const state = await readState(page);
     const goals = (state?.goals as Array<Record<string, unknown>>) ?? [];
     expect(goals.some((g) => g.kind === 'bodyweight')).toBe(false);
+  });
+
+  test('非法体重或力量目标阻止完成引导并提示原因，修正后可完成', async ({ page }) => {
+    await toLastStep(page);
+    const inputs = page.locator('.onb__optional input');
+    await inputs.nth(0).fill('30');
+    await page.getByRole('button', { name: '开始使用' }).click();
+    await expect(page.getByRole('alert')).toContainText('35–250 kg');
+    expect(await page.locator('.onb').count()).toBe(1);
+    expect((await readState(page))?.onboarded).toBe(false);
+
+    await inputs.nth(0).fill('72');
+    await inputs.nth(1).fill('600');
+    await page.getByRole('button', { name: '开始使用' }).click();
+    await expect(page.getByRole('alert')).toContainText('超出合理范围');
+    expect((await readState(page))?.onboarded).toBe(false);
+
+    await inputs.nth(1).fill('100');
+    await page.getByRole('button', { name: '开始使用' }).click();
+    await expectReady(page);
+    const state = await readState(page);
+    expect(state?.onboarded).toBe(true);
+    expect((state?.goals as Array<Record<string, unknown>>).map((g) => g.kind).sort())
+      .toEqual(['bodyweight', 'strength']);
   });
 
   /*

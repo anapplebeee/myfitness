@@ -386,3 +386,127 @@ describe('HIGH · 档案与记录结构校验（防止损坏备份让应用白�
     }
   });
 });
+
+describe('HIGH · 导入嵌套结构校验（防止预览通过后启动崩溃）', () => {
+  const validTemplate = {
+    id: 'custom-1', title: '自建计划', subtitle: '', daysPerWeek: 1,
+    level: 'beginner', equipment: 'gym', version: 1, progression: '',
+    days: [{
+      id: 'cd0', title: '第 1 天', slot: 0,
+      exercises: [{
+        exerciseId: 'bb-squat', sets: 3, repMin: 5, repMax: 8,
+        restSeconds: 120, incrementGrams: 2500,
+      }],
+    }],
+  };
+  const validOccurrence = {
+    id: 'o1', planVersionId: 't@v1', weekStart: '2026-12-14',
+    originalDate: '2026-12-14', scheduledDate: '2026-12-14', slotId: 't-d0',
+    title: '第 1 天', exerciseIds: ['bb-squat'], disposition: 'scheduled',
+  };
+  const validWeekGoal = {
+    id: 'g1', weekStart: '2026-12-14', originalPlannedCount: 1, minimumTarget: 1, adjustments: [],
+  };
+  const validSession = {
+    id: 's1', templateId: null, dayId: null, title: '训练', status: 'completed',
+    startedAt: '2026-12-14T10:00:00.000Z', endedAt: '2026-12-14T11:00:00.000Z',
+    businessDate: '2026-12-14', restEndsAt: null, note: '', exercises: [],
+  };
+
+  it('合法自定义模板（含旧版空训练日）仍可导入', () => {
+    const current = state();
+    for (const template of [
+      validTemplate,
+      { id: 'legacy', version: 1, title: '旧模板', daysPerWeek: 0, days: [] },
+    ]) {
+      const p = previewOf(legalEnvelopeRaw({ ...state(), customTemplates: [template] }), current);
+      expect(p.ok).toBe(true);
+      expect(applyImport(p, current, 'replace').state.customTemplates).toEqual([template]);
+    }
+  });
+
+  it('畸形 customTemplates 在预览阶段被拒', () => {
+    const current = state();
+    const badTemplates: unknown[] = [
+      null,
+      { ...validTemplate, days: null },
+      { ...validTemplate, days: [{ ...validTemplate.days[0], exercises: null }] },
+      { ...validTemplate, days: [{ ...validTemplate.days[0], slot: 'x' }] },
+      { ...validTemplate, days: [{ ...validTemplate.days[0], exercises: [{ ...validTemplate.days[0]!.exercises[0]!, sets: null }] }] },
+      { ...validTemplate, title: 7 },
+    ];
+    for (const template of badTemplates) {
+      const p = previewOf(legalEnvelopeRaw({ ...state(), customTemplates: [template] }), current);
+      expect(p.ok).toBe(false);
+      expect(p.envelope).toBeNull();
+      expect(p.issues[0]?.code).toBe('not_envelope');
+      expect(p.issues[0]?.message).toMatch(/customTemplates|自定义计划模板|模板/);
+    }
+  });
+
+  it('排课、周目标、目标、体重、饮食、饮水、自定义食物/动作与训练记录的嵌套损坏都被拦下', () => {
+    const current = state();
+    const badRecords: Array<[string, Record<string, unknown>, RegExp]> = [
+      ['计划安排状态', { occurrences: [{ ...validOccurrence, disposition: 'postponed' }] }, /计划安排状态/],
+      ['计划安排日期', { occurrences: [{ ...validOccurrence, weekStart: '2026-02-31' }] }, /计划安排日期/],
+      ['计划安排动作列表', { occurrences: [{ ...validOccurrence, exerciseIds: 'bb-squat' }] }, /计划安排动作列表/],
+      ['周目标数值', { weekGoals: [{ ...validWeekGoal, minimumTarget: -1 }] }, /周目标数值/],
+      ['周目标调整', { weekGoals: [{ ...validWeekGoal, adjustments: [{ id: 'a1' }] }] }, /周目标调整记录/],
+      ['体重目标', { goals: [{ kind: 'bodyweight', targetGrams: 0, startGrams: null, targetDate: null, createdAt: 'x' }] }, /体重目标/],
+      ['力量目标', { goals: [{ kind: 'strength', exerciseId: '', targetGrams: 100000, targetDate: null, createdAt: 'x' }] }, /力量目标/],
+      ['频率目标', { goals: [{ kind: 'frequency', perWeek: 0, createdAt: 'x' }] }, /频率目标/],
+      ['未知目标', { goals: [{ kind: 'other', createdAt: 'x' }] }, /目标记录无效/],
+      ['体重记录', { weights: [{ id: 'w1', date: '2026-12-14', grams: -1, note: '' }] }, /体重记录/],
+      ['饮食餐次', { foods: [{ id: 'f1', date: '2026-12-14', slot: 'brunch', label: '饭', kcal: 100, protein: 5, createdAt: 'x' }] }, /饮食记录无效/],
+      ['饮食营养', { foods: [{ id: 'f1', date: '2026-12-14', slot: 'lunch', label: '饭', kcal: 100, protein: 5, carb: '9', createdAt: 'x' }] }, /营养数值/],
+      ['饮水记录', { water: [{ id: 'w1', date: '2026-12-14', ml: -1, createdAt: 'x' }] }, /饮水记录/],
+      ['自定义食物', { customFoods: [{ id: 'cf1', name: '饭', group: 'protein', kcal: 100, protein: 5, carb: 1, fat: 1, portion: { label: '碗', grams: 0 } }] }, /自定义食物/],
+      ['自定义动作', { customExercises: [{ id: 'ce1', name: '动作', group: 'not-a-group', equipment: 'gym', mode: 'weight', load: 'totalExternal' }] }, /自定义动作/],
+      ['训练状态', { sessions: [{ ...validSession, status: 'running' }] }, /训练记录状态/],
+      ['训练日期', { sessions: [{ ...validSession, businessDate: '2026-02-31' }] }, /训练记录日期/],
+      ['动作参数', { sessions: [{ ...validSession, exercises: [{ exerciseId: 'bb-squat', sets: [], order: 'first' }] }] }, /动作参数/],
+      ['组次编号', { sessions: [{ ...validSession, exercises: [{ exerciseId: 'bb-squat', sets: [{}] }] }] }, /组次缺少编号/],
+      ['组次类型', { sessions: [{ ...validSession, exercises: [{ exerciseId: 'bb-squat', sets: [{ id: 'x1', kind: 'cardio' }] }] }] }, /组次类型/],
+      ['组次数值', { sessions: [{ ...validSession, exercises: [{ exerciseId: 'bb-squat', sets: [{ id: 'x1', loadGrams: 'heavy' }] }] }] }, /组次数值/],
+    ];
+    for (const [name, patch, pattern] of badRecords) {
+      const p = previewOf(legalEnvelopeRaw({ ...state(), ...patch }), current);
+      expect(p.ok, `${name} 应被拒绝`).toBe(false);
+      expect(p.envelope, `${name} 不应生成信封`).toBeNull();
+      expect(p.issues[0]?.code).toBe('not_envelope');
+      expect(p.issues[0]?.message).toMatch(pattern);
+    }
+  });
+
+  it('合法排课/周目标/会话记录可正常通过嵌套校验', () => {
+    const current = state();
+    const session = {
+      ...validSession,
+      exercises: [{
+        id: 'se1', exerciseId: 'bb-squat', order: 0, targetSets: 3, repMin: 5, repMax: 8,
+        restSeconds: 120, incrementGrams: 2500,
+        sets: [{ id: 'x1', kind: 'work', status: 'completed', loadGrams: 100000, reps: 5 }],
+      }],
+    };
+    const source = state({
+      occurrences: [validOccurrence] as PlannedOccurrence[],
+      weekGoals: [validWeekGoal] as WeekGoal[],
+      sessions: [session] as Session[],
+    });
+    const p = previewOf(legalEnvelope(source), current);
+    expect(p.ok).toBe(true);
+    expect(applyImport(p, current, 'replace').state.sessions).toHaveLength(1);
+  });
+
+  it('云端快照共用同一套嵌套结构校验', async () => {
+    const { snapshotShapeIssue } = await import('./snapshot');
+    const base = {
+      schemaVersion: 1, ruleVersion: 1, accountingTimezone: 'Asia/Shanghai',
+      datasetId: 'ds_remote', createdAt: '2026-10-01T00:00:00.000Z',
+    };
+    expect(snapshotShapeIssue({ ...base, records: { customTemplates: [{ ...validTemplate, days: null }] } }))
+      .toMatch(/云端快照记录不完整.*自定义计划模板/);
+    expect(snapshotShapeIssue({ ...base, records: { weekGoals: [{ ...validWeekGoal, adjustments: 'x' }] } }))
+      .toMatch(/云端快照记录不完整.*周目标调整/);
+  });
+});

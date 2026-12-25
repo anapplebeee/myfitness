@@ -198,4 +198,119 @@ describe('真实 store 与持久化边界：启动不创建个人课表或参考
     expect(store.state.profile).toMatchObject({ heightCm: null, sex: null, birthYear: null, activity: null });
     expect(store.state).toMatchObject({ weights: [], occurrences: [], weekGoals: [], sessions: state.sessions });
   });
+
+  it('本地自定义模板结构损坏时阻止启动并给出可操作错误，原始数据保留', async () => {
+    const state = existingState();
+    state.customTemplates = [{
+      id: 'broken', version: 1, title: '坏模板', daysPerWeek: 1, level: 'beginner',
+      equipment: 'gym', progression: '', days: null,
+    }] as unknown as typeof state.customTemplates;
+    const raw = JSON.stringify(state);
+    data.set(KEYS.state, raw);
+    const { store } = await import('./appStore');
+    await store.init();
+    expect(store.ready.value).toBe(false);
+    expect(store.initError.value).toMatch(/本地自定义计划模板损坏/);
+    expect(store.initError.value).toMatch(/自动备份恢复或清空本机数据/);
+    expect(store.rawLocalState()).toBe(raw);
+    expect(data.get(KEYS.state)).toBe(raw);
+  });
+
+  it('启动失败可从最新合法自动备份恢复，跳过损坏或较旧的备份', async () => {
+    const good = existingState();
+    data.set('lianji.backup.1000', JSON.stringify(good));
+    data.set('lianji.syncbackup.1500', JSON.stringify({
+      ...existingState(), customTemplates: [{ id: 'bad', title: 'bad', version: 1, daysPerWeek: 1, days: 'oops' }],
+    }));
+    data.set('lianji.backup.2000', '{not-json');
+    data.set(KEYS.state, JSON.stringify({
+      ...existingState(), customTemplates: [{ id: 'broken', title: '坏模板', version: 1, daysPerWeek: 1, days: null }],
+    }));
+    const { store } = await import('./appStore');
+    await store.init();
+    expect(store.initError.value).toMatch(/本地自定义计划模板损坏/);
+    const error = await store.recoverFromLatestBackup();
+    expect(error).toBeNull();
+    expect(store.initError.value).toBeNull();
+    expect(store.ready.value).toBe(true);
+    expect(store.state.customTemplates).toEqual([]);
+    expect(store.state.sessions.map((s) => s.id)).toEqual(['synthetic']);
+    expect(store.state.weeklyGoal).toBe(2);
+    expect(store.rawLocalState()).toContain('"id":"synthetic"');
+  });
+
+  it('启动失败时可清空损坏本机数据并重新进入引导', async () => {
+    data.set(KEYS.state, JSON.stringify({
+      ...existingState(), customTemplates: [{ id: 'broken', title: '坏模板', version: 1, daysPerWeek: 1, days: null }],
+    }));
+    const { store } = await import('./appStore');
+    await store.init();
+    expect(store.initError.value).toMatch(/本地自定义计划模板损坏/);
+    await store.resetLocalData();
+    expect(store.initError.value).toBeNull();
+    expect(store.ready.value).toBe(true);
+    expect(store.state.onboarded).toBe(false);
+    expect(store.state.demoMode).toBe(true);
+    expect(store.state.customTemplates).toEqual([]);
+    expect(store.state.sessions.length).toBeGreaterThan(0);
+  });
+
+  it('引导目标走 validateGoal，非法体重或力量目标不写入且不完成引导', async () => {
+    const { store } = await import('./appStore');
+    await store.init();
+    const before = { datasetId: store.state.datasetId, goals: store.state.goals.length };
+    const badWeight = store.completeOnboarding({
+      templateId: 'full-2', weeklyGoal: 2, keepDemoData: false, bodyGoalKg: 30,
+    });
+    expect(badWeight).toContain('35–250');
+    expect(store.state.onboarded).toBe(false);
+    expect(store.state.goals).toHaveLength(before.goals);
+    expect(store.state.bodyGoalGrams).toBeNull();
+
+    const badStrength = store.completeOnboarding({
+      templateId: 'full-2', weeklyGoal: 2, keepDemoData: false,
+      strengthGoal: { exerciseId: 'bb-squat', targetKg: 600 },
+    });
+    expect(badStrength).toContain('超出合理范围');
+    expect(store.state.onboarded).toBe(false);
+    expect(store.state.goals).toHaveLength(before.goals);
+
+    const badWeekly = store.completeOnboarding({
+      templateId: 'full-2', weeklyGoal: 8, keepDemoData: false,
+    });
+    expect(badWeekly).toContain('0–7');
+    expect(store.state.onboarded).toBe(false);
+    expect(store.state.datasetId).toBe(before.datasetId);
+
+    const ok = store.completeOnboarding({
+      templateId: 'full-2', weeklyGoal: 2, keepDemoData: false,
+      bodyGoalKg: 72, strengthGoal: { exerciseId: 'bb-squat', targetKg: 100 },
+    });
+    expect(ok).toBeNull();
+    expect(store.state.onboarded).toBe(true);
+    expect(store.state.bodyGoalGrams).toBe(72000);
+    expect(store.state.goals).toHaveLength(2);
+  });
+
+  it('updateProfile 拒绝非法每周目标且不破坏自身导出/导入往返', async () => {
+    const { store } = await import('./appStore');
+    await store.init();
+    expect(store.completeOnboarding({ templateId: 'full-2', weeklyGoal: 3, keepDemoData: false })).toBeNull();
+    await store.flush();
+    const err = store.updateProfile({ weeklyTarget: 8 });
+    expect(err).toContain('0–7');
+    expect(store.state.profile.weeklyTarget).toBe(3);
+    expect(store.state.weeklyGoal).toBe(3);
+    expect(store.updateProfile({ weeklyTarget: 2.5 })).toContain('0–7');
+    expect(store.updateProfile({ weeklyTarget: Number.NaN })).toContain('0–7');
+    expect(store.state.profile.weeklyTarget).toBe(3);
+
+    expect(store.updateProfile({ weeklyTarget: 4 })).toBeNull();
+    expect(store.state.profile.weeklyTarget).toBe(4);
+    await store.flush();
+    const preview = store.previewImportJson(store.buildExportJson());
+    expect(preview.ok).toBe(true);
+    expect(store.applyImportPreview(preview, 'replace')).toBeNull();
+    expect(store.state.profile.weeklyTarget).toBe(4);
+  });
 });

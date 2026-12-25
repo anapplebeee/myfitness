@@ -45,67 +45,152 @@ const MAX_REPS = 100;
 const MIN_REST = 0;
 const MAX_REST = 600;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * 模板结构校验（导入与云端快照共用）。
+ *
+ * 只保证运行期访问安全：顶层身份字段、训练日/动作数组及其数值字段可用。
+ * 允许空 days（兼容旧存档），业务规则仍由 validateTemplate 在编辑器保存时校验。
+ */
+export function templateShapeIssue(raw: unknown): string | null {
+  if (!isRecord(raw)) return '模板不是对象';
+  if (typeof raw.id !== 'string' || !raw.id.trim()) return '模板缺少编号';
+  if (typeof raw.title !== 'string') return '模板缺少名称';
+  if (!Number.isInteger(raw.version) || (raw.version as number) < 1) return '模板版本号无效';
+  if (raw.daysPerWeek !== undefined && (!Number.isInteger(raw.daysPerWeek)
+      || (raw.daysPerWeek as number) < 0 || (raw.daysPerWeek as number) > 7)) return '模板每周训练天数无效';
+  if (!Array.isArray(raw.days)) return '模板训练日不是数组';
+  if (raw.days.length > 7) return '一周最多 7 个训练日';
+  for (const key of ['subtitle', 'progression', 'effectiveFrom', 'effectiveTo'] as const) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'string') return '模板说明或日期字段无效';
+  }
+  for (const rawDay of raw.days) {
+    if (!isRecord(rawDay)) return '模板训练日格式无法识别';
+    const dayLabel = typeof rawDay.title === 'string' && rawDay.title.trim() ? rawDay.title : String(rawDay.id ?? '训练日');
+    if (typeof rawDay.id !== 'string' || !rawDay.id.trim()) return '模板训练日缺少编号';
+    if (typeof rawDay.title !== 'string') return `训练日「${dayLabel}」缺少名称`;
+    if (!Number.isInteger(rawDay.slot) || (rawDay.slot as number) < 0 || (rawDay.slot as number) > 6) {
+      return `训练日「${dayLabel}」的星期无效`;
+    }
+    if (rawDay.date !== undefined && typeof rawDay.date !== 'string') return `训练日「${dayLabel}」日期无效`;
+    if (rawDay.placeholder !== undefined && typeof rawDay.placeholder !== 'boolean') {
+      return `训练日「${dayLabel}」占位标记无效`;
+    }
+    if (!Array.isArray(rawDay.exercises)) return `训练日「${dayLabel}」动作列表不是数组`;
+    for (const rawEx of rawDay.exercises) {
+      if (!isRecord(rawEx)) return `训练日「${dayLabel}」含无法识别的动作`;
+      if (typeof rawEx.exerciseId !== 'string' || !rawEx.exerciseId) return `训练日「${dayLabel}」动作缺少编号`;
+      for (const key of ['sets', 'repMin', 'repMax', 'restSeconds', 'incrementGrams'] as const) {
+        if (typeof rawEx[key] !== 'number' || !Number.isFinite(rawEx[key])) {
+          return `动作 ${rawEx.exerciseId} 的数值字段无效`;
+        }
+      }
+      for (const key of ['prescribedLoadGrams', 'prescribedDurationSeconds', 'nextTargetLoadGrams', 'nextTargetDurationSeconds'] as const) {
+        if (rawEx[key] !== undefined && rawEx[key] !== null
+            && (typeof rawEx[key] !== 'number' || !Number.isFinite(rawEx[key]))) {
+          return `动作 ${rawEx.exerciseId} 的重量或时长无效`;
+        }
+      }
+      for (const key of ['supersetId', 'loadNote', 'nextTargetNote', 'skipNote'] as const) {
+        if (rawEx[key] !== undefined && typeof rawEx[key] !== 'string') return `动作 ${rawEx.exerciseId} 的说明字段无效`;
+      }
+      for (const key of ['perSide', 'skip'] as const) {
+        if (rawEx[key] !== undefined && typeof rawEx[key] !== 'boolean') return `动作 ${rawEx.exerciseId} 的标记字段无效`;
+      }
+    }
+  }
+  return null;
+}
+
 export function validateTemplate(t: Template): TemplateIssue[] {
   const issues: TemplateIssue[] = [];
-  if (!t.title.trim()) issues.push({ path: 'title', message: '模板需要一个名称' });
+  if (!isRecord(t)) return [{ path: 'title', message: '模板格式无法识别' }];
+  const title = typeof t.title === 'string' ? t.title : '';
+  if (!title.trim()) issues.push({ path: 'title', message: '模板需要一个名称' });
+  if (!Array.isArray(t.days)) {
+    issues.push({ path: 'days', message: '模板训练日格式无法识别' });
+    return issues;
+  }
   if (!t.days.length) issues.push({ path: 'days', message: '至少需要一个训练日' });
   if (t.days.length > 7) issues.push({ path: 'days', message: '一周最多 7 个训练日' });
 
   const slots = new Set<number>();
-  for (const day of t.days) {
+  for (const rawDay of t.days) {
+    if (!isRecord(rawDay)) {
+      issues.push({ path: 'day.?', message: '训练日格式无法识别' });
+      continue;
+    }
+    const day = rawDay as unknown as PlanDay;
+    const dayId = typeof day.id === 'string' ? day.id : '?';
+    const dayTitle = typeof day.title === 'string' ? day.title : dayId;
     if (!Number.isInteger(day.slot) || day.slot < 0 || day.slot > 6) {
-      issues.push({ path: `day.${day.id}.slot`, message: '训练日必须在周一到周日之间' });
+      issues.push({ path: `day.${dayId}.slot`, message: '训练日必须在周一到周日之间' });
     }
     if (slots.has(day.slot)) {
-      issues.push({ path: `day.${day.id}.slot`, message: '同一天不能有两个训练日' });
+      issues.push({ path: `day.${dayId}.slot`, message: '同一天不能有两个训练日' });
     }
     slots.add(day.slot);
 
     if (day.date) {
       if (!isCalendarDate(day.date)) {
-        issues.push({ path: `day.${day.id}.date`, message: `${day.title} 的日期不合法` });
+        issues.push({ path: `day.${dayId}.date`, message: `${dayTitle} 的日期不合法` });
       } else if (weekdaySlotOf(day.date) !== day.slot) {
-        issues.push({ path: `day.${day.id}.slot`, message: `${day.title} 的星期与日期不一致` });
+        issues.push({ path: `day.${dayId}.slot`, message: `${dayTitle} 的星期与日期不一致` });
       }
     }
-    if (day.placeholder) {
-      if (!day.title.trim()) {
-        issues.push({ path: `day.${day.id}.title`, message: '占位课需要一个名称' });
+    const exercises = Array.isArray(day.exercises) ? day.exercises : [];
+    if (!Array.isArray(day.exercises)) {
+      issues.push({ path: `day.${dayId}.exercises`, message: `${dayTitle} 的动作列表格式无法识别` });
+    } else if (day.placeholder) {
+      if (!dayTitle.trim()) {
+        issues.push({ path: `day.${dayId}.title`, message: '占位课需要一个名称' });
       }
-      if (day.exercises.length) {
-        issues.push({ path: `day.${day.id}.exercises`, message: `${day.title} 已标为占位课，不应再填写动作；动作清单未提供前请留空` });
+      if (exercises.length) {
+        issues.push({ path: `day.${dayId}.exercises`, message: `${dayTitle} 已标为占位课，不应再填写动作；动作清单未提供前请留空` });
       }
-    } else if (!day.exercises.length) {
-      issues.push({ path: `day.${day.id}.exercises`, message: `${day.title} 至少需要一个动作` });
+    } else if (!exercises.length) {
+      issues.push({ path: `day.${dayId}.exercises`, message: `${dayTitle} 至少需要一个动作` });
     }
-    if (day.exercises.length > 12) {
-      issues.push({ path: `day.${day.id}.exercises`, message: `${day.title} 动作过多，建议不超过 12 个` });
+    if (exercises.length > 12) {
+      issues.push({ path: `day.${dayId}.exercises`, message: `${dayTitle} 动作过多，建议不超过 12 个` });
     }
 
-    for (const ex of day.exercises) {
-      const name = lookupExercise(ex.exerciseId)?.name ?? '未知动作';
-      if (!lookupExercise(ex.exerciseId)) {
-        issues.push({ path: `day.${day.id}.${ex.exerciseId}`, message: `动作不存在：${ex.exerciseId}` });
+    for (const rawEx of exercises) {
+      if (!isRecord(rawEx)) {
+        issues.push({ path: `day.${dayId}.?`, message: '动作格式无法识别' });
+        continue;
+      }
+      const ex = rawEx as unknown as PlanExercise;
+      const exerciseId = typeof ex.exerciseId === 'string' ? ex.exerciseId : '';
+      const name = exerciseId ? (lookupExercise(exerciseId)?.name ?? '未知动作') : '未知动作';
+      if (!exerciseId || !lookupExercise(exerciseId)) {
+        issues.push({ path: `day.${dayId}.${exerciseId}`, message: `动作不存在：${exerciseId}` });
       }
       if (!Number.isInteger(ex.sets) || ex.sets < 1 || ex.sets > MAX_SETS) {
-        issues.push({ path: `day.${day.id}.${ex.exerciseId}.sets`, message: `${name} 的组数需在 1–${MAX_SETS} 之间` });
+        issues.push({ path: `day.${dayId}.${exerciseId}.sets`, message: `${name} 的组数需在 1–${MAX_SETS} 之间` });
       }
       if (!Number.isInteger(ex.repMin) || ex.repMin < MIN_REPS || ex.repMin > MAX_REPS) {
-        issues.push({ path: `day.${day.id}.${ex.exerciseId}.repMin`, message: `${name} 的次数下限不合法` });
+        issues.push({ path: `day.${dayId}.${exerciseId}.repMin`, message: `${name} 的次数下限不合法` });
       }
       if (!Number.isInteger(ex.repMax) || ex.repMax < ex.repMin || ex.repMax > MAX_REPS) {
-        issues.push({ path: `day.${day.id}.${ex.exerciseId}.repMax`, message: `${name} 的次数上限必须不小于下限` });
+        issues.push({ path: `day.${dayId}.${exerciseId}.repMax`, message: `${name} 的次数上限必须不小于下限` });
       }
       if (!Number.isInteger(ex.restSeconds) || ex.restSeconds < MIN_REST || ex.restSeconds > MAX_REST) {
-        issues.push({ path: `day.${day.id}.${ex.exerciseId}.rest`, message: `${name} 的休息需在 0–${MAX_REST} 秒之间` });
+        issues.push({ path: `day.${dayId}.${exerciseId}.rest`, message: `${name} 的休息需在 0–${MAX_REST} 秒之间` });
       }
       if (!Number.isInteger(ex.incrementGrams) || ex.incrementGrams < 0) {
-        issues.push({ path: `day.${day.id}.${ex.exerciseId}.incrementGrams`, message: `${name} 的递增重量不合法` });
+        issues.push({ path: `day.${dayId}.${exerciseId}.incrementGrams`, message: `${name} 的递增重量不合法` });
       }
     }
   }
 
-  const dates = t.days.map((d) => d.date).filter((d): d is string => Boolean(d));
+  const dates = t.days
+    .filter(isRecord)
+    .map((d) => d.date)
+    .filter((d): d is string => typeof d === 'string' && Boolean(d));
   if (new Set(dates).size !== dates.length) {
     issues.push({ path: 'days', message: '同一日期不能安排两节课' });
   }

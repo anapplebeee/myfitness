@@ -81,6 +81,53 @@ function prefetchSecondaryViews(): void {
 
 const route = ref<Route>('today');
 const booted = ref(false);
+const recoveryBusy = ref(false);
+const recoveryMsg = ref('');
+const confirmReset = ref(false);
+
+async function recoverFromBackup(): Promise<void> {
+  if (recoveryBusy.value) return;
+  recoveryBusy.value = true;
+  recoveryMsg.value = '';
+  const error = await store.recoverFromLatestBackup();
+  recoveryBusy.value = false;
+  if (error && store.initError.value) recoveryMsg.value = error;
+}
+
+async function resetLocalData(): Promise<void> {
+  if (recoveryBusy.value) return;
+  recoveryBusy.value = true;
+  recoveryMsg.value = '';
+  confirmReset.value = false;
+  await store.resetLocalData();
+  recoveryBusy.value = false;
+  if (store.initError.value) recoveryMsg.value = store.initError.value;
+}
+
+function downloadRawLocalState(): void {
+  const raw = store.rawLocalState();
+  if (!raw) {
+    recoveryMsg.value = '本机没有可下载的原始状态副本';
+    return;
+  }
+  try {
+    const blob = new Blob([raw], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    try {
+      link.href = url;
+      link.download = `myfit-raw-state-${businessDate()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      recoveryMsg.value = '已生成原始数据文件，可交给技术支持排查';
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  } catch {
+    recoveryMsg.value = '无法生成原始数据文件';
+  }
+}
 const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const reducedMotion = ref(motionPreference?.matches ?? false);
 function syncMotionPreference(): void {
@@ -608,7 +655,20 @@ useTabSwipe({
       <section v-if="booted && store.initError.value" class="card boot-error" role="alert">
         <h2 class="h2">无法安全读取本地数据</h2>
         <p class="small">{{ store.initError.value }}</p>
-        <button class="btn btn--primary" @click="store.init()">重试读取</button>
+        <p v-if="recoveryMsg" class="small" role="status">{{ recoveryMsg }}</p>
+        <div class="row gap-10" style="flex-wrap: wrap; margin-top: 12px">
+          <button class="btn btn--primary" :disabled="recoveryBusy" @click="store.init()">重试读取</button>
+          <button class="btn btn--ghost" :disabled="recoveryBusy" @click="recoverFromBackup">从自动备份恢复</button>
+          <button class="btn btn--ghost" @click="downloadRawLocalState">下载原始数据</button>
+          <button v-if="!confirmReset" class="btn btn--danger" :disabled="recoveryBusy" @click="confirmReset = true">清空本机数据</button>
+        </div>
+        <div v-if="confirmReset" class="card" style="margin-top: 12px">
+          <p class="small">这会删除本机损坏的数据并重新进入引导，操作无法撤销。建议先下载原始数据，或尝试从自动备份恢复。</p>
+          <div class="row gap-10" style="margin-top: 10px">
+            <button class="btn btn--ghost" :disabled="recoveryBusy" @click="confirmReset = false">取消</button>
+            <button class="btn btn--danger" :disabled="recoveryBusy" @click="resetLocalData">确认清空并重新开始</button>
+          </div>
+        </div>
       </section>
       <OnboardingView v-if="booted && !store.initError.value && !store.state.onboarded" />
 

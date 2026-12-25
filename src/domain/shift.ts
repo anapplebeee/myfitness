@@ -156,12 +156,12 @@ export function previewShift(
   return { scope, date, moving, overflow, cascaded, locked: lockedInWeek.length };
 }
 
-/** 在下周找一个空位：优先同星期几，被占则从周一起找第一个空位。 */
+/** 在下周找一个空位：优先同星期几，被占则从周一起找第一个空位；一周都排满时返回 null。 */
 function nextWeekSlot(
   weekStart: string,
   preferred: string,
   taken: Set<string>,
-): string {
+): string | null {
   const nextWeek = addDays(weekStart, 7);
   const sameWeekday = addDays(preferred, 7);
   if (!taken.has(sameWeekday)) return sameWeekday;
@@ -169,7 +169,7 @@ function nextWeekSlot(
     const d = addDays(nextWeek, i);
     if (!taken.has(d)) return d;
   }
-  return sameWeekday;
+  return null;
 }
 
 /**
@@ -213,6 +213,28 @@ export function applyShift(options: {
       .map((o) => o.scheduledDate),
   );
 
+  // 先为所有跨周项预留下周空位；无空位时整次后移保持原样，不能静默叠到同一天。
+  const overflowPlacements = new Map<string, string>();
+  if (strategy === 'next-week') {
+    for (const o of preview.moving) {
+      if (addDays(o.scheduledDate, 1) <= weekEnd) continue;
+      const slot = nextWeekSlot(weekStart, o.scheduledDate, takenNext);
+      if (!slot) {
+        return {
+          occurrences: options.occurrences,
+          goals: options.goals,
+          moved: 0,
+          dropped: 0,
+          toNextWeek: 0,
+          locked: preview.locked,
+          error: '下周已排满，无法加入下周；请选择「减少一天」',
+        };
+      }
+      takenNext.add(slot);
+      overflowPlacements.set(o.id, slot);
+    }
+  }
+
   let dropped = 0;
   let toNextWeek = 0;
 
@@ -232,8 +254,8 @@ export function applyShift(options: {
       };
     }
     // 加入下周
-    const slot = nextWeekSlot(weekStart, o.scheduledDate, takenNext);
-    takenNext.add(slot);
+    const slot = overflowPlacements.get(o.id);
+    if (!slot) return o;
     toNextWeek += 1;
     return { ...o, weekStart: nextWeek, scheduledDate: slot };
   });

@@ -150,7 +150,26 @@ export function planOccurrenceForDay(
       (options.includeDisposed || o.disposition === 'scheduled'),
   );
   if (!week.length) return null;
-  return week.find((o) => o.scheduledDate === date) ?? (options.ignoreDate ? week[0]! : null);
+  const exactScheduled = week.find((o) => o.scheduledDate === date && o.disposition === 'scheduled');
+  if (exactScheduled) return exactScheduled;
+  if (!options.ignoreDate) return week.find((o) => o.scheduledDate === date) ?? null;
+
+  /*
+   * 同一周同一 slot 可能同时存在常规项与跨周顺延进来的额外项。
+   * 当天优先显示 scheduled 项；当天没有时选最近的未来 scheduled 项，
+   * 再退到最近的过去项，避免较早的顺延项一直遮蔽后面正常安排。
+   */
+  const scheduled = week.filter((o) => o.disposition === 'scheduled');
+  if (!scheduled.length) {
+    const exact = week.find((o) => o.scheduledDate === date);
+    if (exact) return exact;
+  }
+  const pool = scheduled.length ? scheduled : week;
+  const upcoming = pool
+    .filter((o) => o.scheduledDate > date)
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  if (upcoming.length) return upcoming[0]!;
+  return [...pool].sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate))[0]!;
 }
 
   /** 等待当前内存版本真正落盘；调用方据此决定是否展示成功。 */

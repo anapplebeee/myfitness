@@ -97,6 +97,72 @@ test('未来版本启动阻塞，原始记录不被种子覆盖', async ({ page 
   expect((await idbState(page))?.version).toBe(999);
 });
 
+async function corruptLocalTemplates(page: Page): Promise<Record<string, unknown>> {
+  const before = await readState(page);
+  await page.evaluate(async (backup) => {
+    const state = JSON.parse(localStorage.getItem('lianji.v2.state')!) as Record<string, unknown>;
+    state.customTemplates = [{ id: 'broken', title: '坏模板', version: 1, daysPerWeek: 1, days: null }];
+    localStorage.setItem('lianji.v2.state', JSON.stringify(state));
+    localStorage.setItem('lianji.backup.1000', JSON.stringify(backup));
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('lianji', 1);
+      req.onsuccess = () => {
+        const db = req.result, tx = db.transaction('state', 'readwrite');
+        tx.objectStore('state').put(state, 'app');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }, before);
+  return before!;
+}
+
+test('本地自定义模板损坏时错误页提供下载原始数据与从备份恢复', async ({ page }) => {
+  await resetApp(page);
+  const before = await corruptLocalTemplates(page);
+  await page.reload();
+  await expect(page.locator('.boot-error')).toContainText('本地自定义计划模板损坏');
+  await expect(page.locator('.tabbar')).toHaveCount(0);
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载原始数据' }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/^myfit-raw-state-\d{4}-\d{2}-\d{2}\.json$/);
+
+  await page.getByRole('button', { name: '从自动备份恢复' }).click();
+  await expect(page.locator('.boot-error')).toHaveCount(0);
+  await expect(page.locator('.tabbar')).toBeVisible();
+  const recovered = await readState(page);
+  expect(recovered?.datasetId).toBe(before.datasetId);
+  expect(recovered?.customTemplates).toEqual([]);
+  expect(recovered?.onboarded).toBe(true);
+});
+
+test('本地自定义模板损坏且无可用备份时可确认清空并重新进入引导', async ({ page }) => {
+  await resetApp(page);
+  const before = await corruptLocalTemplates(page);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.includes('.backup.')) localStorage.removeItem(key);
+    }
+  });
+  expect(before.customTemplates).toEqual([]);
+  await page.reload();
+  await expect(page.locator('.boot-error')).toContainText('本地自定义计划模板损坏');
+  await page.getByRole('button', { name: '从自动备份恢复' }).click();
+  await expect(page.locator('.boot-error')).toContainText('没有找到可用的自动备份');
+
+  await page.getByRole('button', { name: '清空本机数据', exact: true }).click();
+  await page.getByRole('button', { name: '确认清空并重新开始' }).click();
+  await expect(page.locator('.onb')).toBeVisible();
+  await expect(page.locator('.boot-error')).toHaveCount(0);
+  const reset = await readState(page);
+  expect(reset?.onboarded).toBe(false);
+  expect(reset?.demoMode).toBe(true);
+  expect(reset?.customTemplates).toEqual([]);
+});
+
 async function configureSync(page: Page): Promise<void> {
   await openDataPage(page);
   await page.locator('.syn input').nth(0).fill('http://sync.test');

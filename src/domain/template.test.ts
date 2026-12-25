@@ -14,6 +14,7 @@ import {
   toggleDaySuperset,
   updateDay,
   updateExercise,
+  templateShapeIssue,
   validateTemplate,
 } from './template';
 import type { Template } from '../content/types';
@@ -260,5 +261,42 @@ describe('占位训练日', () => {
     const plain = tpl();
     plain.days[0]!.exercises = [];
     expect(validateTemplate(plain).some((i) => i.message.includes('至少需要一个动作'))).toBe(true);
+  });
+});
+
+describe('模板结构防御（导入/快照/启动共用）', () => {
+  it('合法模板通过结构校验，允许旧的空训练日模板', () => {
+    expect(templateShapeIssue(tpl())).toBeNull();
+    expect(templateShapeIssue({
+      id: 'legacy', version: 1, title: '旧的空模板', daysPerWeek: 0, days: [],
+    })).toBeNull();
+  });
+
+  it('畸形模板返回明确原因而不抛错', () => {
+    expect(templateShapeIssue(null)).toContain('不是对象');
+    expect(templateShapeIssue([])).toContain('不是对象');
+    expect(templateShapeIssue({ ...tpl(), id: '' })).toContain('编号');
+    expect(templateShapeIssue({ ...tpl(), title: 5 })).toContain('名称');
+    expect(templateShapeIssue({ ...tpl(), version: 0 })).toContain('版本号');
+    expect(templateShapeIssue({ ...tpl(), days: null })).toContain('训练日');
+    expect(templateShapeIssue({ ...tpl(), days: [{ ...tpl().days[0]!, exercises: null }] })).toContain('动作列表');
+    expect(templateShapeIssue({
+      ...tpl(),
+      days: [{ ...tpl().days[0]!, exercises: [{ ...tpl().days[0]!.exercises[0]!, sets: null }] }],
+    })).toContain('数值字段');
+  });
+
+  it('validateTemplate 面对损坏对象不抛错，仍返回问题列表', () => {
+    const bad: unknown[] = [
+      null,
+      {},
+      { title: 5, days: {} },
+      { title: 'x', days: [null, { id: 'd', title: 7, slot: 0, exercises: [null] }] },
+    ];
+    for (const raw of bad) {
+      let issues: ReturnType<typeof validateTemplate> = [];
+      expect(() => { issues = validateTemplate(raw as Template); }).not.toThrow();
+      expect(issues.length).toBeGreaterThan(0);
+    }
   });
 });

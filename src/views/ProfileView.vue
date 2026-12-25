@@ -80,8 +80,22 @@ function toggleReminder(key: 'workoutEnabled' | 'waterEnabled', value: boolean):
   if (value) maybeShowAutostartGuide();
 }
 
-function setReminderTime(key: 'workoutTime' | 'waterStart' | 'waterEnd', value: string): void {
+function setReminderTime(
+  key: 'workoutTime' | 'waterStart' | 'waterEnd',
+  value: string,
+  input?: HTMLInputElement,
+): void {
   if (!validTime(value)) return;
+  if (key === 'waterStart' || key === 'waterEnd') {
+    const current = normalizeReminders(store.state.reminders);
+    const nextStart = key === 'waterStart' ? value : current.waterStart;
+    const nextEnd = key === 'waterEnd' ? value : current.waterEnd;
+    if (nextStart > nextEnd) {
+      if (input) input.value = key === 'waterStart' ? current.waterStart : current.waterEnd;
+      push('喝水提醒的开始时间需早于结束时间', 'error');
+      return;
+    }
+  }
   store.updateReminders({ [key]: value });
   void applyReminderSchedule();
 }
@@ -328,6 +342,26 @@ const toGoal = computed(() => {
  */
 const heightValue = computed(() => store.state.profile.heightCm ?? '');
 const goalValue = computed(() => (store.state.bodyGoalGrams ? (store.state.bodyGoalGrams / 1000).toFixed(1) : ''));
+
+function saveWeeklyTarget(input: HTMLInputElement): void {
+  const raw = input.value.trim();
+  const next = Number(raw);
+  if (!raw || !Number.isInteger(next) || next < 1 || next > 7) {
+    input.value = String(store.state.weeklyGoal);
+    push('每周目标次数请填 1–7 的整数', 'error');
+    return;
+  }
+  if (next === store.state.weeklyGoal) {
+    input.value = String(next);
+    return;
+  }
+  const error = store.updateProfile({ weeklyTarget: next });
+  if (error) {
+    input.value = String(store.state.weeklyGoal);
+    push(error, 'error');
+    return;
+  }
+}
 
 function saveHeight(raw: string): void {
   const v = Number.parseInt(raw, 10);
@@ -672,7 +706,7 @@ function clearNutrition(): void {
             min="1"
             max="7"
             :value="store.state.weeklyGoal"
-            @change="store.updateProfile({ weeklyTarget: Number(($event.target as HTMLInputElement).value) })"
+            @change="saveWeeklyTarget($event.target as HTMLInputElement)"
           />
         </div>
         <div class="field" style="margin-top: 12px">
@@ -763,7 +797,7 @@ function clearNutrition(): void {
                 class="input"
                 type="time"
                 :value="reminders.waterStart"
-                @change="setReminderTime('waterStart', ($event.target as HTMLInputElement).value)"
+                @change="setReminderTime('waterStart', ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)"
               />
             </label>
             <label class="field">
@@ -772,7 +806,7 @@ function clearNutrition(): void {
                 class="input"
                 type="time"
                 :value="reminders.waterEnd"
-                @change="setReminderTime('waterEnd', ($event.target as HTMLInputElement).value)"
+                @change="setReminderTime('waterEnd', ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)"
               />
             </label>
             <label class="field">

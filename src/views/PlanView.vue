@@ -541,14 +541,16 @@ useSheetBack(showTargetEditor, () => { showTargetEditor.value = false; });
             这一项已经由一场训练满足。改动计划不会抹掉训练事实；如需更正，请在训练记录里修改。
           </p>
           <div v-else class="acts">
-            <button class="act" @click="apply('excuse')">
-              <span class="act__title">豁免</span>
-              <span class="tiny">不计入最低目标，保留原因</span>
-            </button>
-            <button class="act" @click="apply('cancel')">
-              <span class="act__title">取消</span>
-              <span class="tiny">从本周安排移除，保留审计</span>
-            </button>
+            <template v-if="acting.disposition === 'scheduled' || acting.cancelledByTemplateSwitch === true">
+              <button class="act" @click="apply('excuse')">
+                <span class="act__title">豁免</span>
+                <span class="tiny">不计入最低目标，保留原因</span>
+              </button>
+              <button class="act" @click="apply('cancel')">
+                <span class="act__title">取消</span>
+                <span class="tiny">从本周安排移除，保留审计</span>
+              </button>
+            </template>
             <button v-if="canRestoreOccurrence(acting)" class="act" @click="apply('restore')">
               <span class="act__title">恢复</span>
               <span class="tiny">重新计入最低目标</span>
@@ -558,44 +560,46 @@ useSheetBack(showTargetEditor, () => { showTargetEditor.value = false; });
             </p>
           </div>
 
-          <div class="divider" />
-
-          <div class="field">
-            <label class="tiny">豁免原因</label>
-            <div class="scroll-x reasons">
-              <button
-                v-for="r in EXCUSE_REASONS"
-                :key="r"
-                class="chip"
-                :class="{ 'chip--on': excuseReason === r }"
-                @click="excuseReason = r"
-              >
-                {{ r }}
-              </button>
-            </div>
-          </div>
-
-          <div class="field" style="margin-top: 14px">
-            <label class="tiny">顺延到（仅限本周内）</label>
-            <div class="row gap-8">
-              <input v-model="postponeDate" class="input" type="date" :min="activeWeek" :max="addDays(activeWeek, 6)" />
-              <button class="btn btn--primary btn--sm" @click="applyPostpone">顺延</button>
-            </div>
-          </div>
-
-          <!-- 后移：整天的安排往后挪，冲突链式跟进 -->
-          <template v-if="acting.disposition === 'scheduled'">
+          <template v-if="!isSatisfied(acting) && (acting.disposition === 'scheduled' || acting.cancelledByTemplateSwitch === true)">
             <div class="divider" />
+
             <div class="field">
-              <label class="tiny">后移一天（按周计）</label>
-              <div class="row gap-8">
-                <button class="btn btn--ghost btn--sm" @click="requestShift('day')">这一天后移</button>
-                <button class="btn btn--ghost btn--sm" @click="requestShift('tail')">本周剩余后移</button>
+              <label class="tiny">豁免原因</label>
+              <div class="scroll-x reasons">
+                <button
+                  v-for="r in EXCUSE_REASONS"
+                  :key="r"
+                  class="chip"
+                  :class="{ 'chip--on': excuseReason === r }"
+                  @click="excuseReason = r"
+                >
+                  {{ r }}
+                </button>
               </div>
-              <p class="tiny" style="margin-top: 6px">
-                后面那天已有安排时会一起往后推；越过周日会让你选「减少一天」或「加入下周」。
-              </p>
             </div>
+
+            <template v-if="acting.disposition === 'scheduled'">
+              <div class="field" style="margin-top: 14px">
+                <label class="tiny">顺延到（仅限本周内）</label>
+                <div class="row gap-8">
+                  <input v-model="postponeDate" class="input" type="date" :min="activeWeek" :max="addDays(activeWeek, 6)" />
+                  <button class="btn btn--primary btn--sm" @click="applyPostpone">顺延</button>
+                </div>
+              </div>
+
+              <!-- 后移：整天的安排往后挪，冲突链式跟进 -->
+              <div class="divider" />
+              <div class="field">
+                <label class="tiny">后移一天（按周计）</label>
+                <div class="row gap-8">
+                  <button class="btn btn--ghost btn--sm" @click="requestShift('day')">这一天后移</button>
+                  <button class="btn btn--ghost btn--sm" @click="requestShift('tail')">本周剩余后移</button>
+                </div>
+                <p class="tiny" style="margin-top: 6px">
+                  后面那天已有安排时会一起往后推；越过周日会让你选「减少一天」或「加入下周」。
+                </p>
+              </div>
+            </template>
           </template>
         </div>
       </div>

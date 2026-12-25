@@ -11,6 +11,7 @@ import type { PlanDay, Template } from '../content/types';
 import {
   canDispose,
   canSetMinimumTarget,
+  creditedSessionForOccurrence,
   initialWeekGoal,
   inWeek,
   type PlannedOccurrence,
@@ -321,6 +322,20 @@ export function runOccurrenceCommand(options: {
 
   const allowed = canDispose(target, sessions);
   if (!allowed.ok) return { occurrences, goals, error: allowed.reason };
+
+  // 已经满足、已取消或已豁免的安排不能再次顺延/豁免/取消；
+  // 但系统换模板取消的项目允许用户再次明确取消/豁免，用来覆盖“系统取消”标记。
+  if (command.kind === 'excuse' || command.kind === 'cancel' || command.kind === 'postpone') {
+    const systemCancelled = target.disposition === 'cancelled' && target.cancelledByTemplateSwitch === true;
+    const canReprocess = command.kind !== 'postpone' && systemCancelled;
+    if (target.disposition !== 'scheduled' && !canReprocess) {
+      const stateLabel = target.disposition === 'excused' ? '豁免' : '取消';
+      return { occurrences, goals, error: `这项安排已${stateLabel}，如需修改请先恢复` };
+    }
+    if (creditedSessionForOccurrence(sessions, target.id)) {
+      return { occurrences, goals, error: '这项安排已经由一场训练满足，不能修改计划；如需更正请到训练记录里修改' };
+    }
+  }
 
   let updated: PlannedOccurrence;
   switch (command.kind) {

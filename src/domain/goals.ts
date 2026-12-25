@@ -217,8 +217,9 @@ export function goalLabel(goal: Goal, exerciseName?: (id: string) => string): st
 export function validateGoal(goal: Goal): string | null {
   if (goal.kind === 'bodyweight') {
     const kg = goal.targetGrams / 1000;
-    if (kg < 35 || kg > 250) return '目标体重需在 35–250 kg 之间';
+    if (!Number.isFinite(kg) || kg < 35 || kg > 250) return '目标体重需在 35–250 kg 之间';
     if (goal.startGrams !== null) {
+      if (!Number.isFinite(goal.startGrams)) return '起始体重无效';
       const delta = Math.abs(goal.targetGrams - goal.startGrams) / 1000;
       if (delta < 0.5) return '目标与当前体重差距太小，没有意义';
       if (delta > 60) return '目标与当前体重差距过大，建议分阶段';
@@ -227,11 +228,11 @@ export function validateGoal(goal: Goal): string | null {
   }
   if (goal.kind === 'strength') {
     const kg = goal.targetGrams / 1000;
-    if (kg <= 0) return '目标重量必须大于 0';
+    if (!Number.isFinite(kg) || kg <= 0) return '目标重量必须大于 0';
     if (kg > 500) return '目标重量超出合理范围';
     return null;
   }
-  if (goal.perWeek < 1 || goal.perWeek > 21) return '每周次数需在 1–21 之间';
+  if (!Number.isFinite(goal.perWeek) || goal.perWeek < 1 || goal.perWeek > 21) return '每周次数需在 1–21 之间';
   return null;
 }
 

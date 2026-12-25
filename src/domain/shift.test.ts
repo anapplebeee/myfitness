@@ -145,6 +145,26 @@ describe('applyShift', () => {
     expect(a.scheduledDate).toBe('2026-11-02');
   });
 
+  it('跨周 next-week：下周 7 天排满时原子拒绝，不落到已占用的同一天或重复 slot', () => {
+    const nextWeek = '2026-11-02';
+    const fullNextWeek = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08']
+      .map((date, i) => occ(`n${i}`, date, nextWeek));
+    const list = [occ('a', '2026-11-01'), ...fullNextWeek];
+    const originalGoals = [goal(WEEK, 1)];
+    const r = run(list, {
+      date: '2026-11-01',
+      strategy: 'next-week',
+      goals: originalGoals,
+    });
+    expect(r.error).toContain('下周已排满');
+    expect(r.moved).toBe(0);
+    expect(r.toNextWeek).toBe(0);
+    expect(r.occurrences).toEqual(list);
+    expect(r.goals).toEqual(originalGoals);
+    expect(new Set(r.occurrences.map((o) => `${o.weekStart}|${o.scheduledDate}|${o.slotId}`)).size)
+      .toBe(r.occurrences.length);
+  });
+
   it('没有可移动项时原样返回并报错', () => {
     const r = run([occ('a', '2026-10-27')], { date: '2026-10-26' });
     expect(r.error).toBeTruthy();

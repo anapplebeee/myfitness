@@ -1,8 +1,11 @@
 import { computed, readonly } from 'vue';
 import type { AppState, Profile, ReminderSettings, WeightEntry } from '../domain/types';
 import { normalizeReminders } from '../domain/reminders';
-import { validateGoal, type Goal } from '../domain/goals';
-import { loadState } from './repository';
+import { validateGoal, type BodyweightGoal, type Goal, type StrengthGoal } from '../domain/goals';
+import { templateShapeIssue } from '../domain/template';
+import { isValidWeeklyTarget } from '../domain/transfer';
+import { clearState, loadState, saveState } from './repository';
+import { KEYS } from './storageKeys';
 import { emptyState, seedState } from './seed';
 import { normalizeActivityFactor } from '../domain/nutrition-policy';
 import { businessDate, weekStartOf } from '../domain/units';
@@ -68,7 +71,16 @@ export const store = {
         restored.profile.allergies = Array.isArray(loaded.profile.allergies) ? loaded.profile.allergies : [];
         restored.profile.restrictions = Array.isArray(loaded.profile.restrictions) ? loaded.profile.restrictions : [];
         restored.lastBackupKey ??= null;
+        if (restored.customTemplates != null && !Array.isArray(restored.customTemplates)) {
+          throw new Error('本地自定义计划数据损坏，原始数据未改动，请从自动备份恢复或清空本机数据');
+        }
         restored.customTemplates ??= [];
+        for (const template of restored.customTemplates) {
+          const templateIssue = templateShapeIssue(template);
+          if (templateIssue) {
+            throw new Error(`本地自定义计划模板损坏：${templateIssue}。请从自动备份恢复或清空本机数据`);
+          }
+        }
         restored.customFoods ??= [];
         restored.customExercises ??= [];
         restored.occurrences ??= [];
@@ -99,6 +111,43 @@ export const store = {
     }
   },
 
+  /** 原始本地状态副本；启动失败时供用户下载诊断，不触发状态序列化。 */
+  rawLocalState(): string | null {
+    try {
+      return localStorage.getItem(KEYS.state);
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * 启动失败时的逃生入口：从所有自动备份中挑最新一份结构完整的恢复。
+   * 先清掉损坏的当前存储，再把备份写回并重新初始化，避免坏数据继续卡住启动。
+   */
+  async recoverFromLatestBackup(): Promise<string | null> {
+    const backup = transferSlice.latestRecoverableBackup();
+    if (!backup) return '没有找到可用的自动备份';
+    cancelScheduledPersist();
+    try {
+      await clearState();
+      await saveState(backup.state);
+    } catch (error) {
+      return error instanceof Error ? error.message : '恢复备份失败';
+    }
+    initError.value = null;
+    await this.init();
+    return initError.value;
+  },
+
+  /** 启动失败且无可用备份时清空本机损坏数据，重新进入引导。 */
+  async resetLocalData(): Promise<void> {
+    cancelScheduledPersist();
+    await clearState();
+    initError.value = null;
+    ready.value = false;
+    await this.init();
+  },
+
   /**
    * 完成首次引导。
    *
@@ -112,11 +161,48 @@ export const store = {
     /** 可选：引导第四步设定的目标。允许为空。 */
     bodyGoalKg?: number | null;
     strengthGoal?: { exerciseId: string; targetKg: number } | null;
-  }): void {
+  }): string | null {
     // 防止重复点击再次清掉首次引导后录入的真实记录。
-    if (state.onboarded) return;
+    if (state.onboarded) return null;
+    if (!isValidWeeklyTarget(input.weeklyGoal)) return '每周训练目标需为 0–7 的整数';
     const today = businessDate();
     const hasDemo = state.demoMode === true;
+    const keepsWeights = input.keepDemoData || !hasDemo;
+    const latest = keepsWeights
+      ? ([...state.weights].sort((a, b) => (a.date < b.date ? 1 : -1))[0] ?? null)
+      : null;
+    const createdAt = new Date().toISOString();
+    let bodyGoal: BodyweightGoal | null = null;
+    let bodyTargetGrams: number | null = null;
+    if (input.bodyGoalKg != null && input.bodyGoalKg > 0) {
+      const targetGrams = Math.round(input.bodyGoalKg * 1000);
+      const candidate: BodyweightGoal = {
+        kind: 'bodyweight',
+        targetGrams,
+        startGrams: latest?.grams ?? null,
+        targetDate: null,
+        createdAt,
+      };
+      const error = validateGoal(candidate);
+      if (error) return error;
+      bodyGoal = candidate;
+      bodyTargetGrams = targetGrams;
+    }
+    let strengthGoal: StrengthGoal | null = null;
+    if (input.strengthGoal && input.strengthGoal.targetKg > 0) {
+      const sg = input.strengthGoal;
+      if (!sg.exerciseId) return '请选择目标动作';
+      const candidate: StrengthGoal = {
+        kind: 'strength',
+        exerciseId: sg.exerciseId,
+        targetGrams: Math.round(sg.targetKg * 1000),
+        targetDate: null,
+        createdAt,
+      };
+      const error = validateGoal(candidate);
+      if (error) return error;
+      strengthGoal = candidate;
+    }
     if (!input.keepDemoData && hasDemo) {
       // 清空示例业务数据，但保留 datasetId 与内容包
       state.sessions = [];
@@ -162,30 +248,16 @@ export const store = {
      * 体重目标需要起点：用当前最新体重作起点，没有记录则留空，
      * 由 goals 的进度计算显示"缺少起始体重"。
      */
-    if (input.bodyGoalKg != null && input.bodyGoalKg > 0) {
-      const latest = [...state.weights].sort((a, b) => (a.date < b.date ? 1 : -1))[0] ?? null;
+    if (bodyGoal && bodyTargetGrams !== null) {
       state.goals = state.goals.filter((g) => g.kind !== 'bodyweight');
-      state.goals.push({
-        kind: 'bodyweight',
-        targetGrams: Math.round(input.bodyGoalKg * 1000),
-        startGrams: latest?.grams ?? null,
-        targetDate: null,
-        createdAt: new Date().toISOString(),
-      });
-      state.bodyGoalGrams = Math.round(input.bodyGoalKg * 1000);
+      state.goals.push(bodyGoal);
+      state.bodyGoalGrams = bodyTargetGrams;
     }
-    if (input.strengthGoal && input.strengthGoal.targetKg > 0) {
-      const sg = input.strengthGoal;
+    if (strengthGoal) {
       state.goals = state.goals.filter(
-        (g) => !(g.kind === 'strength' && g.exerciseId === sg.exerciseId),
+        (g) => !(g.kind === 'strength' && g.exerciseId === strengthGoal!.exerciseId),
       );
-      state.goals.push({
-        kind: 'strength',
-        exerciseId: sg.exerciseId,
-        targetGrams: Math.round(sg.targetKg * 1000),
-        targetDate: null,
-        createdAt: new Date().toISOString(),
-      });
+      state.goals.push(strengthGoal);
     }
     state.onboarded = true;
 
@@ -205,6 +277,7 @@ export const store = {
      */
     generation.value += 1;
     void flush();
+    return null;
   },
 
   // ---------- 目标 ----------
@@ -240,13 +313,17 @@ export const store = {
     return state.goals.filter((g) => g.kind === kind);
   },
 
-  updateProfile(patch: Partial<Profile>): void {
+  updateProfile(patch: Partial<Profile>): string | null {
+    if (patch.weeklyTarget !== undefined && !isValidWeeklyTarget(patch.weeklyTarget)) {
+      return '每周训练目标需为 0–7 的整数';
+    }
     Object.assign(state.profile, patch);
     if (patch.activity !== undefined) {
       state.profile.activity = normalizeActivityFactor(patch.activity);
     }
     if (patch.weeklyTarget !== undefined) state.weeklyGoal = patch.weeklyTarget;
     schedulePersist();
+    return null;
   },
 
   // ---------- 提醒 ----------

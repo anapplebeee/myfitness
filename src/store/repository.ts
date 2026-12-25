@@ -271,25 +271,31 @@ export function saveState(state: AppState): Promise<void> {
   return result;
 }
 
-export function clearState(): void {
+export function clearState(): Promise<void> {
   try {
     localStorage.removeItem(LS_KEY);
     localStorage.removeItem(KEYS.stateIdbStamp);
-  } catch { /* 兼容旧调用方 */ }
+  } catch { /* storage unavailable */ }
   const task = writeQueue.then(async () => {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      try {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('清除失败'));
-        tx.onabort = () => reject(tx.error ?? new Error('清除中断'));
-        tx.objectStore(STORE).delete(KEY);
-      } catch (error) {
-        resetDbCache();
-        reject(error);
-      }
-    });
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = db.transaction(STORE, 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('清除失败'));
+          tx.onabort = () => reject(tx.error ?? new Error('清除中断'));
+          tx.objectStore(STORE).delete(KEY);
+        } catch (error) {
+          resetDbCache();
+          reject(error);
+        }
+      });
+    } catch {
+      /* IndexedDB 不可用时 localStorage 已清；调用方按新状态初始化 */
+    }
   });
   writeQueue = task.catch(() => undefined);
+  return task;
 }

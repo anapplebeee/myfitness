@@ -9,11 +9,12 @@
  * - 不同 datasetId 不直接混入
  */
 
-import type { AppState, Profile, Session } from './types';
+import type { AppState, Profile } from './types';
 import type { Goal } from './goals';
 import { EXERCISE_BY_ID } from '../content/exercises';
-import { isCustomExerciseId } from './custom-exercises';
+import { isCustomExerciseId, isMuscleGroup, isTrackingMode } from './custom-exercises';
 import { ensureWeekGoals } from './plan';
+import { isCalendarDate, templateShapeIssue } from './template';
 
 export const EXPORT_FORMAT = 'myfit-export';
 
@@ -263,6 +264,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const PROFILE_EXPERIENCE = new Set(['beginner', 'intermediate', 'advanced']);
 const PROFILE_EQUIPMENT = new Set(['gym', 'home', 'minimal']);
 
+/** 每周训练目标唯一合法范围；档案、记录、设置页与引导共用同一口径。 */
+export function isValidWeeklyTarget(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 7;
+}
+
 /**
  * 校验档案结构；返回错误文案，合法时返回 null。
  *
@@ -283,8 +289,7 @@ export function profileShapeIssue(raw: unknown): string | null {
   if (raw.equipment !== undefined && (typeof raw.equipment !== 'string' || !PROFILE_EQUIPMENT.has(raw.equipment))) {
     return '档案器械条件无效';
   }
-  if (raw.weeklyTarget !== undefined && (typeof raw.weeklyTarget !== 'number' || !Number.isInteger(raw.weeklyTarget)
-      || raw.weeklyTarget < 0 || raw.weeklyTarget > 7)) return '档案每周训练目标无效';
+  if (raw.weeklyTarget !== undefined && !isValidWeeklyTarget(raw.weeklyTarget)) return '档案每周训练目标无效';
   if (raw.heightCm !== undefined && !(raw.heightCm === null || (typeof raw.heightCm === 'number'
       && Number.isFinite(raw.heightCm) && raw.heightCm > 0))) return '档案身高无效';
   if (raw.sex !== undefined && !(raw.sex === null || raw.sex === 'male' || raw.sex === 'female')) return '档案性别无效';
@@ -322,7 +327,170 @@ export function completeProfile(raw: unknown): Profile {
 
 const RECORD_ARRAY_KEYS = ['sessions', 'weights', 'foods', 'water', 'occurrences', 'weekGoals', 'customTemplates', 'customFoods', 'customExercises', 'goals'] as const;
 
-/** 校验 records 的顶层结构（导入与云端快照共用）；不检查业务语义。 */
+const OCCURRENCE_DISPOSITIONS = new Set(['scheduled', 'excused', 'cancelled']);
+const SESSION_STATUSES = new Set(['active', 'paused', 'completed', 'discarded']);
+const COMPLETION_BASES = new Set(['sets', 'selfReported', 'legacyReported']);
+const SET_KINDS = new Set(['warmup', 'work', 'dropset', 'failure']);
+const SET_STATUSES = new Set(['planned', 'completed', 'skipped']);
+const FOOD_SLOTS = new Set(['breakfast', 'lunch', 'dinner', 'snack']);
+const GOAL_KINDS = new Set(['bodyweight', 'strength', 'frequency']);
+const LOAD_CONVENTIONS = new Set(['totalExternal', 'perImplement', 'bodyweight', 'added', 'assistance']);
+const CUSTOM_FOOD_GROUPS = new Set(['protein', 'carb', 'fat', 'veg', 'dairy', 'fruit', 'snack']);
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
+}
+
+function stringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function nestedRecordsIssue(raw: Record<string, unknown>): string | null {
+  const templates = Array.isArray(raw.customTemplates) ? raw.customTemplates : [];
+  for (const template of templates) {
+    const issue = templateShapeIssue(template);
+    if (issue) return `自定义计划模板无效：${issue}`;
+  }
+
+  const occurrences = Array.isArray(raw.occurrences) ? (raw.occurrences as Record<string, unknown>[]) : [];
+  for (const o of occurrences) {
+    if (typeof o.id !== 'string' || !o.id) return '计划安排缺少编号，文件可能已损坏';
+    if (typeof o.weekStart !== 'string' || !isCalendarDate(o.weekStart)
+        || typeof o.originalDate !== 'string' || !isCalendarDate(o.originalDate)
+        || typeof o.scheduledDate !== 'string' || !isCalendarDate(o.scheduledDate)) {
+      return '计划安排日期无效，文件可能已损坏';
+    }
+    if (typeof o.slotId !== 'string' || typeof o.planVersionId !== 'string' || typeof o.title !== 'string') {
+      return '计划安排字段无效，文件可能已损坏';
+    }
+    if (!stringArray(o.exerciseIds)) return '计划安排动作列表无效，文件可能已损坏';
+    if (typeof o.disposition !== 'string' || !OCCURRENCE_DISPOSITIONS.has(o.disposition)) {
+      return '计划安排状态无效，文件可能已损坏';
+    }
+    if (o.dispositionReason !== undefined && typeof o.dispositionReason !== 'string') {
+      return '计划安排说明无效，文件可能已损坏';
+    }
+    if (o.disposedAt !== undefined && typeof o.disposedAt !== 'string') {
+      return '计划安排处理时间无效，文件可能已损坏';
+    }
+    if (o.cancelledByTemplateSwitch !== undefined && o.cancelledByTemplateSwitch !== true) {
+      return '计划安排切换标记无效，文件可能已损坏';
+    }
+  }
+
+  const weekGoals = Array.isArray(raw.weekGoals) ? (raw.weekGoals as Record<string, unknown>[]) : [];
+  for (const g of weekGoals) {
+    if (typeof g.id !== 'string' || !g.id || typeof g.weekStart !== 'string' || !isCalendarDate(g.weekStart)) {
+      return '周目标缺少编号或日期无效，文件可能已损坏';
+    }
+    if (!isNonNegativeInteger(g.originalPlannedCount) || !isNonNegativeInteger(g.minimumTarget)) {
+      return '周目标数值无效，文件可能已损坏';
+    }
+    if (!Array.isArray(g.adjustments)) return '周目标调整记录无效，文件可能已损坏';
+    for (const rawAdj of g.adjustments) {
+      if (!isPlainObject(rawAdj)) return '周目标调整记录无效，文件可能已损坏';
+      if (typeof rawAdj.id !== 'string' || !rawAdj.id
+          || !stringArray(rawAdj.beforeOccurrenceIds) || !stringArray(rawAdj.afterOccurrenceIds)
+          || !isNonNegativeInteger(rawAdj.beforeMinimum) || !isNonNegativeInteger(rawAdj.afterMinimum)
+          || typeof rawAdj.reason !== 'string' || typeof rawAdj.recordedAt !== 'string') {
+        return '周目标调整记录无效，文件可能已损坏';
+      }
+    }
+  }
+
+  const goals = Array.isArray(raw.goals) ? (raw.goals as Record<string, unknown>[]) : [];
+  for (const g of goals) {
+    if (typeof g.kind !== 'string' || !GOAL_KINDS.has(g.kind) || typeof g.createdAt !== 'string') {
+      return '目标记录无效，文件可能已损坏';
+    }
+    if (g.kind === 'bodyweight') {
+      if (!isFiniteNumber(g.targetGrams) || g.targetGrams <= 0) return '体重目标数值无效，文件可能已损坏';
+      if (g.startGrams !== null && (!isFiniteNumber(g.startGrams) || g.startGrams <= 0)) {
+        return '体重目标起始值无效，文件可能已损坏';
+      }
+      if (g.targetDate !== null && typeof g.targetDate !== 'string') return '体重目标日期无效，文件可能已损坏';
+    } else if (g.kind === 'strength') {
+      if (typeof g.exerciseId !== 'string' || !g.exerciseId || !isFiniteNumber(g.targetGrams) || g.targetGrams <= 0) {
+        return '力量目标数值无效，文件可能已损坏';
+      }
+      if (g.targetDate !== null && typeof g.targetDate !== 'string') return '力量目标日期无效，文件可能已损坏';
+    } else if (!isFiniteNumber(g.perWeek) || !Number.isInteger(g.perWeek) || g.perWeek < 1 || g.perWeek > 21) {
+      return '频率目标数值无效，文件可能已损坏';
+    }
+  }
+
+  const weights = Array.isArray(raw.weights) ? (raw.weights as Record<string, unknown>[]) : [];
+  for (const w of weights) {
+    if (typeof w.id !== 'string' || !w.id || typeof w.date !== 'string' || !isCalendarDate(w.date)
+        || !isFiniteNumber(w.grams) || w.grams <= 0) {
+      return '体重记录无效，文件可能已损坏';
+    }
+    if (w.note !== undefined && typeof w.note !== 'string') return '体重备注无效，文件可能已损坏';
+  }
+
+  const foods = Array.isArray(raw.foods) ? (raw.foods as Record<string, unknown>[]) : [];
+  for (const f of foods) {
+    if (typeof f.id !== 'string' || !f.id || typeof f.date !== 'string' || !isCalendarDate(f.date)
+        || typeof f.slot !== 'string' || !FOOD_SLOTS.has(f.slot) || typeof f.label !== 'string'
+        || !isFiniteNumber(f.kcal) || !isFiniteNumber(f.protein) || typeof f.createdAt !== 'string') {
+      return '饮食记录无效，文件可能已损坏';
+    }
+    for (const key of ['carb', 'fat', 'grams'] as const) {
+      if (f[key] !== undefined && (!isFiniteNumber(f[key]) || (f[key] as number) < 0)) return '饮食记录营养数值无效，文件可能已损坏';
+    }
+    if (f.foodId !== undefined && typeof f.foodId !== 'string') return '饮食记录食物编号无效，文件可能已损坏';
+    if (f.source !== undefined && f.source !== 'plan' && f.source !== 'manual') return '饮食记录来源无效，文件可能已损坏';
+  }
+
+  const water = Array.isArray(raw.water) ? (raw.water as Record<string, unknown>[]) : [];
+  for (const w of water) {
+    if (typeof w.id !== 'string' || !w.id || typeof w.date !== 'string' || !isCalendarDate(w.date)
+        || !isFiniteNumber(w.ml) || w.ml < 0 || typeof w.createdAt !== 'string') {
+      return '饮水记录无效，文件可能已损坏';
+    }
+  }
+
+  const customFoods = Array.isArray(raw.customFoods) ? (raw.customFoods as Record<string, unknown>[]) : [];
+  for (const f of customFoods) {
+    if (typeof f.id !== 'string' || !f.id || typeof f.name !== 'string'
+        || typeof f.group !== 'string' || !CUSTOM_FOOD_GROUPS.has(f.group)
+        || !isFiniteNumber(f.kcal) || !isFiniteNumber(f.protein) || !isFiniteNumber(f.carb) || !isFiniteNumber(f.fat)
+        || !isPlainObject(f.portion) || typeof f.portion.label !== 'string'
+        || !isFiniteNumber(f.portion.grams) || f.portion.grams <= 0) {
+      return '自定义食物无效，文件可能已损坏';
+    }
+    if (f.alias !== undefined && !stringArray(f.alias)) return '自定义食物别名无效，文件可能已损坏';
+  }
+
+  const customExercises = Array.isArray(raw.customExercises) ? (raw.customExercises as Record<string, unknown>[]) : [];
+  for (const e of customExercises) {
+    if (typeof e.id !== 'string' || !e.id || typeof e.name !== 'string'
+        || typeof e.group !== 'string' || !isMuscleGroup(e.group)
+        || typeof e.equipment !== 'string'
+        || typeof e.mode !== 'string' || !isTrackingMode(e.mode)
+        || typeof e.load !== 'string' || !LOAD_CONVENTIONS.has(e.load)) {
+      return '自定义动作无效，文件可能已损坏';
+    }
+    for (const key of ['alias', 'cues', 'mistakes', 'alternatives'] as const) {
+      if (e[key] !== undefined && !stringArray(e[key])) return '自定义动作文本列表无效，文件可能已损坏';
+    }
+    if (e.secondaryGroups !== undefined
+        && (!Array.isArray(e.secondaryGroups) || e.secondaryGroups.some((g) => typeof g !== 'string' || !isMuscleGroup(g)))) {
+      return '自定义动作肌群无效，文件可能已损坏';
+    }
+    if (e.breathing !== undefined && typeof e.breathing !== 'string') return '自定义动作呼吸提示无效，文件可能已损坏';
+    if (e.implementCount !== undefined && !isNonNegativeInteger(e.implementCount)) return '自定义动作器械数量无效，文件可能已损坏';
+    if (e.historyOnly !== undefined && e.historyOnly !== true) return '自定义动作历史标记无效，文件可能已损坏';
+  }
+
+  return null;
+}
+
+/** 校验 records 的顶层与嵌套结构（导入与云端快照共用），防止畸形数据通过预览。 */
 export function recordsShapeIssue(raw: unknown): string | null {
   if (!isPlainObject(raw)) return 'records 不是对象，文件可能已损坏';
   for (const key of RECORD_ARRAY_KEYS) {
@@ -335,15 +503,64 @@ export function recordsShapeIssue(raw: unknown): string | null {
     const profileIssue = profileShapeIssue(raw.profile);
     if (profileIssue) return profileIssue;
   }
-  const sessions = raw.sessions as Session[] | undefined;
+  const sessions = raw.sessions as Record<string, unknown>[] | undefined;
   for (const session of sessions ?? []) {
     if (typeof session.id !== 'string' || !session.id) return '训练记录缺少编号，请重新导出';
+    if (typeof session.title !== 'string') return '训练记录缺少名称，请重新导出';
+    if (typeof session.status !== 'string' || !SESSION_STATUSES.has(session.status)) {
+      return '训练记录状态无效，请重新导出';
+    }
+    if (typeof session.businessDate !== 'string' || !isCalendarDate(session.businessDate)) {
+      return '训练记录日期无效，请重新导出';
+    }
+    if (typeof session.startedAt !== 'string') return '训练记录缺少开始时间，请重新导出';
+    if (session.endedAt !== null && typeof session.endedAt !== 'string') return '训练记录结束时间无效，请重新导出';
+    if (session.occurrenceId !== undefined && typeof session.occurrenceId !== 'string') {
+      return '训练记录关联项目无效，请重新导出';
+    }
+    if (session.goalCreditConfirmed !== undefined && typeof session.goalCreditConfirmed !== 'boolean') {
+      return '训练记录计入标记无效，请重新导出';
+    }
+    if (session.completionBasis !== undefined
+        && (typeof session.completionBasis !== 'string' || !COMPLETION_BASES.has(session.completionBasis))) {
+      return '训练记录完成依据无效，请重新导出';
+    }
+    if (session.deletedAt !== undefined && typeof session.deletedAt !== 'string') {
+      return '训练记录删除时间无效，请重新导出';
+    }
     if (!Array.isArray(session.exercises) || session.exercises.some((exercise) =>
       !isPlainObject(exercise) || !Array.isArray(exercise.sets) ||
       exercise.sets.some((set) => !isPlainObject(set)))) {
       return '训练记录的动作或组次不完整，请重新导出';
     }
+    for (const exercise of session.exercises as Record<string, unknown>[]) {
+      if (typeof exercise.exerciseId !== 'string' || !exercise.exerciseId) {
+        return '训练记录的动作缺少编号，请重新导出';
+      }
+      for (const key of ['order', 'targetSets', 'repMin', 'repMax', 'restSeconds', 'incrementGrams'] as const) {
+        if (exercise[key] !== undefined && !isFiniteNumber(exercise[key])) return '训练记录动作参数无效，请重新导出';
+      }
+      for (const rawSet of exercise.sets as Record<string, unknown>[]) {
+        if (typeof rawSet.id !== 'string' || !rawSet.id) return '训练记录组次缺少编号，请重新导出';
+        if (rawSet.kind !== undefined && (typeof rawSet.kind !== 'string' || !SET_KINDS.has(rawSet.kind))) {
+          return '训练记录组次类型无效，请重新导出';
+        }
+        if (rawSet.status !== undefined && (typeof rawSet.status !== 'string' || !SET_STATUSES.has(rawSet.status))) {
+          return '训练记录组次状态无效，请重新导出';
+        }
+        for (const key of ['loadGrams', 'reps', 'durationSeconds', 'distanceMeters', 'rpe'] as const) {
+          if (rawSet[key] !== undefined && rawSet[key] !== null && !isFiniteNumber(rawSet[key])) {
+            return '训练记录组次数值无效，请重新导出';
+          }
+        }
+        if (rawSet.completedAt !== undefined && rawSet.completedAt !== null && typeof rawSet.completedAt !== 'string') {
+          return '训练记录组次完成时间无效，请重新导出';
+        }
+      }
+    }
   }
+  const nestedIssue = nestedRecordsIssue(raw);
+  if (nestedIssue) return nestedIssue;
   const numericFields: Array<[string, unknown]> = [
     ['bodyGoalGrams', raw.bodyGoalGrams],
     ['targetKcal', raw.targetKcal],

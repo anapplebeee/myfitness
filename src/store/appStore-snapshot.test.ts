@@ -125,6 +125,41 @@ describe('applyExternalSnapshot', () => {
     const { snapshotShapeIssue } = await import('../domain/snapshot');
     expect(snapshotShapeIssue({ schemaVersion: 2 })).toMatch(/升级应用/);
   });
+
+  it('远端快照的每周目标越界或嵌套结构损坏时拒绝应用且不改本机', async () => {
+    const { store } = await import('./appStore');
+    const before = {
+      sessions: store.state.sessions,
+      customTemplates: store.state.customTemplates,
+      weeklyGoal: store.state.weeklyGoal,
+      datasetId: store.state.datasetId,
+    };
+    const base = {
+      schemaVersion: 1,
+      ruleVersion: 1,
+      accountingTimezone: 'Asia/Shanghai',
+      datasetId: 'ds_remote',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    };
+    const badRecords: Record<string, unknown>[] = [
+      { weeklyGoal: 8 },
+      { weeklyGoal: 2.5 },
+      { customTemplates: [{ id: 'bad', title: '坏模板', version: 1, daysPerWeek: 1, days: null }] },
+      { occurrences: [{ id: 'o1', planVersionId: 't@v1', weekStart: '2026-12-14', originalDate: '2026-12-14', scheduledDate: '2026-12-14', slotId: 't-d0', title: 'x', exerciseIds: [], disposition: 'postponed' }] },
+      { weekGoals: [{ id: 'g1', weekStart: '2026-12-14', originalPlannedCount: 1, minimumTarget: 1, adjustments: 'oops' }] },
+      { goals: [{ kind: 'strength', exerciseId: '', targetGrams: 100000, targetDate: null, createdAt: 'x' }] },
+      { sessions: [{ id: 's1', title: 'x', status: 'completed', businessDate: '2026-12-14', startedAt: '2026-12-14T10:00:00Z', exercises: [{ exerciseId: 'bb-squat', sets: [{ id: 'x1', kind: 'cardio' }] }] }] },
+    ];
+    for (const records of badRecords) {
+      const error = store.applyExternalSnapshot({ ...base, records });
+      expect(typeof error).toBe('string');
+      expect(error).not.toHaveLength(0);
+    }
+    expect(store.state.sessions).toBe(before.sessions);
+    expect(store.state.customTemplates).toBe(before.customTemplates);
+    expect(store.state.weeklyGoal).toBe(before.weeklyGoal);
+    expect(store.state.datasetId).toBe(before.datasetId);
+  });
 });
 
 describe('周目标修复', () => {

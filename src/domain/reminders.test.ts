@@ -101,6 +101,24 @@ describe('normalizeReminders', () => {
   it('空输入得到完整默认设置', () => {
     expect(normalizeReminders(null)).toEqual(DEFAULT_REMINDERS);
   });
+
+  it('开始晚于结束的喝水时段自动对调，避免静默不提醒', () => {
+    const fixed = normalizeReminders({
+      ...DEFAULT_REMINDERS, waterStart: '21:00', waterEnd: '09:00',
+    });
+    expect(fixed.waterStart).toBe('09:00');
+    expect(fixed.waterEnd).toBe('21:00');
+    expect(waterTimes(fixed).length).toBeGreaterThan(0);
+  });
+
+  it('合法喝水时段与相等时段保持不变', () => {
+    const normal = normalizeReminders({ ...DEFAULT_REMINDERS, waterStart: '08:00', waterEnd: '22:00' });
+    expect(normal.waterStart).toBe('08:00');
+    expect(normal.waterEnd).toBe('22:00');
+    const same = normalizeReminders({ ...DEFAULT_REMINDERS, waterStart: '09:00', waterEnd: '09:00' });
+    expect(same.waterStart).toBe('09:00');
+    expect(same.waterEnd).toBe('09:00');
+  });
 });
 
 describe('dueReminders', () => {

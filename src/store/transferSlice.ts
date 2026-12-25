@@ -5,7 +5,9 @@ import {
   applyImport,
   buildExport,
   completeProfile,
+  isValidWeeklyTarget,
   previewImport,
+  recordsShapeIssue,
   type ImportMode,
   type ImportPreview,
 } from '../domain/transfer';
@@ -21,6 +23,20 @@ function normalizeWeeklyTarget(): void {
   const goal = state.weeklyGoal;
   if (typeof goal !== 'number' || !Number.isInteger(goal) || goal < 0 || goal > 7) return;
   if (state.profile.weeklyTarget !== goal) state.profile = { ...state.profile, weeklyTarget: goal };
+}
+
+/** 解析并校验一份本地自动备份；损坏或结构不完整的备份直接跳过，不能用来再次弄坏状态。 */
+function parseStoredBackup(raw: string | null): AppState | null {
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw) as AppState;
+    if (!saved || typeof saved !== 'object' || saved.version !== 2 || !saved.profile
+        || ![saved.sessions, saved.weights, saved.foods].every(Array.isArray)) return null;
+    if (recordsShapeIssue(saved)) return null;
+    return saved;
+  } catch {
+    return null;
+  }
 }
 
 /** 补齐有安排但缺周目标的数据（旧备份、旧快照或外部快照），避免周目标永久为空。 */
@@ -133,6 +149,7 @@ export const transferSlice = {
     const snap = snapshot as { datasetId: string; createdAt: string; records: Record<string, unknown> };
     const r = snap.records;
     if (r.demoMode !== undefined && typeof r.demoMode !== 'boolean') return '远端示例数据标记无效，未替换本机记录';
+    if (r.weeklyGoal !== undefined && !isValidWeeklyTarget(r.weeklyGoal)) return '远端每周目标无效，未替换本机记录';
     const backupKey = makeSyncBackupKey(Date.now());
     try {
       pruneBackups(SYNC_BACKUP_PREFIX, 2);
@@ -188,15 +205,39 @@ export const transferSlice = {
   latestBackup(): { key: string; state: AppState } | null {
     if (!state.lastBackupKey) return null;
     try {
-      const raw = localStorage.getItem(state.lastBackupKey);
-      if (!raw) return null;
-      const saved = JSON.parse(raw) as AppState;
-      if (saved?.version !== state.version || !saved.profile ||
-          ![saved.sessions, saved.weights, saved.foods].every(Array.isArray)) return null;
-      return { key: state.lastBackupKey, state: saved };
+      const saved = parseStoredBackup(localStorage.getItem(state.lastBackupKey));
+      return saved ? { key: state.lastBackupKey, state: saved } : null;
     } catch {
       return null;
     }
+  },
+
+  /** 启动失败时使用：扫描所有替换/同步备份，返回最新一份结构完整可启动的备份。 */
+  latestRecoverableBackup(): { key: string; state: AppState } | null {
+    const candidates: Array<{ key: string; at: number }> = [];
+    try {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        const prefix = key.startsWith(SYNC_BACKUP_PREFIX) ? SYNC_BACKUP_PREFIX
+          : key.startsWith(BACKUP_PREFIX) ? BACKUP_PREFIX : null;
+        if (!prefix) continue;
+        const at = Number(key.slice(prefix.length));
+        candidates.push({ key, at: Number.isFinite(at) ? at : 0 });
+      }
+    } catch {
+      return null;
+    }
+    candidates.sort((a, b) => b.at - a.at);
+    for (const { key } of candidates) {
+      try {
+        const saved = parseStoredBackup(localStorage.getItem(key));
+        if (saved) return { key, state: saved };
+      } catch {
+        /* 该备份不可读，继续尝试更早的一份 */
+      }
+    }
+    return null;
   },
 
   restoreBackup(): string | null {
