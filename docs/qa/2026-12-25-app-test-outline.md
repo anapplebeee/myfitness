@@ -61,18 +61,18 @@ node scripts/visual-audit.mjs
 |---|---|---|---|---|---|
 | M01 | 首次引导与档案 | 三步引导、空白/保留示例、每周频率、身体与营养资料、跳过 | 旧档兼容、空白用户误带入示例、目标校验 | `onboarding*.spec.ts`、`onboarding-goals-cache.spec.ts`、`appStore-startup.test.ts` | P0 |
 | M02 | 今日页 | 今日安排、完成/顺延/未完成/休息状态、主 CTA、周目标入口、今日饮食/饮水/体重快捷区 | 状态与训练页/计划页不一致、跨天不刷新 | `today.test.ts`、`todayStatus.test.ts`、`TodayHero.test.ts`、`p0-features.spec.ts`、`training-day-rollover.spec.ts` | P0 |
-| M03 | 周计划与周目标 | 周切换、项目明细、顺延/后移/跨周确认、豁免/取消/恢复、最低目标调整、顺延后过期补做、周结算 | 原始承诺数被改写、跨周搬债、已满足项被改、重复 slot、补做关联丢失 | `plan.test.ts`、`plan-extra.test.ts`、`week.test.ts`、`week-daystate.test.ts`、`trainStatus.test.ts`、`week-goal.spec.ts`、**新增 `app-functions.spec.ts`** | P0 |
-| M04 | 模板与动作库 | 内置模板切换、编辑新版本、复制/新建/删除、自定义动作、搜索筛选、动作演示 | 切换模板误伤已开练项、旧模板取消项、引用丢失、保存校验 | `template.test.ts`、`custom-exercises.test.ts`、`templates.spec.ts`、`custom-exercises.spec.ts`、`planSlice-safety.test.ts` | P1 |
+| M03 | 周计划与周目标 | 周切换、项目明细、顺延/后移/跨周确认、豁免/取消/恢复、最低目标调整、顺延后过期补做、周结算 | 原始承诺数被改写、跨周搬债、已满足项被改、重复 slot、补做关联丢失 | `plan.test.ts`、`plan-extra.test.ts`、`week.test.ts`、`week-daystate.test.ts`、`trainStatus.test.ts`、`week-goal.spec.ts`、`app-functions.spec.ts`、`app-module-coverage.spec.ts` | P0 |
+| M04 | 模板与动作库 | 内置模板切换、编辑新版本、复制/新建/删除、自定义动作、搜索筛选、动作演示 | 切换模板误伤已开练项、旧模板取消项、引用丢失、保存校验 | `template.test.ts`、`custom-exercises.test.ts`、`templates.spec.ts`、`custom-exercises.spec.ts`、`planSlice-safety.test.ts`、`app-module-coverage.spec.ts` | P1 |
 | M05 | 训练现场 | 开始/继续/空白训练、组完成/跳过/热身、休息计时、替换动作、加删动作、超级组、草稿恢复、完成结算 | 重复开练、休息计时漂移、强杀丢组、组校验、完成未计入周目标 | `liveDraft.test.ts`、`useRestTimer.test.ts`、`useWorkoutSurface.test.ts`、`training.spec.ts`、`training-flow.spec.ts`、`recovery.spec.ts`、`supersets.spec.ts` | P0 |
-| M06 | 历史记录与详情 | 历史列表/加载更多、补记训练、详情组更正/备注/日期、计入或改绑周目标、删除墓碑与恢复 | 跨周改日期未解绑、删除后不可找回、误计入/重复计入、已删除仍可编辑 | `amend.test.ts`、`amend-edge.test.ts`、`sessionSlice*.test.ts`、`training-integrity.spec.ts`、**新增 `app-functions.spec.ts`** | P0 |
+| M06 | 历史记录与详情 | 历史列表/加载更多、补记训练、详情组更正/备注/日期、计入或改绑周目标、删除墓碑与恢复 | 跨周改日期未解绑、删除后不可找回、误计入/重复计入、已删除仍可编辑 | `amend.test.ts`、`amend-edge.test.ts`、`sessionSlice*.test.ts`、`training-integrity.spec.ts`、`app-functions.spec.ts`、`app-module-coverage.spec.ts` | P0 |
 | M07 | 饮食、饮水与营养 | 餐次记录/编辑/删除撤销、自定义食物、计划餐占位、宏量目标、TDEE 估算/采纳/撤销、宏量循环、过敏原、饮水目标与快捷量 | 同餐重复计算、来源/份量错误、过敏原漏拦截、历史套当前目标、撤销冲突提示 | `food-log.test.ts`、`meal-plan.test.ts`、`nutrition-*.test.ts`、`allergens*.test.ts`、`water.test.ts`、`foodSlice*.test.ts`、`food.spec.ts`、`quick-record.spec.ts`、`adopt-tdee.spec.ts` | P1 |
-| M08 | 身体、体重与目标 | 记体重/覆盖/删除撤销、身高 BMI、趋势、三类目标校验、体重/力量/频率进度、自适应 TDEE | 目标起始基线缺失、方向算反出现负进度、同日覆盖、撤销冲突 | `goals.test.ts`、`weight.test.ts`、`trend.test.ts`、`ProfileWeightCard.test.ts`、`goals.spec.ts`、**新增 `app-functions.spec.ts`** | P1 |
+| M08 | 身体、体重与目标 | 记体重/覆盖/删除撤销、身高 BMI、趋势、三类目标校验、体重/力量/频率进度、自适应 TDEE | 目标起始基线缺失、方向算反出现负进度、同日覆盖、撤销冲突 | `goals.test.ts`、`weight.test.ts`、`trend.test.ts`、`ProfileWeightCard.test.ts`、`goals.spec.ts`、`app-functions.spec.ts`、`app-module-coverage.spec.ts` | P1 |
 | M09 | 数据管理、备份与恢复 | 导出、导入合并/替换预览、校验和、自动备份、损坏数据恢复、清空本机、快照应用、多标签页提示 | 导入半写、预览失效仍覆盖、备份指针失效、清空后计划/目标不一致、双副本不同步 | `transfer*.test.ts`、`snapshot*.test.ts`、`appStore-import.test.ts`、`appStore-snapshot.test.ts`、`appStore-safety.test.ts`、`persistLifecycle.test.ts`、`data-safety.spec.ts`、`transfer.spec.ts`、`multitab.spec.ts` | P0 |
 | M10 | 云同步与商业云 | 账号登录态、云端检查、预览后确认、版本冲突、删除保护、离线/失败重试、cloud backup 面板 | 旧预览覆盖新修改、网络失败误报成功、跨数据集串写、墓碑复活 | `sync.test.ts`、`sync-edge.test.ts`、`cloud-sync.test.ts`、`cloud-client.test.ts`、`cloudAuthStore.test.ts`、`CloudBackupPanel.test.ts`、`sync.spec.ts`、`server/test/*.test.mjs` | P0 |
 | M11 | AI 教练 | 本地草稿、外部 Provider 设置/同意/密钥、请求取消/超时、估算核对、建议审核与采纳、设备端推理、对话进展 | 未核对写入、过期建议覆盖、密钥泄露、迟到回复覆盖新草稿、清空数据残留上下文 | `coach-*.test.ts`、`ai-*.test.ts`、`nutrition-draft.test.ts`、`useCoachProposal.test.ts`、`ai-coach.spec.ts`、`coach-*.spec.ts`、`nutrition-estimate.spec.ts` | P1 |
-| M12 | 设置、提醒与导航 | 单位 kg/lb 全页联动、主题/减少动效/训练界面设置、训练/喝水提醒与权限降级、休息通知、返回栈/边缘返回/标签滑动/深链 | 单位换算错、提醒时段/间隔非法、重复通知、返回链回错页、浮层拦截失败 | `units*.test.ts`、`reminders.test.ts`、`useReminders.test.ts`、`useBackLayer.test.ts`、`useTabSwipe.test.ts`、`useNavigation.test.ts`、`reminders.spec.ts`、`sheet-navigation.spec.ts`、`load-guidance.spec.ts` | P1 |
+| M12 | 设置、提醒与导航 | 单位 kg/lb 全页联动、主题/减少动效/训练界面设置、训练/喝水提醒与权限降级、休息通知、返回栈/边缘返回/标签滑动/深链 | 单位换算错、提醒时段/间隔非法、重复通知、返回链回错页、浮层拦截失败 | `units*.test.ts`、`reminders.test.ts`、`useReminders.test.ts`、`useBackLayer.test.ts`、`useTabSwipe.test.ts`、`useNavigation.test.ts`、`reminders.spec.ts`、`sheet-navigation.spec.ts`、`load-guidance.spec.ts`、`app-module-coverage.spec.ts`、`dashboard-visual.spec.ts` | P1 |
 | M13 | PWA、离线与 Android | Service Worker 预缓存、离线冷启动、更新提示、训练中不刷新、安装图标、Android 构建/生命周期/本地通知 | 旧缓存残留、更新打断训练、离线白屏、APK 构建失败 | `pwa-offline.spec.ts`、`pwa-update.spec.ts`、`nativeAppLifecycle.test.ts`、`scripts/build-android.mjs`、`android-e2e`/`android` CI job | P1 |
-| M14 | 跨模块、安全与体验 | 训练-周目标-历史-统计联动；饮食-目标-TDEE；导入/快照-计划-教练清理；XSS/配额/大字体/键盘/触控 | 单模块通过但组合状态矛盾 | `fixes-regression.test.ts`、`tombstone-stats.test.ts`、`transfer-reference.test.ts`、`visual-audit.mjs`、`visual-*.spec.ts`、`motion.spec.ts` | P0/P2 |
+| M14 | 跨模块、安全与体验 | 训练-周目标-历史-统计联动；饮食-目标-TDEE；导入/快照-计划-教练清理；XSS/配额/大字体/键盘/触控 | 单模块通过但组合状态矛盾 | `fixes-regression.test.ts`、`tombstone-stats.test.ts`、`transfer-reference.test.ts`、`visual-audit.mjs`、`visual-*.spec.ts`、`motion.spec.ts`、`app-module-coverage.spec.ts`、`app-functions.spec.ts` | P0/P2 |
 
 ## 5. 功能测试用例大纲
 
@@ -242,19 +242,44 @@ node scripts/visual-audit.mjs
 - **修复 3**：`TodayWeek.vue` 在 ≤400px / ≤375px 收紧卡片内边距与列间距，保证 360px 起每格 ≥44px；≤359px 改为 4+3 两行排版，不牺牲点击面积也不撑破页面或产生容器内横向溢出。
 - **回归保护**：`e2e/app-functions.spec.ts` 覆盖 `TC-HIST-03` 删除→返回保持历史→展开已删除→详情无“更正日期”→恢复→重回历史且统计恢复；`e2e/dashboard-visual.spec.ts` 增加 360px 视口并对 320/360/390/430/1024 全部断言 7 个日期按钮宽度 ≥44px。
 
-### 7.2 新增端到端用例（`e2e/app-functions.spec.ts`）
+### 7.2 本轮新增端到端用例（`e2e/app-functions.spec.ts`、`e2e/app-module-coverage.spec.ts`）
 
-| 用例 | 覆盖功能 | 关键断言 |
+| 用例 | 覆盖模块/编号 | 关键断言 |
 |---|---|---|
-| 周计划操作 | `TC-PLAN-01/02` | 顺延到周内日期、豁免/恢复、取消/恢复全部走真实 UI；IndexedDB 状态落库；刷新后保持；周目标原始承诺数不变 |
-| 历史删除与恢复 | `TC-HIST-03` | 删除后墓碑存在、已删除详情隐藏更正日期、返回保持「历史」分段、历史页可展开找回、恢复后回到历史列表与统计 |
-| 体重目标基线 | `TC-BODY-02` | 空白用户引导 → 设体重目标（无体重，进度提示缺少记录）→ 首次记体重 72kg → 基线自动写为 72000g，进度显示“还差 2.0 kg”，刷新后保持 |
+| 周计划操作 | M03 · `TC-PLAN-01/02` | 顺延到周内日期、豁免/恢复、取消/恢复全部走真实 UI；IndexedDB 状态落库；刷新后保持；周目标原始承诺数不变 |
+| 历史删除与恢复 | M06 · `TC-HIST-03` | 删除后墓碑存在、已删除详情隐藏更正日期、返回保持「历史」分段、历史页可展开找回、恢复后回到历史列表与统计 |
+| 体重目标基线 | M08 · `TC-BODY-02` | 空白用户引导 → 设体重目标（无体重，进度提示缺少记录）→ 首次记体重 72kg → 基线自动写为 72000g，进度显示“还差 2.0 kg”，刷新后保持 |
+| 体重全生命周期与 BMI | M08 · `TC-BODY-01/03` | 空白用户填身高 175 → 记体重 72.5 显示 BMI 23.7 与标准区间 → 同日覆盖为 71.0 不新增第二条 → 删除后 toast 撤销恢复 → 刷新后当前体重与 BMI 保持 |
+| 主题偏好 | M12 · `TC-SET-03` | 深色/浅色显式切换即时生效并写入设备偏好、刷新保留、不混入业务快照；跟随系统时随 `prefers-color-scheme` 变化 |
+| 重量单位跨页联动 | M12/M14 · `TC-SET-01` | 教练页切 lb 后 PR/容量换算、训练历史摘要与详情摘要、刷新后保持一致，并可切回 kg |
+| 训练详情单组更正与备注 | M06 · `TC-HIST-02/04` | 更正工作组的重量/次数（排除热身组）→ 状态落库且显示“已更正”/容量更新；备注失焦保存；刷新重开详情仍保留 |
+| 模板复制与切换 | M04 · `TC-TPL-01/02` | 复制内置模板生成独立副本与全新训练日 ID；取消编辑不丢副本；选择副本后生效、卡片高亮并跨刷新保留 |
+| 最低目标调整与联动 | M02/M03 · `TC-PLAN-04` | 周页调低最低目标并填写原因 → 原始承诺数不变、adjustments 记录原因/调整前后值 → 今日页周进度同步显示 `/ 1 项达成`，刷新保持 |
 
 ### 7.3 已有测试对本轮大纲的覆盖
 
 - 领域/Store/组合式单测：133 个文件、1723 个用例（基线 commit `4d41789`），覆盖 M01–M12 的规则与状态机及 M14 安全/数据校验。
-- E2E：原有 221 个用例 + 本轮新增 3 个 = 224 个；覆盖真实浏览器构建产物的主流程、PWA、视觉与跨模块。
+- E2E：原有 221 个用例 + 本轮新增 10 个（`app-functions` 3、`app-module-coverage` 6、`dashboard-visual` 新增 360px 视口 1）= 231 个；覆盖真实浏览器构建产物的主流程、PWA、视觉与跨模块。
 - 服务端：73 个用例覆盖认证、CORS、数据集、幂等、限流与安全。
+
+### 7.4 模块覆盖核对（14/14 已覆盖）
+
+| 模块 | 主要 E2E 覆盖 | 规则/组件层覆盖 | 结论 |
+|---|---|---|---|
+| M01 首次引导与档案 | `onboarding*.spec.ts`、`app-functions.spec.ts` | `appStore-startup.test.ts`、`onboarding-goals-cache.spec.ts` | 已覆盖 |
+| M02 今日页 | `training-day-rollover.spec.ts`、`p0-features.spec.ts`、`app-module-coverage.spec.ts` | `today*.test.ts`、`TodayHero.test.ts` | 已覆盖 |
+| M03 周计划与周目标 | `week-goal.spec.ts`、`app-functions.spec.ts`、`app-module-coverage.spec.ts` | `plan*.test.ts`、`week*.test.ts`、`trainStatus.test.ts` | 已覆盖 |
+| M04 模板与动作库 | `templates.spec.ts`、`custom-exercises.spec.ts`、`app-module-coverage.spec.ts` | `template.test.ts`、`custom-exercises.test.ts`、`planSlice-safety.test.ts` | 已覆盖 |
+| M05 训练现场 | `training*.spec.ts`、`training-flow.spec.ts`、`recovery.spec.ts`、`supersets.spec.ts` | `liveDraft.test.ts`、`useRestTimer.test.ts`、`useWorkoutSurface.test.ts` | 已覆盖 |
+| M06 历史与详情 | `training-integrity.spec.ts`、`app-functions.spec.ts`、`app-module-coverage.spec.ts` | `amend*.test.ts`、`sessionSlice*.test.ts` | 已覆盖 |
+| M07 饮食饮水营养 | `food.spec.ts`、`quick-record.spec.ts`、`adopt-tdee.spec.ts`、`allergens.spec.ts`、`nutrition-estimate.spec.ts` | `food-log.test.ts`、`meal-plan.test.ts`、`nutrition-*.test.ts`、`water.test.ts` | 已覆盖 |
+| M08 身体体重目标 | `goals.spec.ts`、`app-functions.spec.ts`、`app-module-coverage.spec.ts` | `goals.test.ts`、`weight.test.ts`、`trend.test.ts`、`ProfileWeightCard.test.ts` | 已覆盖 |
+| M09 数据备份恢复 | `data-safety.spec.ts`、`transfer.spec.ts`、`multitab.spec.ts`、`record-roundtrip.spec.ts` | `transfer*.test.ts`、`snapshot*.test.ts`、`persistLifecycle.test.ts` | 已覆盖 |
+| M10 云同步与商业云 | `sync.spec.ts`、`data-safety.spec.ts` | `sync*.test.ts`、`cloud-*.test.ts`、`CloudBackupPanel.test.ts`、`server/test/*.test.mjs` | 已覆盖 |
+| M11 AI 教练 | `ai-coach.spec.ts`、`coach-*.spec.ts`、`nutrition-estimate.spec.ts` | `coach-*.test.ts`、`ai-*.test.ts`、`useCoachProposal.test.ts` | 已覆盖 |
+| M12 设置提醒导航 | `reminders.spec.ts`、`sheet-navigation.spec.ts`、`load-guidance.spec.ts`、`dashboard-visual.spec.ts`、`app-module-coverage.spec.ts` | `units*.test.ts`、`reminders.test.ts`、`useBackLayer.test.ts`、`useNavigation.test.ts` | 已覆盖 |
+| M13 PWA 与 Android | `pwa-offline.spec.ts`、`pwa-update.spec.ts` | `nativeAppLifecycle.test.ts`、`android-e2e`/`android` CI job | 已覆盖 |
+| M14 跨模块与安全体验 | `fixes-round2.spec.ts`、`video*.spec.ts`、`visual-audit.mjs`、`motion.spec.ts`、`app-module-coverage.spec.ts` | `fixes-regression.test.ts`、`tombstone-stats.test.ts`、`transfer-reference.test.ts` | 已覆盖 |
 
 ## 8. 自动化执行策略与回归门禁
 
@@ -282,8 +307,8 @@ node scripts/visual-audit.mjs
 | 项 | 结果 |
 |---|---|
 | 日期 | 2026-12-25 |
-| 新增/修改测试 | `e2e/app-functions.spec.ts`（3 个功能 E2E 用例）；`e2e/dashboard-visual.spec.ts`（新增 360px 视口并对 5 个视口断言周历日期按钮 ≥44px）；同步修复训练历史删除找回、浮层返回保持历史分段、周历触控宽度 |
-| 定向 E2E | `app-functions`、`dashboard-visual`、`training-flow` 修复后共 13 passed（含 320/360/390/430/1024 视口不溢出与触控宽度断言） |
+| 新增/修改测试 | `e2e/app-functions.spec.ts`（3 个功能 E2E 用例）；`e2e/app-module-coverage.spec.ts`（补充 6 个 E2E：体重全生命周期/BMI、主题偏好、单位跨页联动、详情单组更正与备注、模板复制切换、最低目标调整联动）；`e2e/dashboard-visual.spec.ts`（新增 360px 视口并对 5 个视口断言周历日期按钮 ≥44px）；同步修复训练历史删除找回、浮层返回保持历史分段、周历触控宽度 |
+| 定向 E2E | `app-functions`、`dashboard-visual`、`training-flow` 修复后共 13 passed；`app-module-coverage.spec.ts` 6 passed（含刷新后持久化与单位/目标跨页联动断言） |
 | 全量单元/类型/服务端/构建 | `typecheck`、`typecheck:e2e`、`test`（133 文件 / 1723 用例）、`test:server`（73 用例）、`build` 全部通过 |
-| 全量 E2E | 本地全量 224 passed 后仅 320px 容器内溢出 1 条失败，改为 4+3 两行后受影响 13 条全通过；最终 225 用例由 CI 全量验证 |
+| 全量 E2E | 本地全量 224 passed 后仅 320px 容器内溢出 1 条失败，改为 4+3 两行后受影响 13 条全通过；最终 231 用例由 CI 全量验证 |
 | 视觉审计 | `node scripts/visual-audit.mjs`：致命 0，观察 0（周历触控宽度修复并新增 360px/390px 回归断言） |
