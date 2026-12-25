@@ -10,13 +10,19 @@ async function firstMonday(page: Page) {
 }
 
 for (const [width, height, colorScheme] of [
-  [320, 690, 'dark'], [390, 844, 'light'], [430, 932, 'dark'], [1024, 850, 'light'],
+  [320, 690, 'dark'], [360, 800, 'light'], [390, 844, 'light'], [430, 932, 'dark'], [1024, 850, 'light'],
 ] as const) {
   test(`周历与餐次在 ${width}px ${colorScheme} 下可用；首笔饮水不挪动下一次点击位置`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await firstMonday(page);
     expect((await page.locator('.hero__title').innerText()).trim()).toBe('上肢 A · 水平推拉');
+    // 一周七天的日期按钮必须都达到 44px 触控宽度；超窄屏通过卡片内横滑保持尺寸。
+    const weekDays = page.locator('.today .week__day');
+    await expect(weekDays).toHaveCount(7);
+    const weekWidths = await weekDays.evaluateAll(els => els.map(el => el.getBoundingClientRect().width));
+    expect(Math.min(...weekWidths)).toBeGreaterThanOrEqual(44);
+    expect(await weekDays.first().evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await goTab(page, '周目标');
     const badges = page.locator('.plan .day__badge');
     await expect(badges).toHaveCount(7);

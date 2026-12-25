@@ -1,3 +1,13 @@
+<script lang="ts">
+type TrainMode = 'plan' | 'history' | 'library';
+/**
+ * 打开全屏详情/编辑器时 App 会卸载整个 stage（含 KeepAlive 缓存），
+ * 返回后 TrainView 会重新挂载。记住离开前所在分段，避免从「历史」点进
+ * 一场训练、返回却被丢回「计划」。只用于紧邻的一次浮层返回，消费后清空。
+ */
+let restoreMode: TrainMode | null = null;
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { store } from '../store/appStore';
@@ -12,7 +22,7 @@ import { isCustomExerciseId } from '../domain/custom-exercises';
 import CustomExerciseSheet from '../components/CustomExerciseSheet.vue';
 import { businessDate, formatDuration, formatVolume, shortDate, weekdayLabel, addDays } from '../domain/units';
 import { hasSessionRecords, isUnfinishedSession, isValidCompleted, sessionVolumeGrams } from '../domain/metrics';
-import { liveSessionId, openSession, openTemplateEditor } from '../composables/useOverlay';
+import { editingTemplateId, liveSessionId, openSession, openSessionId, openTemplateEditor } from '../composables/useOverlay';
 import { useSheetBack } from '../composables/useBackLayer';
 import { useToast } from '../composables/useToast';
 import { computeWeek, statusLabel } from '../domain/week';
@@ -41,7 +51,8 @@ const emit = defineEmits<{ (e: 'navigate', payload: NavigatePayload): void }>();
  * 就直接落在「历史」——用户要看的本来就是历史列表，
  * 落到计划页再让他自己点一次，等于跳转没完成。
  */
-const mode = ref<'plan' | 'history' | 'library'>('plan');
+const mode = ref<TrainMode>(restoreMode ?? 'plan');
+restoreMode = null;
 const highlightedTemplateId = ref<string | null>(null);
 const highlightedHeading = ref<HTMLElement>();
 
@@ -506,7 +517,11 @@ function stopClock(): void {
 onMounted(startClock);
 onActivated(startClock);
 onDeactivated(stopClock);
-onBeforeUnmount(stopClock);
+onBeforeUnmount(() => {
+  stopClock();
+  // 只有被全屏浮层顶掉时才记住分段；普通切标签/跨天重挂仍回到默认计划页。
+  if (openSessionId.value || editingTemplateId.value || liveSessionId.value) restoreMode = mode.value;
+});
 
 /*
  * 历史默认只铺 20 条。

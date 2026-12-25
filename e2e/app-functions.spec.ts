@@ -115,7 +115,10 @@ test.describe('App 功能补充：训练历史删除与恢复', () => {
     await expect.poll(async () => (await saved(page)).sessions.filter((s) => s.deletedAt).length).toBe(1);
 
     await detail.getByRole('button', { name: '返回' }).click();
-    await goSeg(page, '历史');
+    // 从历史点进详情再返回，应回到原来的「历史」分段，而不是被丢回「计划」。
+    await expect(page.locator('.train')).toBeVisible();
+    await expect(page.locator('.train__seg .seg__item.is-on')).toHaveText('历史');
+    await expect(page.locator('button.history__row').first()).toBeVisible();
     const deletedSection = page.locator('[data-testid="deleted-history"]');
     await expect(deletedSection).toBeVisible();
     await page.locator('[data-testid="deleted-history-toggle"]').click();
@@ -131,7 +134,7 @@ test.describe('App 功能补充：训练历史删除与恢复', () => {
     await expect(detail.getByRole('button', { name: '更正日期', exact: true })).toBeVisible();
 
     await detail.getByRole('button', { name: '返回' }).click();
-    await goSeg(page, '历史');
+    await expect(page.locator('.train__seg .seg__item.is-on')).toHaveText('历史');
     await expect(deletedSection).toHaveCount(0);
     await expect(rows).toHaveCount(visibleBefore);
     expect((await saved(page)).sessions.filter((s) => !s.deletedAt).length).toBe(activeBefore);

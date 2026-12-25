@@ -131,8 +131,25 @@ const notes = computed(() => props.days
   .week__day { align-content: center; gap: var(--sp-3); }
   .week__day time { font-size: 22px; }
 }
+/*
+ * 窄屏下优先保证每个日期按钮的触控宽度不低于 44px：
+ * 390px 视口默认布局每格只有约 43px，360px 更窄到约 39px。
+ * 用收紧内边距和列间距把 360–400px 的 7 列压进 44px 下限；
+ * 320px 级超窄屏一行放不下 7×44px，改为 4+3 两行，仍保持每格 ≥44px 且页面不横向溢出。
+ */
+@media (max-width: 400px) {
+  .week { padding-inline: 10px; }
+  .week__strip { gap: 2px; }
+}
+@media (max-width: 375px) {
+  .week { padding-inline: 5px; }
+  .week__strip { gap: 1px; }
+}
 @media (max-width: 359px) {
   .week { padding-inline: 10px; }
-  .week__strip { gap: 1px; }
+  .week__strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
 }
 </style>
