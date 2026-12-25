@@ -90,6 +90,9 @@ const sessions = computed(() => [...store.state.sessions].sort((a, b) => (a.star
 
 const history = computed(() => sessions.value.filter(isHistoryRecord));
 const countedHistory = computed(() => history.value.filter(isValidCompleted));
+/** 已删除的墓碑记录不再出现在历史统计里，但必须保留可找回入口。 */
+const deletedHistory = computed(() => sessions.value.filter((s) => Boolean(s.deletedAt)));
+const showDeleted = ref(false);
 
 /**
  * 今天的状态。训练页必须和今日页说同一句话：
@@ -800,6 +803,32 @@ function loadMoreHistory(): void {
 
         
         </template>
+
+        <section v-if="deletedHistory.length" class="card history__list" data-testid="deleted-history" aria-label="已删除的训练">
+          <button
+            class="btn btn--ghost btn--block history__deleted-toggle"
+            type="button"
+            data-testid="deleted-history-toggle"
+            :aria-expanded="showDeleted"
+            @click="showDeleted = !showDeleted"
+          >
+            已删除的训练（{{ deletedHistory.length }}）· {{ showDeleted ? '收起' : '查看并恢复' }}
+          </button>
+          <template v-if="showDeleted">
+            <button
+              v-for="s in deletedHistory"
+              :key="s.id"
+              class="list__row history__row history__btn"
+              @click="openSession(s.id)"
+            >
+              <span class="recent__body">
+                <span class="h3">{{ s.title }}</span>
+                <span class="tiny">{{ shortDate(s.businessDate) }} · 不计入统计，可恢复</span>
+              </span>
+              <span class="chip chip--clay chip--sm">已删除</span>
+            </button>
+          </template>
+        </section>
       </template>
 
       <!-- library -->

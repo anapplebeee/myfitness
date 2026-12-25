@@ -194,7 +194,7 @@ function saveEdit(): void {
 function doDelete(): void {
   store.deleteSession(props.sessionId);
   confirmDelete.value = false;
-  push('已删除，可在"已删除"里恢复', 'success');
+  push('已删除，可在训练页「已删除的训练」里恢复', 'success');
 }
 
 function doRestore(): void {
