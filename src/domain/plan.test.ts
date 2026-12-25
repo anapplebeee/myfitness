@@ -295,6 +295,47 @@ describe('AC-W05 · 计划命令与约束', () => {
     expect(restored.occurrences.find((o) => o.id === target.id)!.disposition).toBe('scheduled');
   });
 
+  it('手动调低最低目标后因可执行数不足被系统压缩，恢复项目只回弹到手动目标', () => {
+    const occ = buildOccurrences({
+      template: template('t1', 4),
+      fromWeekStart: WEEK,
+      weeks: 1,
+      today: WEEK,
+      idFactory,
+    });
+    const lowered = changeMinimumTarget({
+      goals: ensureWeekGoals([], occ),
+      occurrences: occ,
+      weekStart: WEEK,
+      next: 2,
+      reason: '这周出差',
+      recordedAt: '2026-10-21T10:00:00Z',
+      idFactory,
+    });
+    expect(lowered.error).toBeUndefined();
+    let plan = { occurrences: occ, goals: lowered.goals };
+    const targets = occ.slice(0, 3);
+    for (const target of targets) {
+      const r = runOccurrenceCommand({
+        ...plan, sessions: [], idFactory, recordedAt: '2026-10-21T10:01:00Z',
+        command: { kind: 'excuse', id: target.id, reason: '外出' },
+      });
+      expect(r.error).toBeUndefined();
+      plan = { occurrences: r.occurrences, goals: r.goals };
+    }
+    expect(plan.goals[0]!.minimumTarget).toBe(1);
+    for (const target of targets) {
+      const r = runOccurrenceCommand({
+        ...plan, sessions: [], idFactory, recordedAt: '2026-10-21T10:02:00Z',
+        command: { kind: 'restore', id: target.id },
+      });
+      expect(r.error).toBeUndefined();
+      plan = { occurrences: r.occurrences, goals: r.goals };
+    }
+    expect(plan.goals[0]!.minimumTarget).toBe(2);
+    expect(plan.goals[0]!.originalPlannedCount).toBe(4);
+  });
+
   it('当前模板版本可恢复，旧模板版本或没有活动模板时拒绝恢复', () => {
     const { occ, goals } = setup();
     const target = occ[0]!;

@@ -459,6 +459,7 @@ function nestedRecordsIssue(raw: Record<string, unknown>): string | null {
     if (typeof f.id !== 'string' || !f.id || typeof f.name !== 'string'
         || typeof f.group !== 'string' || !CUSTOM_FOOD_GROUPS.has(f.group)
         || !isFiniteNumber(f.kcal) || !isFiniteNumber(f.protein) || !isFiniteNumber(f.carb) || !isFiniteNumber(f.fat)
+        || (f.kcal as number) < 0 || (f.protein as number) < 0 || (f.carb as number) < 0 || (f.fat as number) < 0
         || !isPlainObject(f.portion) || typeof f.portion.label !== 'string'
         || !isFiniteNumber(f.portion.grams) || f.portion.grams <= 0) {
       return '自定义食物无效，文件可能已损坏';

@@ -432,6 +432,7 @@ describe('HIGH · 导入嵌套结构校验（防止预览通过后启动崩溃�
       { ...validTemplate, days: null },
       { ...validTemplate, days: [{ ...validTemplate.days[0], exercises: null }] },
       { ...validTemplate, days: [{ ...validTemplate.days[0], slot: 'x' }] },
+      { ...validTemplate, days: [{ ...validTemplate.days[0], date: '2026-02-31' }] },
       { ...validTemplate, days: [{ ...validTemplate.days[0], exercises: [{ ...validTemplate.days[0]!.exercises[0]!, sets: null }] }] },
       { ...validTemplate, title: 7 },
     ];
@@ -461,6 +462,7 @@ describe('HIGH · 导入嵌套结构校验（防止预览通过后启动崩溃�
       ['饮食营养', { foods: [{ id: 'f1', date: '2026-12-14', slot: 'lunch', label: '饭', kcal: 100, protein: 5, carb: '9', createdAt: 'x' }] }, /营养数值/],
       ['饮水记录', { water: [{ id: 'w1', date: '2026-12-14', ml: -1, createdAt: 'x' }] }, /饮水记录/],
       ['自定义食物', { customFoods: [{ id: 'cf1', name: '饭', group: 'protein', kcal: 100, protein: 5, carb: 1, fat: 1, portion: { label: '碗', grams: 0 } }] }, /自定义食物/],
+      ['自定义食物营养', { customFoods: [{ id: 'cf1', name: '饭', group: 'protein', kcal: 100, protein: 5, carb: 1, fat: -1, portion: { label: '碗', grams: 100 } }] }, /自定义食物/],
       ['自定义动作', { customExercises: [{ id: 'ce1', name: '动作', group: 'not-a-group', equipment: 'gym', mode: 'weight', load: 'totalExternal' }] }, /自定义动作/],
       ['训练状态', { sessions: [{ ...validSession, status: 'running' }] }, /训练记录状态/],
       ['训练日期', { sessions: [{ ...validSession, businessDate: '2026-02-31' }] }, /训练记录日期/],

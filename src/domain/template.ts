@@ -67,6 +67,16 @@ export function templateShapeIssue(raw: unknown): string | null {
   for (const key of ['subtitle', 'progression', 'effectiveFrom', 'effectiveTo'] as const) {
     if (raw[key] !== undefined && typeof raw[key] !== 'string') return '模板说明或日期字段无效';
   }
+  for (const key of ['effectiveFrom', 'effectiveTo'] as const) {
+    const value = raw[key];
+    if (typeof value === 'string' && value && !isCalendarDate(value)) {
+      return key === 'effectiveFrom' ? '模板起始日期无效' : '模板截止日期无效';
+    }
+  }
+  if (typeof raw.effectiveFrom === 'string' && typeof raw.effectiveTo === 'string'
+      && raw.effectiveFrom && raw.effectiveTo && raw.effectiveFrom > raw.effectiveTo) {
+    return '模板截止日期不能早于起始日';
+  }
   for (const rawDay of raw.days) {
     if (!isRecord(rawDay)) return '模板训练日格式无法识别';
     const dayLabel = typeof rawDay.title === 'string' && rawDay.title.trim() ? rawDay.title : String(rawDay.id ?? '训练日');
@@ -76,6 +86,10 @@ export function templateShapeIssue(raw: unknown): string | null {
       return `训练日「${dayLabel}」的星期无效`;
     }
     if (rawDay.date !== undefined && typeof rawDay.date !== 'string') return `训练日「${dayLabel}」日期无效`;
+    if (typeof rawDay.date === 'string' && rawDay.date) {
+      if (!isCalendarDate(rawDay.date)) return `训练日「${dayLabel}」日期无效`;
+      if (weekdaySlotOf(rawDay.date) !== rawDay.slot) return `训练日「${dayLabel}」的星期与日期不一致`;
+    }
     if (rawDay.placeholder !== undefined && typeof rawDay.placeholder !== 'boolean') {
       return `训练日「${dayLabel}」占位标记无效`;
     }

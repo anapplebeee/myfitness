@@ -162,6 +162,92 @@ describe('applyExternalSnapshot', () => {
   });
 });
 
+describe('恢复与导入后的当前排期推进', () => {
+  async function recoverySetup() {
+    const { addDays, businessDate } = await import('../domain/units');
+    const { mondayOf, PREDEFINED_WEEKS } = await import('../domain/plan');
+    const { weekdaySlotOf } = await import('../domain/template');
+    const { emptyState } = await import('./seed');
+    const today = businessDate();
+    const template = {
+      id: 'recover-tpl',
+      title: '恢复模板',
+      subtitle: '',
+      version: 1,
+      level: 'beginner' as const,
+      equipment: 'gym' as const,
+      progression: '',
+      daysPerWeek: 1,
+      days: [{
+        id: 'd0',
+        title: '恢复日',
+        slot: weekdaySlotOf(today),
+        exercises: [{ exerciseId: 'bb-squat', sets: 3, repMin: 5, repMax: 8, restSeconds: 120, incrementGrams: 2500 }],
+      }],
+    };
+    const backup = {
+      ...emptyState(),
+      datasetId: 'ds_backup',
+      activeTemplateId: 'recover-tpl',
+      activeTemplateSince: addDays(today, -30),
+      customTemplates: [template],
+    };
+    return { today, template, backup, week: mondayOf(today), PREDEFINED_WEEKS };
+  }
+
+  function expectRecoveredPlan(
+    store: { state: { occurrences: Array<{ weekStart: string; disposition: string }>; weekGoals: Array<{ weekStart: string }> } },
+    week: string,
+    weeks: number,
+  ) {
+    expect(store.state.occurrences.filter((o) => o.weekStart === week && o.disposition === 'scheduled')).toHaveLength(1);
+    expect(store.state.occurrences.filter((o) => o.disposition === 'scheduled')).toHaveLength(weeks);
+    expect(store.state.weekGoals.map((g) => g.weekStart)).toContain(week);
+  }
+
+  it('应用旧远端快照后立即补齐当前周及未来排期', async () => {
+    const { store } = await import('./appStore');
+    const { template, backup, week, PREDEFINED_WEEKS } = await recoverySetup();
+    const error = store.applyExternalSnapshot({
+      schemaVersion: 1,
+      ruleVersion: 1,
+      accountingTimezone: 'Asia/Shanghai',
+      datasetId: 'ds_recover',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      records: {
+        customTemplates: [template],
+        activeTemplateId: backup.activeTemplateId,
+        activeTemplateSince: backup.activeTemplateSince,
+        occurrences: [],
+        weekGoals: [],
+      },
+    });
+    expect(error).toBeNull();
+    expectRecoveredPlan(store, week, PREDEFINED_WEEKS);
+  });
+
+  it('恢复旧自动备份后立即补齐当前周及未来排期', async () => {
+    const { store } = await import('./appStore');
+    const { state } = await import('./runtime');
+    const { backup, week, PREDEFINED_WEEKS } = await recoverySetup();
+    localStorage.setItem('backup_recover', JSON.stringify({ ...backup, lastBackupKey: 'backup_recover' }));
+    state.lastBackupKey = 'backup_recover';
+    expect(store.restoreBackup()).toBeNull();
+    expectRecoveredPlan(store, week, PREDEFINED_WEEKS);
+  });
+
+  it('替换导入旧备份后立即补齐当前周及未来排期', async () => {
+    const { store } = await import('./appStore');
+    const { buildExport } = await import('../domain/transfer');
+    const { backup, week, PREDEFINED_WEEKS } = await recoverySetup();
+    const raw = JSON.stringify(buildExport(backup, 'ds_backup'));
+    const preview = store.previewImportJson(raw);
+    expect(preview.ok).toBe(true);
+    expect(store.applyImportPreview(preview, 'replace')).toBeNull();
+    expectRecoveredPlan(store, week, PREDEFINED_WEEKS);
+  });
+});
+
 describe('周目标修复', () => {
   const occurrence = {
     id: 'remote-occ', planVersionId: 't@v1', weekStart: '2026-12-14',

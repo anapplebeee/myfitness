@@ -232,7 +232,9 @@ export function validateGoal(goal: Goal): string | null {
     if (kg > 500) return '目标重量超出合理范围';
     return null;
   }
-  if (!Number.isFinite(goal.perWeek) || goal.perWeek < 1 || goal.perWeek > 21) return '每周次数需在 1–21 之间';
+  if (!Number.isFinite(goal.perWeek) || !Number.isInteger(goal.perWeek) || goal.perWeek < 1 || goal.perWeek > 21) {
+    return '每周次数需在 1–21 之间';
+  }
   return null;
 }
 

@@ -251,6 +251,7 @@ describe('AC-N07 · 目标校验', () => {
   it('频率目标范围 1–21', () => {
     expect(validateGoal({ kind: 'frequency', perWeek: 0, createdAt: '' })).toContain('1–21');
     expect(validateGoal({ kind: 'frequency', perWeek: 25, createdAt: '' })).toContain('1–21');
+    expect(validateGoal({ kind: 'frequency', perWeek: 3.5, createdAt: '' })).toContain('1–21');
     expect(validateGoal({ kind: 'frequency', perWeek: 4, createdAt: '' })).toBeNull();
   });
 });

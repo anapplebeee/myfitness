@@ -286,6 +286,19 @@ describe('模板结构防御（导入/快照/启动共用）', () => {
     })).toContain('数值字段');
   });
 
+  it('结构校验拒绝非法训练日/生效日期、星期不一致与倒置生效区间', () => {
+    const invalidDay = tpl();
+    invalidDay.days[0]!.date = '2026-02-31';
+    expect(templateShapeIssue(invalidDay)).toContain('日期无效');
+    const mismatchDay = tpl();
+    mismatchDay.days[0]!.date = '2026-10-20'; // 周二，但 slot 0 是周一
+    expect(templateShapeIssue(mismatchDay)).toContain('星期与日期不一致');
+    expect(templateShapeIssue({ ...tpl(), effectiveFrom: '2026-02-31' })).toContain('起始日期');
+    expect(templateShapeIssue({ ...tpl(), effectiveTo: 'not-a-date' })).toContain('截止日期');
+    expect(templateShapeIssue({ ...tpl(), effectiveFrom: '2026-11-01', effectiveTo: '2026-10-01' }))
+      .toContain('不能早于');
+  });
+
   it('validateTemplate 面对损坏对象不抛错，仍返回问题列表', () => {
     const bad: unknown[] = [
       null,

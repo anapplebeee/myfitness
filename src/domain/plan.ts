@@ -273,6 +273,19 @@ export function switchTemplate(options: {
   return { occurrences: merged, goals: nextGoals, affectedWeeks: [...changed].sort() };
 }
 
+/**
+ * 找到用户/模板明确设定的最低目标：
+ * 系统因可执行数不足自动压缩记录的 reason 以「计划调整」开头，
+ * 恢复时只能回弹到最近一次非系统调整后的目标，不能越过它回到原始计划数。
+ */
+function intendedMinimumTarget(goal: WeekGoal): number {
+  for (let i = goal.adjustments.length - 1; i >= 0; i -= 1) {
+    const adjustment = goal.adjustments[i]!;
+    if (!/^计划调整/.test(adjustment.reason)) return adjustment.afterMinimum;
+  }
+  return goal.originalPlannedCount;
+}
+
 function scheduledIdsByWeek(items: PlannedOccurrence[], weeks: Set<string>): Map<string, string[]> {
   const byWeek = new Map<string, string[]>();
   for (const o of items) {
@@ -421,7 +434,9 @@ export function runOccurrenceCommand(options: {
     const lastAdj = g.adjustments[g.adjustments.length - 1];
     const loweredBySystem = lastAdj ? /^计划调整/.test(lastAdj.reason) : false;
     const ceiling = Math.min(g.originalPlannedCount, A);
-    const target2 = loweredBySystem ? Math.max(g.minimumTarget, ceiling) : g.minimumTarget;
+    const target2 = loweredBySystem
+      ? Math.max(g.minimumTarget, Math.min(intendedMinimumTarget(g), ceiling))
+      : g.minimumTarget;
     const clamped = Math.min(target2, A);
 
     if (clamped === g.minimumTarget) return g;
